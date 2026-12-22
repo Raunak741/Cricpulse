@@ -178,3 +178,40 @@ def test_the_allowance_survives_a_restart(database, monkeypatch):
         clock.now += 2
         return first, second, [await b.take() for _ in range(3)]
     assert asyncio.run(go()) == ([True, True, True, False, False], False, [True, True, False])
+
+
+def test_the_innings_card_goes_out_at_once_and_the_ai_version_replaces_it(database, monkeypatch):
+    replies = iter([None, {"headline": "Whitmore made 99", "highlights": ["bogus"]}, {"headline": "A chase to remember for both sides", "highlights": ["top_scorer:AUS", "turning_point", "boundaries:AUS"]}])
+    asked, out = [], []
+
+    async def ask_json(system, data, *, use, **_):
+        asked.append(use[0].model)
+        return next(replies)
+    llm = LLM()
+    llm.smart, llm.bulk = [Endpoint("gemini", "k", "small", refused=True, closed_until=1e12)], [Endpoint("gemini", "k", "gemma")]
+    monkeypatch.setattr(llm, "ask_json", ask_json)
+    monkeypatch.setattr(commentary, "llm", llm)
+    monkeypatch.setattr(commentary, "watched", lambda _: True)
+    monkeypatch.setattr(commentary, "SUMMARY_TRIES", (0, 0.01, 0.01, 0.01))
+
+    async def go():
+        await database()
+        st, rng = MatchState(FIXTURES[0]), random.Random(5)
+        while not st.finished:
+            st, b = st.play(next_delivery(st, rng), at=0)
+
+        async def publish(m):
+            out.append(m["summary"])
+        await commentary.summarise(type("R", (), {"id": "demo", "state": st, "publish": staticmethod(publish)})(), b)
+    asyncio.run(go())
+    assert [(s["source"], len(s["highlights"])) for s in out] == [("rules", 3), ("ai", 3)] and out[1]["headline"] == "A chase to remember for both sides"
+    assert asked == ["gemma"] * 3, "the small models are used up, so the big one is asked"
+
+
+@pytest.mark.parametrize("winner,headline,fits", [
+    ("IND", "India defend it in style", True), ("IND", "Australia storm home", False), ("AUS", "Australia storm home", True), ("AUS", "Australia fall short", False), ("IND", "Australia fall short", True), ("IND", "India crumble under pressure", False),
+    ("IND", "India beat Australia with room to spare", True), (None, "India win it", False), (None, "India set up a lively chase", True), ("IND", "India win by 34", False), ("IND", "Kohli leads India home", False), ("IND", "Rathore leads the way for India", True),
+])
+def test_a_headline_has_the_right_winner(winner, headline, fits):
+    ball = {"battingTeam": "AUS", "bowlingTeam": "IND", "result": winner and {"winner": winner, "text": "x"}}
+    assert commentary.headline_fits(headline, "India won by some runs", {"a": "India's top scorer is Arjun Rathore. Australia made few."}, ball) is fits

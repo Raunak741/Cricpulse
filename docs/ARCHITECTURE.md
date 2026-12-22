@@ -56,7 +56,7 @@ If an over never happens (all out, target reached, match restarted) its predicti
 |---|---|---|
 | Ask the match | Return ids of facts, and say which unknown words of the question are names | The server prints the facts. Unknown ids are dropped. No ids means a refusal. A name that is not in the two squads means a refusal, and a fact about one player is only shown if the question names him, so a true number can not come from the wrong player. |
 | Commentary | Write a line per ball from its facts: over, score, chase, win chance | Every number, name, four, six and wicket is checked against that ball, and so is what a number is said to be: "9 needed" is refused when 9 is what the over went for. A line that only repeats the description is asked for again. A bad line is replaced by a rule-written one. |
-| Innings summary | Pick 3 of about 8 highlights, write a headline | Highlights are facts. Headlines with numbers or unknown names are rejected. |
+| Innings summary | Pick 3 of about 8 highlights, write a headline | Highlights are facts. Headlines with numbers, unknown names or the wrong winner are rejected. If the AI does not answer at once, the rules' card goes out and is replaced when it does. |
 | Moderation | Say allow or block | Rules run first and always. If the AI is down, chat continues on rules and the messages are looked at again later. |
 
 Every ball is saved together with a rule-written line, so none can lose it in a restart, and the AI's line replaces it when it arrives. A ball waits for its AI line until it has one: a failed or incomplete call leaves its balls for the next, up to three tries. One call covers every ball since the last, every 12 seconds while somebody watches and every 40 otherwise.

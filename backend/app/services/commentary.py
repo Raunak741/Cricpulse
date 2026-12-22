@@ -349,31 +349,56 @@ def highlight_candidates(st: MatchState) -> dict[str, str]:
     return {k: all_facts[k] for k in keys if k in all_facts}
 
 
+SUMMARY_TRIES = (0, 20, 60, 180)  # seconds before each
+WINNING = re.compile(r"\b(w[io]ns?|winning|winners?|beats?|victor\w*|storm\w*|seal\w*|triumph\w*|clinch\w*|cruis\w*|home|defend\w*|prevail\w*|conquer\w*)\b", re.I)
+LOSING = re.compile(r"\b(los[et]\w*|losing|defeat\w*|short|crumbl\w*|collaps\w*|fail\w*|surrender\w*|bow\w*|fold\w*)\b", re.I)
+
+
+def headline_fits(text: str, plain: str, options: dict[str, str], ball: Ball) -> bool:
+    """True if a headline has no numbers, no names of its own, and the right winner."""
+    known = {w.lower() for w in re.findall(r"[A-Za-z]+", " ".join([plain, *options.values()]))}
+    if len(text) > 110 or re.search(r"\d|\b(" + "|".join(WORDS) + r")\b", text.lower()) or BANNED.search(text) or FAMOUS.search(text):
+        return False
+    if any(w.lower() not in known for w in re.findall(r"(?<!^)\b([A-Z][a-z]+)", text)):
+        return False
+    won, lost, winner = WINNING.search(text), LOSING.search(text), ball["result"] and ball["result"].get("winner")
+    if not winner:
+        return not (won or lost)  # half way, or a tie: nobody has won anything
+    named = [c for c in (ball["battingTeam"], ball["bowlingTeam"]) if TEAMS[c].name.lower() in text.lower()]
+    return not (won or lost) or len(named) != 1 or named[0] == (winner if won else next(c for c in (ball["battingTeam"], ball["bowlingTeam"]) if c != winner))
+
+
 async def summarise(runner: Runner, ball: Ball) -> None:
-    if not ball["inningsEnd"]:
-        return
+    """The card at the end of an innings. If the AI does not answer at once, the rules' version goes out, and is replaced when it does."""
     st = runner.state
-    if st.last_seq != ball["seq"]:
+    if not ball["inningsEnd"] or st.last_seq != ball["seq"]:
         return
-    i = st.current
-    options = highlight_candidates(st)
-    name = TEAMS[i.batting].name
-    plain = f"{ball['result']['text']}" if ball["result"] else f"{name} finish on {i.runs}/{i.wickets}"
-    headline, chosen, source = plain, list(options)[:3], "rules"
-    use = llm.smart if watched(runner.id) else llm.bulk
-    if llm.ready(use):
-        out = await llm.ask_json(SUMMARY_SYSTEM, {"result": plain, "highlights": options}, use=use, timeout=20, hedge=4) or {}
-        picks = list(dict.fromkeys(k for k in out.get("highlights") or [] if isinstance(k, str) and k in options))
-        text = out.get("headline")
-        if len(picks) >= 3 and isinstance(text, str):
-            chosen, source = picks[:3], "ai"
-            known = {w.lower() for w in re.findall(r"[A-Za-z]+", " ".join([plain, *options.values()]))}
-            numberless = not re.search(r"\d|\b(" + "|".join(WORDS) + r")\b", text.lower()) and not BANNED.search(text) and not FAMOUS.search(text)
-            if numberless and len(text) <= 110 and all(w.lower() in known for w in re.findall(r"(?<!^)\b([A-Z][a-z]+)", text)):
-                headline = text
-    summary = {"round": ball["round"], "innings": ball["innings"], "battingTeam": i.batting, "headline": headline,
-               "score": f"{i.runs}/{i.wickets} ({overs_text(i.balls)})", "highlights": [options[k] for k in chosen], "source": source}
-    async with WriteSession() as s:
-        await s.merge(InningsSummary(match_id=runner.id, round=ball["round"], innings=ball["innings"], payload=json.dumps(summary)))
-        await s.commit()
-    await runner.publish({"type": "summary", "summary": summary})
+    i, options = st.current, highlight_candidates(st)
+    plain = f"{ball['result']['text']}" if ball["result"] else f"{TEAMS[i.batting].name} finish on {i.runs}/{i.wickets}"
+    for wait in SUMMARY_TRIES:
+        await asyncio.sleep(wait)
+        chosen = await _ask_for_summary(runner, plain, options, ball)
+        if not chosen and wait:
+            continue
+        headline, keys = chosen or (plain, list(options)[:3])
+        summary = {"round": ball["round"], "innings": ball["innings"], "battingTeam": i.batting, "headline": headline,
+                   "score": f"{i.runs}/{i.wickets} ({overs_text(i.balls)})", "highlights": [options[k] for k in keys], "source": "ai" if chosen else "rules"}
+        async with WriteSession() as s:
+            await s.merge(InningsSummary(match_id=runner.id, round=ball["round"], innings=ball["innings"], payload=json.dumps(summary)))
+            await s.commit()
+        await runner.publish({"type": "summary", "summary": summary})
+        if chosen:
+            return
+
+
+async def _ask_for_summary(runner: Runner, plain: str, options: dict[str, str], ball: Ball) -> tuple[str, list[str]] | None:
+    """(headline, ids of 3 highlights) from the AI. Its headline is only used if it says nothing the sentences do not."""
+    use = llm.smart if watched(runner.id) and llm.worth_a_try(llm.smart) else llm.bulk
+    if not llm.worth_a_try(use):
+        return None
+    out = await llm.ask_json(SUMMARY_SYSTEM, {"result": plain, "highlights": options}, use=use, timeout=20, hedge=4) or {}
+    picks = list(dict.fromkeys(k for k in out.get("highlights") or [] if isinstance(k, str) and k in options))
+    text = out.get("headline")
+    if len(picks) < 3 or not isinstance(text, str):
+        return None
+    return text if headline_fits(text, plain, options, ball) else plain, picks[:3]
