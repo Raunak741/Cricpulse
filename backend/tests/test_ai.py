@@ -248,6 +248,7 @@ def chase_ball(**over):
 
 @pytest.mark.parametrize("line", [
     "53 needed from 26, and singles won't get them there.", "Nash moves on to 20 from 13, but the chase asks for more.", "Australia are 143/7 and still need 53.", "That's 9 off the over so far.", "26 balls left. Time to take a risk.",
+    "53 from 26 is the mountain left.", "Nash finds a gap. 53 from 26 is the task ahead.", "53 from 26 still to go.", "He has 20 from 13 and looks set.", "Huge effort, and the required rate drops.",
     "India are 81% to win now, and it shows.", "Only a single, with 12.23 an over needed. Gill will take that.",
 ])
 def test_numbers_used_for_what_they_are(line):
@@ -261,6 +262,14 @@ def test_numbers_used_for_what_they_are(line):
 def test_a_true_number_in_a_false_sentence_is_refused(line):
     """Every number here is in the ball's data. It is just not what the sentence says it is."""
     assert not commentary.grounded(line, chase_ball())
+
+
+@pytest.mark.parametrize("line,cured", [
+    ("Another four! Lennox is finding the gaps.", "A four! Lennox is finding the gaps."), ("Boyd beats him again! Malhotra stays on 15.", "Boyd beats him! Malhotra stays on 15."), ("Yet another easy single for Nash.", "An easy single for Nash."),
+    ("Gill strikes again and again.", "Gill strikes."), ("Another one! Denham reaches 44.", "Another one! Denham reaches 44."), ("Nothing to change here.", "Nothing to change here."),
+])
+def test_a_line_loses_its_claim_about_earlier_balls_and_not_more(line, cured):
+    assert commentary.without_memory(line) == cured
 
 
 @pytest.mark.parametrize("line,over,true", [  # what happened, and where in the over: also claims, and also checked

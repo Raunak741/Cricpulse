@@ -55,7 +55,7 @@ FAMOUS = re.compile(r"\b(kohli|virat|rohit|dhoni|bumrah|sachin|tendulkar|dravid|
                     r"gambhir|ganguly|laxman|kumble|smith|warner|cummins|starc|maxwell|ponting|warne|mcgrath|hazlewood|labuschagne|stokes|buttler|archer|anderson|"
                     r"bairstow|williamson|boult|southee|mccullum|babar|afridi|akram|lara|gayle|de villiers|steyn|rabada|malinga|sangakkara|bradman|richards|khan|bose|roy)\b", re.I)
 # Things that happen on a ball. They may only be said if the description says so too.
-EVENTS = re.compile(r"\b(beat|miss|edge|nick|drop|appeal|shout|review|umpire|yorker|bounce|googly|doosra|spin|swing|seam|movement|slower|toss|short|injur|helmet|overthrow|misfield|fumbl|div(?:e|es|ed|ing)\b)", re.I)
+EVENTS = re.compile(r"\b(beat|miss|edge|nick|dropped|appeal|shout|review|umpire|yorker|bounce|googly|doosra|spin|swing|seam|movement|slower|toss|short|injur|helmet|overthrow|misfield|fumbl|div(?:e|es|ed|ing)\b)", re.I)
 SHOTS = {"block": "block|defend", "defen": "block|defend", "cut": "cut", "driv": "driv", "drove": "driv", "pull": "pull", "sweep": "swept", "swept": "swept", "flick": "flick", "glanc": "glanc", "slog": "slog", "hook": "hook", "scoop": "scoop"}
 ORDINALS = {w: n for n, w in enumerate("first second third fourth fifth sixth seventh eighth ninth tenth".split(), 1)}
 WICKET_WORDS = re.compile(r"\b(out|gone|wicket|dismiss\w*|bowled him|castled|departs|lbw|stumped)\b", re.I)
@@ -88,6 +88,13 @@ DULL = """a an the to for of off on in at by from with and as is are was be it i
 bowler batter pick picks up take takes collect collects get gets six four 0 1 2 3 4 5 6"""
 
 
+def without_memory(line: str) -> str:
+    """The same line without its claim about earlier balls: "Another four!" is a four, "beats him again" beats him."""
+    line = re.sub(r"\b(?:yet )?(a)nother (?!one\b)(?=([a-z]))", lambda m: f"{m[1]}n " if m[2] in "aeiou" else f"{m[1]} ", line, flags=re.I)
+    line = re.sub(r",? (?:once |yet )?again(?: and again)?\b", "", line)
+    return line[:1].upper() + line[1:]
+
+
 def echoes(line: str, b: Ball) -> bool:
     """True if the line says hardly more than the description above it."""
     def words(text: str) -> set[str]:
@@ -104,7 +111,7 @@ def misused(line: str, b: Ball) -> bool:
         (r"(\d+)/(\d+)", {(s["runs"], s["wickets"])}),
         (r"(\d+) (?:runs? )?(?:off|from|in) (?:the|this|that) over", {(b["overRuns"],)}),
         (r"(?:needs?|needing|requires?) (?:just |only |still |a further )?(\d+)(?![.\d]* an over)", {(need,)}),
-        (r"(\d+) (?:runs? |more |still )*(?:needed|required|to win|to go|to get(?= (?:from|off|in)\b|\W*$))", {(need,)}),
+        (r"(?<!from )(?<!off )\b(\d+) (?:runs? |more |still )*(?:needed|required|to win|to go|to get(?= (?:from|off|in)\b|\W*$))", {(need,)}),
         (r"(?:needed|required|to win|to get|to go) (?:from|off|in) (?:just |only |the last )?(\d+)", {(left,)}),
         (r"(\d+) balls? (?:left|remaining|to go|to play|to get)", {(left,)}),
         (r"(\d+(?:\.\d+)?) an over", {(s["runRate"],), (s["requiredRate"],)}),
@@ -113,9 +120,11 @@ def misused(line: str, b: Ball) -> bool:
         allowed = {tuple(map(str, r)) for r in right}
         if any((m if isinstance(m, tuple) else (m,)) not in allowed for m in re.findall(pattern, low)):
             return True
-    for clause in re.split(r"[.,;!?](?!\d)", low):  # "20 from 13" is the batter, unless it speaks of the chase
-        about_chase = re.search(r"need|requir|chase|target|to win|to get", clause)
-        if any((int(x), int(y)) not in ({(need, left)} if about_chase else scores) for x, y in re.findall(r"(\d+) (?:off|from) (\d+)", clause)):
+    for clause in re.split(r"[.,;!?](?!\d)", low):  # "20 from 13" is the batter or the chase. The words around it may say which
+        chase = re.search(r"\b(need\w*|requir\w*|chas\w*|target|equation|to (win|get|go)|left|remain\w*)\b", clause)
+        person = re.search(r"\b(has|have|on|reach\w*|moves?|goes|gets|his|he|made|makes?|departs|races?)\b", clause)
+        right_pairs = {(need, left)} if chase and not person else scores if person and not chase else scores | {(need, left)}
+        if any((int(x), int(y)) not in right_pairs for x, y in re.findall(r"(\d+) (?:off|from) (\d+)", clause)):
             return True
     named = [p for c, p in b["win"].items() if TEAMS[c].name.lower() in low]
     return any(int(p) not in (named if len(named) == 1 else b["win"].values()) for p in re.findall(r"(\d+) ?(?:%|per ?cent)", low))
@@ -310,7 +319,7 @@ class Commentator:
         dull = 0
         for row in out.get("lines") or []:
             if isinstance(row, dict) and row.get("seq") in by_seq and isinstance(row.get("text"), str):
-                text, ball = clean(row["text"]), by_seq[row["seq"]]
+                text, ball = without_memory(clean(row["text"])), by_seq[row["seq"]]
                 if not grounded(text, ball):
                     log.info("rejected ungrounded line: %s", text[:200])
                 elif echoes(text, ball) and ball["seq"] not in simple:
