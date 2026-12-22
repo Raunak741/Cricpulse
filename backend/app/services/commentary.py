@@ -375,8 +375,12 @@ def headline_fits(text: str, plain: str, options: dict[str, str], ball: Ball) ->
     won, lost, winner = WINNING.search(text), LOSING.search(text), ball["result"] and ball["result"].get("winner")
     if not winner:
         return not (won or lost)  # half way, or a tie: nobody has won anything
-    named = [c for c in (ball["battingTeam"], ball["bowlingTeam"]) if TEAMS[c].name.lower() in text.lower()]
-    return not (won or lost) or len(named) != 1 or named[0] == (winner if won else next(c for c in (ball["battingTeam"], ball["bowlingTeam"]) if c != winner))
+    teams = (ball["battingTeam"], ball["bowlingTeam"])
+    named = sorted((text.lower().find(TEAMS[c].name.lower()), c) for c in teams if TEAMS[c].name.lower() in text.lower())
+    if not (won or lost) or not named:
+        return True
+    subject = named[0][1]  # "India beat Australia", "Australia fall short against India": the first one does it
+    return subject == winner if won else subject != winner
 
 
 async def summarise(runner: Runner, ball: Ball) -> None:

@@ -211,7 +211,7 @@ def test_the_innings_card_goes_out_at_once_and_the_ai_version_replaces_it(databa
 
 @pytest.mark.parametrize("winner,headline,fits", [
     ("IND", "India defend it in style", True), ("IND", "Australia storm home", False), ("AUS", "Australia storm home", True), ("AUS", "Australia fall short", False), ("IND", "Australia fall short", True), ("IND", "India crumble under pressure", False),
-    ("IND", "India beat Australia with room to spare", True), (None, "India win it", False), (None, "India set up a lively chase", True), ("IND", "India win by 34", False), ("IND", "Kohli leads India home", False), ("IND", "Rathore leads the way for India", True),
+    ("IND", "India beat Australia with room to spare", True), ("IND", "Australia secure a dominant victory over India", False), ("IND", "Australia fall short against India", True), ("IND", "India fall short against Australia", False), ("IND", "A win to remember", True), (None, "India win it", False), (None, "India set up a lively chase", True), ("IND", "India win by 34", False), ("IND", "Kohli leads India home", False), ("IND", "Rathore leads the way for India", True),
 ])
 def test_a_headline_has_the_right_winner(winner, headline, fits):
     ball = {"battingTeam": "AUS", "bowlingTeam": "IND", "result": winner and {"winner": winner, "text": "x"}}
