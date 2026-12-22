@@ -18,7 +18,7 @@ import pytest
 
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
-NO_AI = {"GEMINI_API_KEY": "", "GROQ_API_KEY": "", "OPENROUTER_API_KEY": ""}
+NO_AI = {"GEMINI_API_KEY": "", "GROQ_API_KEY": "", "OPENROUTER_API_KEY": "", "CRICKET_API_KEY": ""}  # nothing outside this machine
 os.environ.update({**NO_AI, "DATABASE_URL": "sqlite+aiosqlite:///:memory:", "REDIS_URL": "", "JWT_SECRET": "unit-tests-only-0123456789abcdef-xyz"})
 ADMIN = ("admin@test.dev", "admin-test-1")
 

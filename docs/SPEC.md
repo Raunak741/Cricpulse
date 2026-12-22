@@ -14,6 +14,7 @@ Two briefs came in: the assignment ("Krikbuzz Live", with a tested contract) and
 | `google-genai` SDK | Plain HTTPS calls to Gemini, Groq or OpenRouter | One small client with a shared timeout, quota breaker and fallback across providers. |
 | Model writes the answer from context | Model **chooses facts**; the server writes every number | "Never inventing a number" becomes a property of the design. |
 | Real player names | Fictional players | A model cannot recall career statistics for people who do not exist, and no real person is given a made-up score. |
-| Sportmonks adapter | Not included | It cannot be checked without a paid token. A real feed plugs in where `next_delivery()` is called in `services/live.py`. |
+| Sportmonks adapter | Real scores from CricketData.org, on a page of their own | Sportmonks needs a paid token. The free service gives scores minutes late, 100 requests a day: enough for a score list, not for ball-by-ball. The tested `demo` match stays simulated, because real cricket has gaps, breaks and days without play. |
+| Demo match shown as simply "Live" | Labelled "Demo" wherever its score appears | Its teams share names with real ones, so a visitor could take the score for real. |
 
 Unchanged: the Stadium Twilight palette, fonts, three-column desktop, sticky mini score, bottom navigation, watch rooms, win probability, over chart, matchup and turning point, PWA.

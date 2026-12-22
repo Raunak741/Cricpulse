@@ -20,11 +20,12 @@ from .bus import bus
 from .config import settings
 from .db import User, WriteSession, create_tables, engine
 from .hub import hub
-from .routers import auth, matches, social, ws
+from .routers import auth, matches, real, social, ws
 from .security import hash_password
 from .services import commentary, presence, push
 from .services.live import handle_event, runners
 from .services.llm import llm
+from .services.real_scores import real_scores
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -61,7 +62,8 @@ async def lifespan(_: FastAPI):
         r.after_ball = [writer.add, commentary.summarise, push.on_ball]
         tasks += [asyncio.create_task(r.run()), asyncio.create_task(writer.run())]
     tasks.append(asyncio.create_task(presence.run(list(runners))))
-    log.info("ready. AI: %s. Events: %s", ", ".join(llm.names) or "off, using rules", "redis" if bus.redis else "in-process")
+    log.info("ready. AI: %s. Events: %s. Real scores: %s", ", ".join(llm.names) or "off, using rules",
+             "redis" if bus.redis else "in-process", "on" if real_scores.on else "off")
     yield
     for t in tasks:
         t.cancel()
@@ -99,7 +101,7 @@ async def health() -> dict:
     return {"status": "ok"}
 
 
-for module in (auth, matches, social, ws):
+for module in (auth, matches, real, social, ws):
     app.include_router(module.router)
 
 

@@ -22,6 +22,9 @@ export function StatusPill({ status, latency }: { status: FeedStatus; latency: n
   );
 }
 
+/** The teams share their names with real ones, so every score from the simulator says what it is. */
+export const DemoTag = () => <span className="rounded bg-violet/15 px-1.5 py-0.5 text-xs font-semibold text-violet">Demo</span>;
+
 export function equation(live: LiveMatch): string {
   const { last, match, innings } = live;
   if (!last || !match) return "";
@@ -42,7 +45,7 @@ export function MiniScore({ live, className = "" }: { live: LiveMatch; className
     <div className={`border-b border-line bg-card/95 px-4 py-2 backdrop-blur ${className}`}>
       <div className="flex items-center justify-between gap-3">
         <p className="flex items-baseline gap-2 whitespace-nowrap">
-          <span className="text-sm font-semibold">{last.battingTeam}</span>
+          {match.simulated && <DemoTag />}<span className="text-sm font-semibold">{last.battingTeam}</span>
           <span className="num text-xl font-bold">{s.runs}/{s.wickets}</span>
           <span className="num text-sm text-muted">{s.overs}</span>
         </p>

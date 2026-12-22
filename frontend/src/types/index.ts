@@ -36,6 +36,11 @@ export interface Match extends MatchSummary {
   previous: PreviousMatch | null; summaries: InningsSummary[];
 }
 
+/** Real cricket, from an outside service. Scores only: no balls, predictions or chat. */
+export interface RealTeam { name: string; code: string; score: string | null; overs: string | null }
+export interface RealMatch { id: string; state: "live" | "upcoming" | "finished"; startsAt: number; format: string; series: string | null; note: string | null; teams: RealTeam[] }
+export interface RealScores { on: boolean; matches: RealMatch[]; ageSeconds: number | null; stale: boolean; source: { name: string; url: string } }
+
 export interface User { id: string; email: string | null; name: string; role: "fan" | "admin"; guest: boolean }
 export interface Session { token: string; user: User }
 export interface Prediction { id: number; round: number; innings: number; over: number; bucket: Bucket; status: "open" | "settled" | "void"; points: number; runs: number | null }

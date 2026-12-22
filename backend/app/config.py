@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     commentary_calls_per_day: int = 300
     commentary_burst: int = 100
 
+    cricket_api_key: str = ""                  # real scores beside the demo match; empty = that section is hidden
+    cricket_api_url: str = "https://api.cricapi.com/v1/cricScore"
+    cricket_calls_per_day: int = Field(95, ge=2)  # the free plan allows 100
+
     vapid_private_key: str = ""                # empty = generated once and kept in the database
     vapid_subject: str = "mailto:admin@example.com"
 

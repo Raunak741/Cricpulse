@@ -53,6 +53,17 @@ Every ball gets a rule-written line at once, and the AI's line replaces it when 
 
 Models are raced, not queued. A question goes to the big model first; if it fails, or has not answered in 1.5 seconds, the next model is asked too and the first good answer wins. Each model has its own circuit breaker: a busy one rests for seconds, a 429 is obeyed for as long as it asks, and a refused key is left alone.
 
+## Real matches
+
+Real scores come from CricketData.org and are kept apart from the simulated matches: their own database row, endpoint and page. The tests, predictions, chat and Ask the match only ever see `demo` and `demo-2`.
+
+* **One request for everyone.** A visit never becomes a request to the provider. Every server reads one copy in the database. Whichever server finds it out of date claims the row, asks once and saves the answer for the rest.
+* **A budget that survives restarts.** It is a bucket of 47 requests that refills by 48 a day, stored in the same row, so no 24 hours can use more than 95. Nothing is asked while nobody is looking.
+* **Honest about age.** The page says how old the scores are. After 45 minutes without an update it stops calling a match "on now". A failed provider is asked again after 10 minutes, a refused key after an hour, a changed key at once.
+* **The key stays on the server.** The provider takes it in the address and repeats it in error messages, so neither is ever logged or returned.
+
+There is no ball-by-ball for real matches: scores that are minutes old cannot drive predictions that lock when an over starts.
+
 ## Known limits
 
 * Balls are kept for the last 4 matches per fixture (about 40 minutes of `demo`). A fan away longer starts at the current match. Results, predictions and chat are kept.

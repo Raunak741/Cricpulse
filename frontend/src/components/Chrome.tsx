@@ -1,17 +1,17 @@
 "use client";
-import { Bell, BellRing, ChartNoAxesColumn, ListOrdered, LogOut, MessagesSquare, Settings2, Target, UserRound } from "lucide-react";
+import { Bell, BellRing, ChartNoAxesColumn, Globe, ListOrdered, LogOut, MessagesSquare, Settings2, Target, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, message } from "@/lib/api";
 import type { LiveMatch } from "@/hooks/useMatch";
 import { useSession } from "@/hooks/useSession";
 import { useToast } from "@/hooks/useToast";
 import type { MatchSummary } from "@/types";
-import { StatusPill } from "./Scoreboard";
+import { DemoTag, StatusPill } from "./Scoreboard";
 import { Segmented } from "./ui";
 
 export type Section = "score" | "predict" | "ai" | "room";
 
-export function MobileNav({ value, onChange }: { value: Section; onChange: (s: Section) => void }) {
+export function MobileNav({ value, onChange }: { value: Section | null; onChange: (s: Section) => void }) {
   const items = [["score", "Scorecard", ListOrdered], ["predict", "Predict", Target], ["ai", "Match AI", ChartNoAxesColumn], ["room", "Watch room", MessagesSquare]] as const;
   return (
     <nav aria-label="Sections" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-line bg-card pb-[env(safe-area-inset-bottom)] lg:hidden">
@@ -24,16 +24,19 @@ export function MobileNav({ value, onChange }: { value: Section; onChange: (s: S
   );
 }
 
-export function Header({ live, matchId, onMatch }: { live: LiveMatch; matchId: string; onMatch: (id: string) => void }) {
+export interface Switcher { live: LiveMatch; matches: MatchSummary[]; matchId: string; onMatch: (id: string) => void; hasReal: boolean; real: boolean; onReal: () => void }
+
+export function Header(p: Switcher) {
+  const { live, matchId, real } = p;
   const { session, openDialog, signOut } = useSession();
   return (
     <header className="border-b border-line">
       <div className="mx-auto flex max-w-[1680px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5 lg:flex-nowrap lg:px-6">
         <p className="flex items-center gap-2.5 text-lg font-extrabold tracking-tight"><Logo />CricPulse</p>
-        <div className="order-3 w-full min-w-0 lg:order-none lg:w-auto lg:flex-1"><MatchSwitcher live={live} matchId={matchId} onMatch={onMatch} /></div>
+        <div className="order-3 w-full min-w-0 lg:order-none lg:w-auto lg:flex-1"><MatchSwitcher {...p} /></div>
         <div className="ml-auto flex items-center gap-2">
-          <span className="hidden lg:block"><StatusPill status={live.status} latency={live.latency} /></span>
-          <WicketAlerts matchId={matchId} round={live.match?.round} />
+          {!real && <><span className="hidden lg:block"><StatusPill status={live.status} latency={live.latency} /></span>
+          <WicketAlerts matchId={matchId} round={live.match?.round} /></>}
           {session ? (
             <span className="flex items-center gap-1"><span className="flex items-center gap-2 text-sm font-semibold"><UserRound aria-hidden className="size-4 text-muted" /><span className="max-w-24 truncate">{session.user.name}</span></span>
               <button onClick={signOut} aria-label="Log out" className="flex size-11 items-center justify-center text-muted hover:text-ink"><LogOut className="size-4" /></button></span>
@@ -50,22 +53,17 @@ export const Logo = () => (
   </svg>
 );
 
-function MatchSwitcher({ live, matchId, onMatch }: { live: LiveMatch; matchId: string; onMatch: (id: string) => void }) {
-  const [all, setAll] = useState<MatchSummary[]>([]);
-  useEffect(() => {
-    const load = () => { if (document.visibilityState === "visible") api<{ matches: MatchSummary[] }>("/api/matches").then((r) => setAll(r.matches)).catch(() => null); };
-    load();
-    const t = setInterval(load, 15_000);
-    return () => clearInterval(t);
-  }, []);
+function MatchSwitcher({ live, matches, matchId, onMatch, hasReal, real, onReal }: Switcher) {
+  const look = (on: boolean) => `flex min-h-11 shrink-0 items-center gap-2.5 rounded-lg border px-3 text-sm ${on ? "border-muted/60 bg-card" : "border-line text-muted hover:text-ink"}`;
   return (
-    <nav aria-label="Live matches" className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] lg:mx-0 lg:px-0">
-      {all.map((m) => {
-        const on = m.id === matchId, mine = on ? live.last : undefined;
+    <nav aria-label="Matches" className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] lg:mx-0 lg:px-0">
+      {hasReal && <button aria-current={real ? "true" : undefined} onClick={onReal} className={`${look(real)} font-semibold`}><Globe aria-hidden className="size-4" />Real matches</button>}
+      {matches.map((m) => {
+        const on = !real && m.id === matchId, mine = m.id === matchId ? live.last : undefined;
         const s = mine ? { team: mine.battingTeam, ...mine.score } : { team: m.battingTeam, ...m.score };
         return (
-          <button key={m.id} aria-current={on ? "true" : undefined} onClick={() => onMatch(m.id)} className={`flex min-h-11 shrink-0 items-center gap-3 rounded-lg border px-3 text-sm ${on ? "border-muted/60 bg-card" : "border-line text-muted hover:text-ink"}`}>
-            <span className="font-semibold">{m.home} v {m.away}</span><span className="num text-[13px]">{s.team} {s.runs}/{s.wickets} <span className="text-muted">{s.overs}</span></span>
+          <button key={m.id} aria-current={on ? "true" : undefined} onClick={() => onMatch(m.id)} className={look(on)}>
+            <DemoTag /><span className="font-semibold">{m.home} v {m.away}</span><span className="num text-[13px]">{s.team} {s.runs}/{s.wickets} <span className="text-muted">{s.overs}</span></span>
           </button>
         );
       })}

@@ -2,7 +2,7 @@
 
 A live cricket match centre for **Krikbuzz Live**: every ball to every fan in well under a second, over predictions, fan chat, private watch rooms, and an AI that cannot make up a number.
 
-The `demo` match is simulated with fictional players and never stops.
+The `demo` match is simulated with fictional players and never stops, as the brief asks, and the app labels it "Demo". A separate **Real matches** page shows real scores.
 
 **Live: https://cricpulse-9md0.onrender.com** (Render's free plan sleeps after 15 quiet minutes, so the first visit can take about a minute)
 
@@ -28,6 +28,8 @@ cp .env.example .env
 Two servers with Postgres and Redis: set `JWT_SECRET` in `.env`, run `docker compose up --build`, and open ports 8000 and 8001.
 
 **Turn the AI on** by putting `GEMINI_API_KEY`, `GROQ_API_KEY` or `OPENROUTER_API_KEY` in `.env`. Without one, rules write the commentary and answer questions.
+
+**Turn real scores on** by putting a free [CricketData.org](https://cricketdata.org/) key in `CRICKET_API_KEY`. Without one, the Real matches page is hidden. The free plan allows 100 requests a day for non-commercial use, so the server makes at most 95 and shares each answer with every fan: about every 5 minutes through a T20, less often when nothing is on.
 
 ## Test it
 
@@ -66,6 +68,7 @@ Errors are `{ "error": "..." }`. Send `Authorization: Bearer <token>`. Interacti
 | `POST /api/matches/:id/chat` | `{ text, room? }`. 429 over the limit, 422 if blocked |
 | `POST /api/matches/:id/ask` | `{ question }` gives `{ answer, answered, facts, source }` |
 | `POST /api/matches/:id/simulate` | Admin. Empty body bowls a ball; or `{ action, outcome?, speed? }` |
+| `GET /api/real-matches` | Real scores: `{ on, matches, ageSeconds, stale, source }`. Never mixed into `/api/matches` |
 | `POST /api/rooms`, `/api/rooms/join` | Private rooms with a 6-character code |
 
 **Over numbers start at 1.** Ball `17.2` has `over: 18, ball: 2, label: "17.2"`. The over open for predictions is `openPrediction` in `GET /api/matches/:id`: always the next over that has not started.

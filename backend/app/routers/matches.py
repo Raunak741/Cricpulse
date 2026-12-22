@@ -17,6 +17,7 @@ from ..security import AdminUser, CurrentUser, OptionalUser
 from ..services import ask as ask_service
 from ..services import facts, predictions, presence, push
 from ..services.live import Runner, recent_results, runners
+from ..services.real_scores import real_scores
 
 router = APIRouter(prefix="/api/matches", tags=["matches"])
 
@@ -60,7 +61,7 @@ def innings_card(i: Innings) -> dict[str, Any]:
 
 @router.get("")
 async def list_matches() -> dict:
-    return {"matches": [summary(r) for r in runners.values()]}
+    return {"matches": [summary(r) for r in runners.values()], "realScores": real_scores.on}
 
 
 @router.get("/{match_id}")
