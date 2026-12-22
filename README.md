@@ -4,6 +4,8 @@ A live cricket match centre for **Krikbuzz Live**: every ball to every fan in we
 
 The `demo` match is simulated with fictional players and never stops.
 
+**Live: https://cricpulse-xfib.onrender.com** (Render's free plan sleeps after 15 quiet minutes, so the first visit can take about a minute)
+
 ## Run it
 
 Windows, with Python 3.11 or newer. Node is not needed; a copy comes with the Python packages.
@@ -36,12 +38,13 @@ python scripts/load_test.py http://localhost:8000 --clients 50 --seconds 30
 BASE_URL=https://your-app pytest backend/tests/test_contract.py   # the contract, against a deployment
 ```
 
-Measured on one laptop, server and clients together:
+The first two rows are one laptop running server and clients together. The last is the live link on Render's free plan, Singapore, with the clients in India:
 
 | Clients | Median | p99 | Worst | Gaps, repeats or wrong order |
 |---|---|---|---|---|
 | 50 | 11 ms | 20 ms | 21 ms | 0 |
 | 500 | 49 ms | 116 ms | 122 ms | 0 |
+| 50, live link | 38 ms | 57 ms | 61 ms | 0 |
 
 A fifth of the clients disconnect for 6 seconds in each run and are sent everything they missed.
 
