@@ -160,16 +160,17 @@ class Commentator:
     balls waiting for the next one, so coverage does not depend on any single call going well.
     """
     KEEP, BATCH, TRIES = 48, 16, 3
+    AGAIN, OVERDUE = 5, 40  # seconds: until the next try after a failure, and how long an audience is kept waiting for one model
 
     def __init__(self, runner: Runner) -> None:
         self.runner = runner
-        self.waiting: dict[int, Ball] = {}  # by seq, oldest first
+        self.waiting: dict[int, tuple[Ball, float]] = {}  # by seq, oldest first, with the time it came in
         self.tries: dict[int, int] = {}
         self.wake = asyncio.Event()
         self.next_call = 0.0
 
     async def add(self, _: Runner, ball: Ball) -> None:
-        self.waiting[ball["seq"]] = ball
+        self.waiting[ball["seq"]] = ball, time.monotonic()
         while len(self.waiting) > self.KEEP:
             self._done(next(iter(self.waiting)))
         self.wake.set()
@@ -192,17 +193,22 @@ class Commentator:
 
     async def _write(self) -> None:
         """One call for the newest waiting balls, which are the ones on top of everybody's screen."""
-        watching = watched(self.runner.id)
+        watching, now = watched(self.runner.id), time.monotonic()
+        batch = [b for b, _ in list(self.waiting.values())[-self.BATCH:]]
+        overdue = now - next(iter(self.waiting.values()))[1] > self.OVERDUE
         use, pause = llm.bulk, settings.commentary_every if watching else settings.commentary_every_unwatched
-        if not llm.ready(llm.bulk):
-            # Borrow the models that questions and moderation live on, sparingly, and only for an audience.
-            if not (watching and llm.ready(llm.fast) and await allowance.take()):
+        if not llm.ready(llm.bulk) or overdue:
+            # Borrow the models that questions and chat live on: sparingly, and only for an audience.
+            others = [e for e in llm.fast if e not in llm.bulk and not e.decides]
+            if watching and overdue and llm.ready(others) and await allowance.take():
+                use = others
+            elif not llm.ready(llm.bulk):
+                self.next_call = now + self.AGAIN
                 return
-            use, pause = llm.fast, max(30, settings.commentary_every)
-        self.next_call = time.monotonic() + pause
-        batch = list(self.waiting.values())[-self.BATCH:]
+        self.next_call = now + pause
         out = await llm.ask_json(SYSTEM, {"balls": [ball_facts(b) for b in batch]}, use=use, timeout=25, hedge=12)
         if out is None:
+            self.next_call = time.monotonic() + (self.AGAIN if watching else 3 * self.AGAIN)
             return
         by_seq, rows = {b["seq"]: b for b in batch}, {}
         for row in out.get("lines") or []:
@@ -217,8 +223,8 @@ class Commentator:
             if seq in rows or self.tries[seq] >= self.TRIES:
                 self._done(seq)
         await self._store(list(rows.values()))
-        if rows and len(self.waiting) >= self.BATCH // 2 and use is llm.bulk:  # a backlog, after a failed call or two
-            self.next_call = time.monotonic() + 1
+        if rows and len(self.waiting) >= self.BATCH // 2:  # a backlog, after a failed call or two
+            self.next_call = time.monotonic() + self.AGAIN
 
     async def _store(self, rows: list[dict[str, Any]]) -> None:
         if not rows:

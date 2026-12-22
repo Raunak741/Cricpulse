@@ -100,13 +100,18 @@ def test_nobody_watching_means_fewer_and_larger_calls(desk):
     assert sum(s in desk.stored for s in seqs) / len(seqs) > 0.85
 
 
-def test_without_the_bulk_model_it_borrows_the_others_sparingly_and_only_for_an_audience(desk):
-    desk.llm.bulk[0].closed_until = 1e9
-    seqs = desk.run(fine, watching=lambda n: n > 100)
-    assert {m for m, *_ in desk.asked} == {"small-lite"}
-    gaps = [b[1] - a[1] for a, b in zip(desk.asked, desk.asked[1:], strict=False)]
-    assert min(gaps) >= 30 and desk.asked[0][1] >= 1000 + 99 * 2.5
-    assert all(s in desk.stored for s in seqs[110:-16])
+def test_when_the_bulk_model_is_down_an_audience_still_gets_ai_lines_from_the_others(desk):
+    """The night this was written, Gemma answered "overloaded" for minutes on end."""
+    seqs = desk.run(lambda n, model, balls: httpx.Response(503) if model == "gemma" else fine(n, model, balls))
+    borrowed = [t for model, t, _ in desk.asked if model == "small-lite"]
+    gaps = [b - a for a, b in zip(borrowed, borrowed[1:], strict=False)]
+    assert min(gaps) >= 10 and len(borrowed) < len(seqs) / 10, "sparingly"
+    assert sum(s in desk.stored for s in seqs[:-20]) / len(seqs[:-20]) > 0.95
+
+
+def test_the_others_are_never_borrowed_when_nobody_watches(desk):
+    desk.run(lambda n, model, balls: httpx.Response(503), watching=lambda n: False)
+    assert {m for m, *_ in desk.asked} == {"gemma"}
 
 
 def test_the_allowance_survives_a_restart(tmp_path, monkeypatch):

@@ -320,7 +320,7 @@ def test_models_are_grouped_by_job_and_shared(monkeypatch):
     c = LLM()
     assert [e.model for e in c.smart][:2] == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"], "the big ones allow 20 free calls a day, so they come later"
     assert c.fast[0].decides and all(e.model.startswith("gemma-4") for e in c.bulk)
-    assert c.bulk[0] is c.smart[-1] and c.bulk[0] in c.fast, "one breaker per model, whoever asks, and Gemma as the last resort for every job"
+    assert c.bulk[0] in c.fast and c.smart[0] in c.fast, "one breaker per model, whoever asks, and Gemma as the last resort for chat"
     assert {e.key for e in c.everyone} == {"k"} and len(c.everyone) == 8
 
 

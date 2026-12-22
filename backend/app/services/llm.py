@@ -39,6 +39,7 @@ class Endpoint:
     closed_until: float = 0
     failures: int = 0
     refused: bool = False   # out of quota, bad key or unknown model: asking again soon is pointless
+    longest: float = 60     # the longest rest after being busy or slow
     # Not every model takes every option. Found out from its first complaint, then remembered.
     json_mode: bool = True
     system_role: bool = True
@@ -58,10 +59,10 @@ class Endpoint:
         return self.model.startswith("gemini-decision")
 
     def rest(self, seconds: float | None = None, *, refused: bool = False) -> None:
-        """Leave this model alone for a while: 4 s, then doubling, up to a minute."""
+        """Leave this model alone for a while: 4 s, then doubling, up to `longest`."""
         self.failures += 1
         self.refused = refused
-        self.closed_until = time.monotonic() + (seconds or min(60, 4 * 2 ** (self.failures - 1)))
+        self.closed_until = time.monotonic() + (seconds or min(self.longest, 4 * 2 ** (self.failures - 1)))
 
     def adapt(self, complaint: str) -> bool:
         """True if the complaint is about an option we can do without."""
@@ -117,6 +118,8 @@ class LLM:
             made = {m: Endpoint(name, key.strip(), m, url) for m in [*smart, *fast, *bulk]}  # shared, so a model's troubles are known everywhere
             for group, models in ((self.smart, smart), (self.fast, fast), (self.bulk, bulk)):
                 group += [made[m] for m in dict.fromkeys(models)]
+        for e in self.bulk:  # nobody waits for these, and "overloaded" is over in seconds as often as not: keep trying
+            e.longest = 8
 
     @property
     def everyone(self) -> list[Endpoint]:
@@ -170,8 +173,8 @@ class LLM:
                 e.failures += 1  # too slow to be useful
                 e.bad += 1
                 if e.failures >= 3:
-                    e.rest(60)
-                    log.warning("%s keeps being too slow, resting it for 60 s", e.model)
+                    e.rest(e.longest)
+                    log.warning("%s keeps being too slow, resting it for %.0f s", e.model, e.longest)
 
     async def _attempt(self, e: Endpoint, system: str, user: str, questions: tuple[str, dict[str, Any]] | None) -> dict[str, Any] | None:
         began = time.monotonic()
