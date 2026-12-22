@@ -36,8 +36,11 @@ async def main(url: str) -> None:
         for i, (text, want) in enumerate(CHAT):
             if i % 4 == 0:  # a new fan every 4 messages keeps us under the rate limit
                 s = (await http.post(f"{api}/auth/signup", json={"email": f"{uuid.uuid4().hex[:10]}@example.com", "password": "password123", "name": "AI check"})).json()
+                auth = {"Authorization": f"Bearer {s['token']}"}
+                # A private room, so test messages never reach real fans.
+                room = (await http.post(f"{api}/rooms", json={"name": "AI check", "matchId": "demo"}, headers=auth)).json()["room"]["code"]
             t = time.time()
-            r = await http.post(f"{api}/matches/demo/chat", json={"text": text}, headers={"Authorization": f"Bearer {s['token']}"})
+            r = await http.post(f"{api}/matches/demo/chat", json={"text": text, "room": room}, headers=auth)
             print(f"{'ok ' if (r.status_code == 201) is want else 'BAD'} [{r.status_code}, {time.time() - t:.1f}s] {text}")
 
     print("\n== COMMENTARY, 35 seconds live")

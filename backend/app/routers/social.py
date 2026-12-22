@@ -55,7 +55,8 @@ async def history(r: LiveMatch, user: OptionalUser, room: str | None = None, lim
     async with Session() as s:
         rows = (await s.execute(select(ChatMessage).where(ChatMessage.match_id == r.id, ChatMessage.room_id == (rm.id if rm else None), ChatMessage.removed.is_(False))
                                 .order_by(ChatMessage.id.desc()).limit(limit))).scalars().all()
-    return {"messages": [message(m, rm.code if rm else None) for m in reversed(rows)]}
+    # Rechecked on the way out: when the rules learn something new, it applies to old messages too.
+    return {"messages": [message(m, rm.code if rm else None) for m in reversed(rows) if not moderation.blocked_by_rules(m.text)]}
 
 
 @router.delete("/matches/{match_id}/chat/{message_id}")

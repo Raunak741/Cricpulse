@@ -143,6 +143,25 @@ def test_ai_moderation_blocks_what_rules_miss_and_fails_open(model):
     assert asyncio.run(moderation.check("good over"))[0] is True
 
 
+def test_old_messages_are_rechecked_when_chat_is_read(monkeypatch):
+    from types import SimpleNamespace as N
+    from app.routers import social
+    rows = [N(id=i, user_id="u", name="Fan", text=t, created_at=0) for i, t in enumerate(["great over", "I know where you live", "what a catch"])]
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            pass
+
+        async def execute(self, _):
+            return N(scalars=lambda: N(all=lambda: rows[::-1]))
+    monkeypatch.setattr(social, "Session", FakeSession)
+    out = asyncio.run(social.history(N(id="demo"), None, None, 50))
+    assert [m["text"] for m in out["messages"]] == ["great over", "what a catch"]
+
+
 # ---- the client itself, against fake HTTP -----------------------------------
 def client(handler, *names):
     c = LLM()
