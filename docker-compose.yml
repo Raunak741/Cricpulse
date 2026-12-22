@@ -1,0 +1,38 @@
+# Two app servers behind one database and one Redis: open 8000 and 8001 side by side.
+x-app: &app
+  build: .
+  environment: &env
+    DATABASE_URL: postgresql://cricpulse:cricpulse@db:5432/cricpulse
+    REDIS_URL: redis://redis:6379/0
+    JWT_SECRET: ${JWT_SECRET:?copy .env.example to .env and set JWT_SECRET}
+    ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    GROQ_API_KEY: ${GROQ_API_KEY:-}
+    OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  depends_on:
+    db: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  app-1:
+    <<: *app
+    ports: ["8000:8000"]
+    healthcheck: { test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health')"], interval: 5s, retries: 12 }
+  app-2:
+    <<: *app
+    ports: ["8001:8000"]
+    depends_on:
+      app-1: { condition: service_healthy }
+  db:
+    image: postgres:17-alpine
+    environment: { POSTGRES_USER: cricpulse, POSTGRES_PASSWORD: cricpulse, POSTGRES_DB: cricpulse }
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U cricpulse"], interval: 3s, retries: 20 }
+  redis:
+    image: redis:8-alpine
+    command: redis-server --save "" --appendonly no
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 3s, retries: 20 }
+
+volumes:
+  pgdata:
