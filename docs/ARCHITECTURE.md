@@ -49,7 +49,9 @@ If an over never happens (all out, target reached, match restarted) its predicti
 | Innings summary | Pick 3 of about 8 highlights, write a headline | Highlights are facts. Headlines with numbers or unknown names are rejected. |
 | Moderation | Say allow or block | Rules run first and always. If the AI is down, chat continues on rules. |
 
-Commentary is batched (default 8 calls a minute) and pauses when nobody is watching, to stay inside free quotas. A provider that returns 429 is left alone for as long as it asks.
+Every ball gets a rule-written line at once, and the AI's line replaces it when it arrives. AI commentary is batched (5 calls a minute), pauses when nobody is watching, and has its own daily allowance, so it can never use up the quota that questions and moderation need.
+
+Each model has its own circuit breaker. A question goes to the big model first; if that is slow or overloaded, the same question goes to the fast one within the same time limit. A 429 is obeyed for as long as it asks.
 
 ## Known limits
 

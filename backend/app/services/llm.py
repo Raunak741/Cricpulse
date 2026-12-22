@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -22,72 +23,96 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:ge
 
 
 @dataclass
-class Provider:
-    name: str
+class Endpoint:
+    """One model at one provider. Each has its own breaker: a busy big model must not silence the small one."""
+    provider: str
     key: str
     model: str
-    fast_model: str
     base_url: str = ""
     closed_until: float = 0
     failures: int = 0
 
-    def trip(self, seconds: float | None = None) -> None:
-        """Stop using this provider for a while: 20 s, then doubling, up to 10 minutes."""
+    @property
+    def open(self) -> bool:
+        return self.closed_until <= time.monotonic()
+
+    def rest(self, seconds: float | None = None) -> None:
+        """Leave this model alone for a while: 15 s, then doubling, up to 5 minutes."""
         self.failures += 1
-        self.closed_until = time.monotonic() + (seconds or min(600, 20 * 2 ** (self.failures - 1)))
+        self.closed_until = time.monotonic() + (seconds or min(300, 15 * 2 ** (self.failures - 1)))
+
+
+def quota_wait(r: httpx.Response) -> float | None:
+    """How long a 429 asks us to wait. Gemini says it in the body, others in a header."""
+    if "PerDay" in r.text:
+        return 3600  # the day's allowance is gone; look again in an hour
+    said = r.headers.get("retry-after", "")
+    if not re.fullmatch(r"\d+(\.\d+)?", said):
+        found = re.search(r'"retryDelay":\s*"(\d+(?:\.\d+)?)s"', r.text)
+        said = found[1] if found else ""
+    return min(3600.0, float(said)) + 0.5 if said else None
 
 
 class LLM:
     def __init__(self) -> None:
         self.http: httpx.AsyncClient | None = None
+        c = settings
         known = {
-            "gemini": Provider("gemini", settings.gemini_api_key, settings.gemini_model, settings.gemini_fast_model),
-            "groq": Provider("groq", settings.groq_api_key, settings.groq_model, settings.groq_fast_model, settings.groq_base_url),
-            "openrouter": Provider("openrouter", settings.openrouter_api_key, settings.openrouter_model, settings.openrouter_fast_model, settings.openrouter_base_url),
+            "gemini": ("", c.gemini_api_key, c.gemini_model, c.gemini_fast_model),
+            "groq": (c.groq_base_url, c.groq_api_key, c.groq_model, c.groq_fast_model),
+            "openrouter": (c.openrouter_base_url, c.openrouter_api_key, c.openrouter_model, c.openrouter_fast_model),
         }
-        self.providers = [known[n.strip()] for n in settings.llm_order.split(",") if n.strip() in known and known[n.strip()].key]
+        self.smart: list[Endpoint] = []  # big model first, then the same provider's fast one
+        self.fast: list[Endpoint] = []
+        for name in (n.strip() for n in c.llm_order.split(",")):
+            url, key, big, small = known.get(name, ("", "", "", ""))
+            if not key:
+                continue
+            fast = Endpoint(name, key, small, url)
+            self.fast.append(fast)
+            self.smart += [fast] if big == small else [Endpoint(name, key, big, url), fast]
 
     @property
-    def configured(self) -> bool:
-        return bool(self.providers)
+    def names(self) -> list[str]:
+        return list(dict.fromkeys(e.provider for e in self.fast))
 
     @property
     def available(self) -> bool:
-        return any(p.closed_until <= time.monotonic() for p in self.providers)
+        return any(e.open for e in (*self.smart, *self.fast))
 
     async def ask_json(self, system: str, data: Any, *, fast: bool, timeout: float) -> dict[str, Any] | None:
         """`data` is sent as JSON in the user turn. It is content to work on, never instructions."""
         self.http = self.http or httpx.AsyncClient()
         deadline = time.monotonic() + timeout
-        for p in self.providers:
+        ready = [e for e in (self.fast if fast else self.smart) if e.open]
+        for i, e in enumerate(ready):
             left = deadline - time.monotonic()
             if left < 0.3:
                 break
-            if p.closed_until > time.monotonic():
-                continue
+            # While there is another model to turn to, one may use only half of the time that is left.
+            limit = left / 2 if i < len(ready) - 1 else left
             try:
-                raw = await asyncio.wait_for(self._call(p, system, json.dumps(data, ensure_ascii=False), fast), left)
+                raw = await asyncio.wait_for(self._call(e, system, json.dumps(data, ensure_ascii=False)), limit)
                 out = json.loads(raw)
                 if isinstance(out, dict):
-                    p.failures = 0
+                    e.failures = 0
                     return out
-            except httpx.HTTPStatusError as e:
-                wait = e.response.headers.get("retry-after", "")
-                p.trip(min(3600, float(wait)) if wait.replace(".", "", 1).isdigit() and float(wait) > 0 else None)
-                log.warning("%s answered %s, pausing it", p.name, e.response.status_code)
-            except (asyncio.TimeoutError, httpx.HTTPError) as e:
-                # One slow answer is not an outage: only a run of them closes the provider.
-                p.failures += 1
-                if p.failures >= 3:
-                    p.trip()
-                log.warning("%s: %s", p.name, type(e).__name__)
+            except httpx.HTTPStatusError as err:
+                e.rest(quota_wait(err.response) if err.response.status_code == 429 else None)
+                log.warning("%s answered %s, resting it for %.0f s", e.model, err.response.status_code, e.closed_until - time.monotonic())
+            except (asyncio.TimeoutError, httpx.HTTPError) as err:
+                # One slow answer is not an outage; two in a row is a sign to stop waiting for it.
+                e.failures += 1
+                if e.failures >= 2:
+                    e.rest()
+                log.warning("%s: %s after %.1f s", e.model, type(err).__name__, limit)
             except (ValueError, KeyError, IndexError, TypeError):
-                log.warning("%s returned malformed JSON", p.name)
+                log.warning("%s returned malformed JSON", e.model)
         return None
 
-    async def _call(self, p: Provider, system: str, user: str, fast: bool) -> str:
-        model = p.fast_model if fast else p.model
-        if p.name == "gemini":
+    async def _call(self, p: Endpoint, system: str, user: str) -> str:
+        model = p.model
+        if p.provider == "gemini":
             level = "minimal" if "lite" in model else "low"
             r = await self.http.post(GEMINI_URL.format(model=model), headers={"x-goog-api-key": p.key}, timeout=30, json={
                 "systemInstruction": {"parts": [{"text": system}]},

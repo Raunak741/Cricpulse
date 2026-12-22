@@ -37,7 +37,11 @@ class Settings(BaseSettings):
     openrouter_fast_model: str = "google/gemini-3.5-flash-lite"
     groq_base_url: str = "https://api.groq.com/openai/v1"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
-    commentary_calls_per_minute: int = 8       # one call covers every ball since the last
+    commentary_calls_per_minute: int = 5       # one call covers every ball since the last
+    # Commentary may spend `burst` calls quickly, and earns this many back over a day. When it runs dry
+    # the rules write the lines, so questions and chat moderation always have quota left.
+    commentary_calls_per_day: int = 300
+    commentary_burst: int = 100
 
     vapid_private_key: str = ""                # empty = generated once and kept in the database
     vapid_subject: str = "mailto:admin@example.com"

@@ -152,7 +152,7 @@ async def answer(question: str, st: MatchState, previous: dict[str, Any] | None)
     rules = by_rules(question, st, facts)
     source, chosen = "rules", rules
     if llm.available:
-        out = await llm.ask_json(SYSTEM, {"question": question, "facts": facts}, fast=False, timeout=7)
+        out = await llm.ask_json(SYSTEM, {"question": question, "facts": facts}, fast=False, timeout=9)
         if out is not None:
             picked = [i for i in out.get("facts", []) if isinstance(i, str) and i in facts][:3] if out.get("answerable") is True else []
             # If the model gives up on a question the rules fully understand, the rules win.

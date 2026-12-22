@@ -3,6 +3,7 @@ import asyncio
 import json
 import random
 import re
+import time
 
 import httpx
 import pytest
@@ -11,7 +12,7 @@ from app.cricket.engine import MatchState
 from app.cricket.simulator import next_delivery
 from app.cricket.squads import FIXTURES
 from app.services import ask, commentary, facts, moderation
-from app.services.llm import LLM, Provider, llm
+from app.services.llm import LLM, Endpoint, llm
 
 
 def match_at(balls, seed=3):
@@ -27,7 +28,7 @@ def match_at(balls, seed=3):
 def model(monkeypatch):
     """Pretend an LLM is configured and answers with whatever the test sets."""
     box = {}
-    monkeypatch.setattr(llm, "providers", [Provider("fake", "k", "m", "m")])
+    monkeypatch.setattr(llm, "fast", [Endpoint("fake", "k", "m")])
 
     async def ask_json(system, data, **_):
         return box["reply"](data) if callable(box["reply"]) else box["reply"]
@@ -131,9 +132,14 @@ def test_ai_moderation_blocks_what_rules_miss_and_fails_open(model):
 # ---- the client itself, against fake HTTP -----------------------------------
 def client(handler, *names):
     c = LLM()
-    c.providers = [Provider(n, "secret-key", "big", "small-lite", "https://api.example/v1") for n in names]
+    c.fast = [Endpoint(n, "secret-key", "small-lite", "https://api.example/v1") for n in names]
+    c.smart = [e for f in c.fast for e in (Endpoint(f.provider, f.key, "big", f.base_url), f)]
     c.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     return c
+
+
+def gemini_says(obj):
+    return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(obj)}]}}]})
 
 
 def test_both_wire_formats_and_fallback_on_quota():
@@ -152,6 +158,44 @@ def test_both_wire_formats_and_fallback_on_quota():
     assert asyncio.run(c.ask_json("s", {}, fast=True, timeout=3)) == {"ok": 1}
     assert asyncio.run(c.ask_json("s", {}, fast=True, timeout=3)) == {"ok": 1}
     assert len(calls) == 3, "the provider that said 429 is left alone on the second call"
+
+
+def test_overloaded_big_model_falls_back_to_the_fast_one_and_does_not_silence_it():
+    """Seen on the live app: 503 or no answer from the big model, while the small one was fine."""
+    asked = []
+
+    async def handler(req):
+        big = "/big:" in req.url.path
+        asked.append("big" if big else "small")
+        if big and len(asked) == 1:
+            await asyncio.sleep(5)
+        return httpx.Response(503) if big else gemini_says({"ok": 1})
+    c = client(handler, "gemini")
+
+    async def go():
+        for _ in range(3):
+            assert await c.ask_json("s", {}, fast=False, timeout=1) == {"ok": 1}
+        assert await c.ask_json("s", {}, fast=True, timeout=1) == {"ok": 1}
+    asyncio.run(go())
+    assert asked == ["big", "small", "big", "small", "small", "small"], "slow, then 503, then left to rest"
+
+
+def test_waits_as_long_as_gemini_asks():
+    c = client(lambda r: httpx.Response(429, text='{"error": {"details": [{"retryDelay": "41s"}]}}'), "gemini")
+    assert asyncio.run(c.ask_json("s", {}, fast=True, timeout=1)) is None
+    assert 40 < c.fast[0].closed_until - time.monotonic() < 42
+    c = client(lambda r: httpx.Response(429, text='{"quotaId": "GenerateRequestsPerDayPerProject", "retryDelay": "5s"}'), "gemini")
+    asyncio.run(c.ask_json("s", {}, fast=True, timeout=1))
+    assert c.fast[0].closed_until - time.monotonic() > 3500, "no point knocking every few seconds until tomorrow"
+
+
+def test_commentary_allowance_runs_dry_and_refills(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(commentary.time, "monotonic", lambda: now[0])
+    a = commentary.Allowance(burst=3, per_day=86_400)
+    assert [a.take() for _ in range(5)] == [True, True, True, False, False]
+    now[0] += 2
+    assert [a.take() for _ in range(3)] == [True, True, False]
 
 
 def test_gemini_reply_is_parsed_and_thoughts_are_dropped():

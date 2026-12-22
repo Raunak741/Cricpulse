@@ -1,8 +1,8 @@
 """One line of commentary per ball, and the innings summary.
 
-Runs after the ball has gone out. Balls are collected and written about in one
-call, so the model is asked a few times a minute rather than once a ball. A line
-is kept only if every number, name and event in it is in that ball's data.
+Runs after the ball has gone out. Every ball gets a rule-written line at once. Balls
+are also collected and sent to the model together, a few times a minute, and its line
+replaces the plain one only if every number, name and event in it is in that ball's data.
 """
 from __future__ import annotations
 
@@ -32,10 +32,11 @@ log = logging.getLogger("cricpulse.commentary")
 SYSTEM = """You are a lively, warm cricket commentator. You get JSON: {"balls": [{"seq": n, ...facts}]}.
 For each ball write one line of at most 22 words, for a fan reading on a phone.
 Use only the facts given for that ball. Do not state any number that is not in them, name anyone not in them, or mention records, careers, milestones, crowds or weather.
+Each line is about its own ball only: nothing about earlier or later balls, spells or form.
 Vary your openings. No emoji, no hashtags. Return JSON only: {"lines": [{"seq": n, "text": "..."}]}."""
 
 WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
-BANNED = re.compile(r"\b(records?|career|debut|histor\w*|hat.?trick|century|centuries|hundred|fifty|half.century|maiden|ever|season|tournament|world|captain|crowd|met(re|er)s?|kph|mph|km)\b", re.I)
+BANNED = re.compile(r"\b(records?|career|debut|histor\w*|hat.?trick|century|centuries|hundred|fifty|half.century|maiden|ever|back.to.back|consecutive|in a row|season|tournament|world|captain|crowd|met(re|er)s?|kph|mph|km)\b", re.I)
 # Our players are fictional, so a stray name from the model is nearly always a famous one. Names inside
 # a sentence are caught by their capital letter; this catches them at the start of one.
 FAMOUS = re.compile(r"\b(kohli|virat|rohit|dhoni|bumrah|sachin|tendulkar|dravid|sehwag|gavaskar|kapil|yuvraj|jadeja|ashwin|pant|rahul|hardik|pandya|shami|siraj|"
@@ -113,46 +114,76 @@ def plain_line(b: Ball) -> str:
     return body
 
 
+class Allowance:
+    """A bucket of AI calls that refills slowly all day. Shared by every match on this server."""
+
+    def __init__(self, burst: int, per_day: int) -> None:
+        self.size, self.rate, self.level, self.at = float(burst), per_day / 86_400, float(burst), time.monotonic()
+
+    def take(self) -> bool:
+        now = time.monotonic()
+        self.level, self.at = min(self.size, self.level + (now - self.at) * self.rate), now
+        if self.level < 1:
+            return False
+        self.level -= 1
+        return True
+
+
+allowance = Allowance(settings.commentary_burst, settings.commentary_calls_per_day)
+
+
 class Commentator:
+    """Gives every ball a rule-written line at once, then swaps in the AI's line when it comes."""
+
     def __init__(self, runner: "Runner") -> None:
         self.runner = runner
-        self.pending: list[Ball] = []
+        self.fresh: list[Ball] = []
+        self.waiting: list[Ball] = []  # have a plain line, waiting for the next AI call
         self.wake = asyncio.Event()
         self.next_call = 0.0
+        self.writing: asyncio.Task | None = None
 
     async def add(self, _: "Runner", ball: Ball) -> None:
-        self.pending.append(ball)
+        self.fresh.append(ball)
         self.wake.set()
 
     async def run(self) -> None:
         while True:
             await self.wake.wait()
             self.wake.clear()
-            use_ai = llm.available and watched(self.runner.id)  # nobody watching: save the quota
-            if use_ai:
-                await asyncio.sleep(max(0.0, self.next_call - time.monotonic()))
-                self.next_call = time.monotonic() + 60 / settings.commentary_calls_per_minute
-            balls, self.pending = self.pending[-12:], []
+            fresh, self.fresh = self.fresh, []
             try:
-                await self._write(balls, use_ai)
+                await self._store([{"seq": b["seq"], "text": plain_line(b), "source": "rules"} for b in fresh])
             except Exception:
                 log.exception("commentary failed")
+            if not (llm.available and watched(self.runner.id)):  # nobody watching: save the quota
+                self.waiting = []
+                continue
+            self.waiting = (self.waiting + fresh)[-12:]
+            idle = self.writing is None or self.writing.done()
+            if idle and time.monotonic() >= self.next_call and allowance.take():
+                self.next_call = time.monotonic() + 60 / settings.commentary_calls_per_minute
+                balls, self.waiting = self.waiting, []
+                self.writing = asyncio.create_task(self._improve(balls))
 
-    async def _write(self, balls: list[Ball], use_ai: bool) -> None:
-        if not balls:
-            return
-        lines: dict[int, str] = {}
-        if use_ai:
+    async def _improve(self, balls: list[Ball]) -> None:
+        try:
             out = await llm.ask_json(SYSTEM, {"balls": [ball_facts(b) for b in balls]}, fast=True, timeout=9)
-            by_seq = {b["seq"]: b for b in balls}
+            by_seq, rows = {b["seq"]: b for b in balls}, {}
             for row in (out or {}).get("lines") or []:
                 if isinstance(row, dict) and row.get("seq") in by_seq and isinstance(row.get("text"), str):
                     text = " ".join(row["text"].split())
                     if grounded(text, by_seq[row["seq"]]):
-                        lines[row["seq"]] = text
+                        rows[row["seq"]] = {"seq": row["seq"], "text": text, "source": "ai"}
                     else:
                         log.info("rejected ungrounded line: %s", text[:200])
-        rows = [{"seq": b["seq"], "text": lines.get(b["seq"]) or plain_line(b), "source": "ai" if b["seq"] in lines else "rules"} for b in balls]
+            await self._store(list(rows.values()))
+        except Exception:
+            log.exception("AI commentary failed")
+
+    async def _store(self, rows: list[dict[str, Any]]) -> None:
+        if not rows:
+            return
         async with WriteSession() as s:
             for r in rows:
                 await s.execute(update(BallRow).where(BallRow.match_id == self.runner.id, BallRow.seq == r["seq"])
