@@ -2,7 +2,8 @@
 
 Every ball is saved with a rule-written line. After the ball has gone out, balls are
 collected and sent to the model together, a few times a minute, and its line replaces
-the plain one only if every number, name and event in it is in that ball's data.
+the plain one only if every number, name and event in it is in that ball's data,
+and every number is used for what it is.
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select, update
 
 from ..config import settings
-from ..cricket.engine import Ball, MatchState, overs_text
+from ..cricket.engine import Ball, MatchState, overs_text, plural
 from ..cricket.squads import TEAMS
 from ..db import BallRow, InningsSummary, Kv, Session, WriteSession
 from ..text import clean
@@ -30,29 +31,43 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("cricpulse.commentary")
 
-SYSTEM = """You are a lively, warm cricket commentator. You get JSON: {"balls": [{"seq": n, ...facts}]}.
-For each ball write one line of at most 22 words, for a fan reading on a phone.
-Use only the facts given for that ball. Do not state any number that is not in them, name anyone not in them, or mention records, careers, milestones, crowds or weather.
-Each line is about its own ball only: nothing about earlier or later balls, spells or form.
-Write every number as digits, exactly as given. Vary your openings. No emoji, no hashtags. Return JSON only: {"lines": [{"seq": n, "text": "..."}]}."""
+SYSTEM = """You are the cricket commentator fans in India love: warm, quick and a little cheeky. You get JSON: {"balls": [{"seq": n, "what": "...", ...}]}.
+The fan has just read "what" on a phone. For each ball write the one line that goes right under it, 6 to 20 words.
+- Never repeat or reword "what". The fan knows who bowled to whom and where the ball went. Say what it means for the batter, the bowler, the over or the chase, with feeling.
+- Use only that ball's own facts. No other names or numbers, and nothing about earlier or later balls, spells, form, records, careers, milestones, crowds or weather. So never "again", "another" or "first".
+- At most two numbers, as digits, exactly as given and for the same thing.
+- Vary the openings and the rhythm. No emoji, no hashtags.
+Examples, with some of the facts and then the line:
+what "Khan to Bose, no run, cut straight to point", batter_now "2 from 7 balls" -> "Good shot, wrong address. Bose is still stuck on 2 from 7."
+what "Khan to Bose, six, lifted over long-off", over "21 runs so far" -> "That one is not coming back! 21 off the over, and Khan needs a plan."
+what "Khan to Bose, 1 run, nudged to square leg", chase "need 120 from 68 balls" -> "Singles alone won't do it. 120 still needed from 68."
+what "Khan to Bose, out! Bose c Roy b Khan, 4 (3)", score "34/3" -> "Gone! Khan gets his man, and at 34/3 somebody has to dig in."
+Return JSON only: {"lines": [{"seq": n, "text": "..."}]}."""
 
 WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
-BANNED = re.compile(r"\b(records?|career|debut|histor\w*|hat.?trick|century|centuries|hundred|fifty|half.century|maiden|ever|back.to.back|consecutive|in a row|season|tournament|world|captain|crowd|met(re|er)s?|kph|mph|km)\b", re.I)
+BANNED = re.compile(r"\b(records?|career|debut|histor\w*|hat.?trick|century|centuries|hundred|fifty|half.century|maiden|ever|back.to.back|consecutive|in a row|season|tournament|world|captain|crowd|met(re|er)s?|kph|mph|km|"
+                    r"again|another|once more|(first|second|third|fourth|fifth)(?! (man|slip))|all (day|night|evening|innings))\b", re.I)
 # Our players are fictional, so a stray name from the model is nearly always a famous one. Names inside
 # a sentence are caught by their capital letter; this catches them at the start of one.
 FAMOUS = re.compile(r"\b(kohli|virat|rohit|dhoni|bumrah|sachin|tendulkar|dravid|sehwag|gavaskar|kapil|yuvraj|jadeja|ashwin|pant|rahul|hardik|pandya|shami|siraj|"
                     r"gambhir|ganguly|laxman|kumble|smith|warner|cummins|starc|maxwell|ponting|warne|mcgrath|hazlewood|labuschagne|stokes|buttler|archer|anderson|"
-                    r"bairstow|williamson|boult|southee|mccullum|babar|afridi|akram|lara|gayle|de villiers|steyn|rabada|malinga|sangakkara|bradman|richards)\b", re.I)
+                    r"bairstow|williamson|boult|southee|mccullum|babar|afridi|akram|lara|gayle|de villiers|steyn|rabada|malinga|sangakkara|bradman|richards|khan|bose|roy)\b", re.I)
 WICKET_WORDS = re.compile(r"\b(out|gone|wicket|dismiss\w*|bowled him|castled|departs|lbw|stumped)\b", re.I)
 
 
 def ball_facts(b: Ball) -> dict[str, Any]:
-    s = b["score"]
-    out = {"seq": b["seq"], "over": b["label"], "batter": b["batter"], "bowler": b["bowler"], "what": b["text"],
-           "runs": b["runs"], "batter_now": f"{b['batterScore']['runs']} from {b['batterScore']['balls']}",
-           "team": TEAMS[b["battingTeam"]].name, "score": f"{s['runs']}/{s['wickets']}"}
-    if s["need"] is not None:
-        out["equation"] = f"need {s['need']} from {s['ballsLeft']} balls"
+    s, team = b["score"], TEAMS[b["battingTeam"]].name
+    out = {"seq": b["seq"], "what": b["text"], "ball": b["label"], "runs": b["runs"],
+           "batter": b["batter"], "batter_now": f"{b['batterScore']['runs']} from {plural(b['batterScore']['balls'], 'ball')}", "bowler": b["bowler"],
+           "over": f"over {b['over']}, {plural(b['overRuns'], 'run')} {'in all, and it is finished' if b['overEnd'] else 'so far'}",
+           "score": f"{team} {s['runs']}/{s['wickets']}, scoring at {s['runRate']} an over",
+           "win_chance": ", ".join(f"{TEAMS[c].name} {p}%" for c, p in b["win"].items())}
+    if s["need"]:
+        out["chase"] = f"need {s['need']} from {plural(s['ballsLeft'], 'ball')}, {s['requiredRate']} an over"
+    elif s["need"] is None:
+        out["left"] = f"{plural(s['ballsLeft'], 'ball')} left in the innings"
+    if b.get("result"):
+        out["result"] = b["result"]["text"]
     if b["isWicket"]:
         w = b["wicket"]
         out["wicket"] = f"{w['player']} {w['kind']}, {w['how']}, made {w['runs']} from {w['balls']}"
@@ -61,13 +76,50 @@ def ball_facts(b: Ball) -> dict[str, Any]:
     return out
 
 
+DULL = """a an the to for of off on in at by from with and as is are was be it its that this his he him they no not so but run runs ball over single dot delivery
+bowler batter pick picks up take takes collect collects get gets six four 0 1 2 3 4 5 6"""
+
+
+def echoes(line: str, b: Ball) -> bool:
+    """True if the line says hardly more than the description above it."""
+    def words(text: str) -> set[str]:
+        return {w[:4] for w in re.findall(r"[a-z]{2,}|\d+", text.lower())}  # nudged and nudges are the same word
+    return len(words(line) - words(f"{b['text']} {b['batter']} {b['bowler']} {DULL}")) < 3
+
+
+def misused(line: str, b: Ball) -> bool:
+    """True if a number is given a meaning it does not have: "9 needed" when 9 is what the over went for."""
+    s, low = b["score"], line.lower()
+    need, left, batter = s["need"], s["ballsLeft"], (b["batterScore"]["runs"], b["batterScore"]["balls"])
+    scores = {batter} | ({(b["wicket"]["runs"], b["wicket"]["balls"])} if b["isWicket"] else set())
+    meanings: list[tuple[str, set[tuple[Any, ...]]]] = [
+        (r"(\d+)/(\d+)", {(s["runs"], s["wickets"])}),
+        (r"(\d+) (?:runs? )?(?:off|from|in) (?:the|this|that) over", {(b["overRuns"],)}),
+        (r"(?:needs?|needing|requires?) (?:just |only |still |a further )?(\d+)(?![.\d]* an over)", {(need,)}),
+        (r"(\d+) (?:runs? |more |still )*(?:needed|required|to win|to get|to go)", {(need,)}),
+        (r"(?:needed|required|to win|to get|to go) (?:from|off|in) (?:just |only |the last )?(\d+)", {(left,)}),
+        (r"(\d+) balls? (?:left|remaining|to go|to play|to get)", {(left,)}),
+        (r"(\d+(?:\.\d+)?) an over", {(s["runRate"],), (s["requiredRate"],)}),
+    ]
+    for pattern, right in meanings:
+        allowed = {tuple(map(str, r)) for r in right}
+        if any((m if isinstance(m, tuple) else (m,)) not in allowed for m in re.findall(pattern, low)):
+            return True
+    for clause in re.split(r"[.,;!?](?!\d)", low):  # "20 from 13" is the batter, unless it speaks of the chase
+        about_chase = re.search(r"need|requir|chase|target|to win|to get", clause)
+        if any((int(x), int(y)) not in ({(need, left)} if about_chase else scores) for x, y in re.findall(r"(\d+) (?:off|from) (\d+)", clause)):
+            return True
+    named = [p for c, p in b["win"].items() if TEAMS[c].name.lower() in low]
+    return any(int(p) not in (named if len(named) == 1 else b["win"].values()) for p in re.findall(r"(\d+) ?(?:%|per ?cent)", low))
+
+
 def grounded(line: str, b: Ball) -> bool:
     """True if the line claims nothing the ball does not show."""
     if not line or len(line) > 180 or BANNED.search(line) or FAMOUS.search(line) or re.search(r"https?:|[<>{}]", line):
         return False
     facts = " ".join(str(v) for k, v in ball_facts(b).items() if k != "seq")
-    allowed = set(re.findall(r"\d+(?:\.\d+)?", facts)) | {str(b["over"])}
-    if not set(re.findall(r"\d+(?:\.\d+)?", line)) <= allowed:
+    allowed = set(re.findall(r"\d+(?:\.\d+)?", facts))
+    if not set(re.findall(r"\d+(?:\.\d+)?", line)) <= allowed or misused(line, b):
         return False
     low = line.lower()
     for word, n in WORDS.items():
@@ -222,13 +274,18 @@ class Commentator:
             self.next_call = time.monotonic() + (self.AGAIN if watching else 3 * self.AGAIN)
             return
         by_seq, rows = {b["seq"]: b for b in batch}, {}
+        dull = 0
         for row in out.get("lines") or []:
             if isinstance(row, dict) and row.get("seq") in by_seq and isinstance(row.get("text"), str):
-                text = clean(row["text"])
-                if grounded(text, by_seq[row["seq"]]):
-                    rows[row["seq"]] = {"seq": row["seq"], "text": text, "source": "ai"}
-                else:
+                text, ball = clean(row["text"]), by_seq[row["seq"]]
+                if not grounded(text, ball):
                     log.info("rejected ungrounded line: %s", text[:200])
+                elif echoes(text, ball) and self.tries.get(ball["seq"], 0) + 1 < self.TRIES:
+                    dull += 1  # ask for a better one, but take it in the end: a dull AI line is still an AI line
+                else:
+                    rows[ball["seq"]] = {"seq": ball["seq"], "text": text, "source": "ai"}
+        if dull:
+            log.info("%d of %d lines only repeated the ball, asking again", dull, len(batch))
         for seq in by_seq:
             self.tries[seq] = self.tries.get(seq, 0) + 1
             if seq in rows or self.tries[seq] >= self.TRIES:

@@ -99,7 +99,9 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
       if (feed.current) feed.current.nudge();
       else if (saved) { clearTimeout(again); tries = 0; void begin(); }  // opened offline: look again now
     };
+    const lost = () => feed.current?.lost();
     window.addEventListener("online", nudge);
+    window.addEventListener("offline", lost);
     document.addEventListener("visibilitychange", nudge);
     return () => {
       gone = true;
@@ -107,6 +109,7 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
       feed.current?.stop();
       feed.current = null;
       window.removeEventListener("online", nudge);
+      window.removeEventListener("offline", lost);
       document.removeEventListener("visibilitychange", nudge);
     };
   }, [matchId, attempt]);

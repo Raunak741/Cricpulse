@@ -151,7 +151,7 @@ function Chat({ live, room }: { live: LiveMatch; room: string | null }) {
 
   return (
     <>
-      <div ref={list} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }} className="scroll h-80 px-4 py-3" role="log" aria-label="Messages" tabIndex={0}>
+      <div ref={list} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }} className={`scroll h-80 px-4 py-3 ${room ? "" : "mt-3 border-t border-line"}`} role="log" aria-label="Messages" tabIndex={0}>
         {failed ? <p className="pt-24 text-center text-sm text-muted">Chat didn't load. <button className="font-semibold text-ink underline" onClick={() => void load()}>Try again</button></p>
         : !items ? <div className="space-y-3">{[40, 60, 50].map((w) => <Skeleton key={w} className="h-9" />)}</div>
         : items.length === 0 ? <p className="pt-24 text-center text-sm text-muted">{room ? "Just you so far. Share the code above to bring people in." : "Quiet in here. Say something about that last ball."}</p>

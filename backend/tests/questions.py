@@ -22,6 +22,12 @@ QUESTIONS: list[tuple[str, list[str] | None]] = [
     # Not in this match. A player here with half the name, or with the same job, is not the answer.
     ("how many runs did kohli score", None), ("is kohli playing", None), ("did rohit get out", None), ("How many runs did Shubman Gill score?", None), ("how many runs has Shreyas Iyer made", None), ("How many wickets did Bumrah take?", None),
     ("how is steve smith batting", None), ("kohli ne kitne run banaye", None), ("कोहली ने कितने रन बनाए?", None), ("What is Pakistan's score?", None), ("Is Kabir Iyer better than Kohli?", None), ("what happened in over 35", None),
+    # The way people really ask
+    ("Who will win from here?", ["win_chance"]), ("What happened in the first over?", ["over:"]), ("Which team is ahead?", ["win_chance", "comparison", "score"]), ("Who's on top right now?", ["win_chance"]), ("Can Australia still win this?", ["win_chance", "chase"]),
+    ("Is India going to win?", ["win_chance"]), ("Will they chase it down?", ["win_chance", "chase"]), ("How many more runs to win?", ["chase"]), ("how much do they need per over", ["chase"]), ("Who is the best batsman today?", ["top_scorer"]), ("Who bowled the best?", ["top_bowler", "best_economy"]),
+    ("When did the last wicket fall?", ["last_wicket"]), ("Who was the last man out?", ["last_wicket"]), ("What is the total?", ["score", "chase"]), ("How long is left in the match?", ["overs_left", "chase"]), ("Which over had the most runs?", ["biggest_over:"]),
+    ("Who is in the Australia team?", ["squad:AUS"]), ("Summarise the match so far", ["score", "chase"]), ("What's going on?", ["score", "chase", "last_ball"]), ("Is it a close game?", ["win_chance"]), ("How many runs has Gill given?", ["bowl:ind10"]), ("Has Rathore bowled yet?", ["bowl:ind1"]),
+    ("Who dismissed Rathore?", ["bat:ind1"]), ("Who is the captain?", None), ("Who's the man of the match?", None), ("What's the pitch like?", None), ("Who is the best batsman in the world?", None), ("What is the highest T20 score ever?", None), ("What's your name?", None), ("Who is the best bowler in the IPL?", None),
     ("How many runs did Witmore make?", ["bat:aus1"]), ("मल्होत्रा ने कितने रन बनाए?", ["bat:ind2"]), ("how many wickets has jasprit gill taken", ["bowl:ind10", "bat:ind10"]),
 ]
 

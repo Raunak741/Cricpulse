@@ -26,7 +26,8 @@ export interface FeedOptions {
 
 const POLL_MS = 3000;
 const POLL_MAX_MS = 30_000;
-const SILENCE_MS = 12_000;
+const PING_MS = 4000;
+const SILENCE_MS = 8000; // two pings without an answer
 
 export class Feed {
   last: number;
@@ -39,6 +40,7 @@ export class Feed {
   private offset: number | null = null;
   private bestTrip = Infinity;
   private heard = 0;
+  private pinged = 0;
   private batch: Ball[] = [];
   private o: FeedOptions;
 
@@ -54,13 +56,21 @@ export class Feed {
       if (this.closed) return;
     }
     this.connect();
-    this.every(4000, () => this.heartbeat());
+    this.every(PING_MS / 2, () => this.heartbeat());
   }
 
   stop() {
     this.closed = true;
     this.timers.forEach(clearTimeout);
     this.ws?.close();
+  }
+
+  /** The browser says the network is gone. Say so at once; a dead socket can look alive for a long time. */
+  lost() {
+    if (this.closed) return;
+    const ws = this.ws;
+    if (ws) { this.dropped(); ws.close(); }
+    this.o.onStatus("offline");
   }
 
   /** Try again now, e.g. when the phone comes back online or the tab is reopened. */
@@ -181,6 +191,8 @@ export class Feed {
       ws.close();
       return;
     }
+    if (Date.now() - this.pinged < PING_MS - 200) return;
+    this.pinged = Date.now();
     this.send({ type: "ping", t: Date.now() });
   }
 }

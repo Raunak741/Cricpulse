@@ -170,6 +170,10 @@ def build(st: MatchState, previous: dict[str, Any] | None = None) -> dict[str, s
         f[f"top_bowler:{inn.batting}"] = f"{T(inn.batting)} have not bowled yet in this match."
         for p in TEAMS[inn.bowling].players:
             f.setdefault(f"bat:{p.id}", f"{p.name} has not batted in this match yet.")
+    bowled_out = {i.bowling for i in st.innings if i.done}  # sides whose turn to bowl is over
+    for c in (fx.home, fx.away):
+        for p in TEAMS[c].players:
+            f.setdefault(f"bowl:{p.id}", f"{p.name} has not bowled in this match{'' if c in bowled_out else ' yet'}.")
     top, code = max(everyone, key=lambda x: (x[0].runs, -x[0].balls))
     f["top_scorer"] = "Nobody has scored a run in this match yet, so there is no top scorer."
     if top.runs:

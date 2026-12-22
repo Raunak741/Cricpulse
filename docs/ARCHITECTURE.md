@@ -28,11 +28,13 @@ It is a fold over the balls. A restart, a second server and the browser each reb
 
 Each match has one append-only log. Each connection is a cursor into it with one writer task. A new fan, a live fan and a reconnecting fan run the same loop from different starting points, so there is no moment of "switching from replay to live" where a ball can be lost or doubled. A slow phone holds back nobody.
 
-**A crowd joining at once.** 50 fans who each need the last 400 balls are 20,000 messages. Sent and compressed one by one, that took the free server (a tenth of a processor core) 8 seconds, and live balls waited. So a replay is built once: the balls as finished WebSocket frames, compressed as one stream, 140 bytes a ball instead of 1,000. Everybody who starts from the same ball is sent those same bytes, and each connection then continues with a copy of the compressor as it stood at the end (RFC 7692 allows it, since the stream only refers back to itself). A fan costs under 1 ms instead of 6. Clients without compression get the plain frames, also built once.
+**A crowd joining at once.** 50 fans who each need the last 400 balls are 20,000 messages. Sent and compressed one by one, that took the free server (0.15 of a processor core) 8 seconds, and live balls waited. So a replay is built once: the balls as finished WebSocket frames, compressed as one stream, 140 bytes a ball instead of 1,000. Everybody who starts from the same ball is sent those same bytes, and each connection then continues with a copy of the compressor as it stood at the end (RFC 7692 allows it, since the stream only refers back to itself). A fan costs under 1 ms instead of 6. Clients without compression get the plain frames, also built once.
 
 **How far back.** `since=0` means "I have nothing" and gives the match being played, from its first ball. Any other `seq` gets everything after it: from memory for the last two matches, and before that from the database, which holds four.
 
 **Proxies.** Render's strips WebSocket compression, so there a socket's replay travels at full size, about 1 KB a ball. The web app therefore fetches its history over HTTP, gzipped once and shared in the same way, and opens its socket from the last ball of that.
+
+**When the network is lost,** the page says so at once if the browser knows. A connection that merely goes silent, as when a phone changes networks, is given up after 8 to 10 seconds without a ball or an answer to a ping.
 
 **When the server is down,** a browser retries its socket after 0.5, 1, 2, 4... up to 15 seconds and asks over HTTP every 3 to 30 seconds, always with some randomness, so a server that comes back is not trampled.
 
@@ -53,13 +55,13 @@ If an over never happens (all out, target reached, match restarted) its predicti
 | Feature | What the model may do | What stops it inventing |
 |---|---|---|
 | Ask the match | Return ids of facts, and say which unknown words of the question are names | The server prints the facts. Unknown ids are dropped. No ids means a refusal. A name that is not in the two squads means a refusal, and a fact about one player is only shown if the question names him, so a true number can not come from the wrong player. |
-| Commentary | Write a line per ball | Every number, name, four, six and wicket is checked against that ball. A bad line is replaced by a rule-written one. |
+| Commentary | Write a line per ball from its facts: over, score, chase, win chance | Every number, name, four, six and wicket is checked against that ball, and so is what a number is said to be: "9 needed" is refused when 9 is what the over went for. A line that only repeats the description is asked for again. A bad line is replaced by a rule-written one. |
 | Innings summary | Pick 3 of about 8 highlights, write a headline | Highlights are facts. Headlines with numbers or unknown names are rejected. |
-| Moderation | Say allow or block | Rules run first and always. If the AI is down, chat continues on rules. |
+| Moderation | Say allow or block | Rules run first and always. If the AI is down, chat continues on rules and the messages are looked at again later. |
 
 Every ball is saved together with a rule-written line, so none can lose it in a restart, and the AI's line replaces it when it arrives. A ball waits for its AI line until it has one: a failed or incomplete call leaves its balls for the next, up to three tries. One call covers every ball since the last, every 12 seconds while somebody watches and every 40 otherwise.
 
-**Free limits decide who does what.** Commentary is many calls that nobody waits for, so it goes to Gemma 4, whose free limit is the highest. Chat needs a verdict and no words, so it goes to a decision model, which answers four yes/no questions with probabilities. Questions about the match get Flash-Lite, with the rules behind it. Gemma is often overloaded, so a failed call is tried again after 5 seconds; if an audience has waited 40 seconds, commentary borrows Flash-Lite, within an allowance kept in the database, so a server that wakes up ten times a day does not start its day ten times.
+**Free limits decide who does what.** Commentary is many calls that nobody waits for, so it goes to Gemma 4, whose free limit is the highest. Chat needs a verdict and no words, so it goes to a decision model, which answers four yes/no questions with probabilities. Questions about the match get Flash-Lite. On a day that has used it up, the rules answer what they know, and Gemma takes the odd ones: a few a minute with a shortened list of facts, because its free limit counts words and commentary needs its share. Gemma is often overloaded, so a failed call is tried again after 5 seconds; if an audience has waited 40 seconds, commentary borrows Flash-Lite, within an allowance kept in the database, so a server that wakes up ten times a day does not start its day ten times.
 
 **Questions are shared.** Fans ask the same things at the same moments. The model's choice of facts is kept for five minutes and shared by everybody asking; the sentences, and every number in them, are made afresh each time.
 
@@ -73,7 +75,7 @@ Real scores come from CricketData.org and are kept apart from the simulated matc
 
 * **One request for everyone.** A visit never becomes a request to the provider. Every server reads one copy in the database. Whichever server finds it out of date claims the row, asks once and saves the answer for the rest.
 * **A budget that survives restarts.** It is a bucket of 47 requests that refills by 48 a day, stored in the same row, so no 24 hours can use more than 95. Nothing is asked while nobody is looking.
-* **Honest about age.** The page says how old the scores are. After 45 minutes without an update it stops calling a match "on now". A failed provider is asked again after 10 minutes, a refused key after an hour, a changed key at once.
+* **Honest about age.** The page says how old the scores are. After 45 minutes without an update it stops calling a match "on now". A match that should have started but has no score yet says exactly that. A failed provider is asked again after 10 minutes, a refused key after an hour, a changed key at once.
 * **The key stays on the server.** The provider takes it in the address and repeats it in error messages, so neither is ever logged or returned.
 
 There is no ball-by-ball for real matches: scores that are minutes old cannot drive predictions that lock when an over starts.

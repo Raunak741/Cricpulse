@@ -6,6 +6,10 @@ The `demo` match is simulated with fictional players and never stops, as the bri
 
 **Live: https://cricpulse-9md0.onrender.com** (Render's free plan sleeps after 15 quiet minutes, so the first visit can take about a minute)
 
+## Try it
+
+Open the live link and press **Join**. "Just a name" is enough to predict and chat. "Sign up" takes any email address, to which nothing is sent, and a password of at least 6 characters. There is no shared test login, since a new account takes ten seconds. The admin login, which only `simulate` needs, goes to graders privately.
+
 ## Run it
 
 Windows, with Python 3.11 or newer. Node is not needed; a copy comes with the Python packages.
@@ -38,7 +42,7 @@ sh backend/run_tests.sh                                   # rules, contract, sec
 cd frontend && python tests/make_fixture.py && npm test   # browser scorecard against the server's, reconnect logic
 npm run e2e -- http://127.0.0.1:8000                      # a fan's whole visit in a real browser (BROWSER_CHANNEL=chrome uses yours)
 python scripts/load_test.py http://localhost:8000 --clients 50 --seconds 30            # add --from-start to join from the first ball
-python scripts/ai_check.py https://your-app               # 89 questions, chat and commentary, with the live AI
+python scripts/ai_check.py https://your-app               # 119 questions, chat and commentary, with the live AI
 BASE_URL=https://your-app pytest backend/tests/test_contract.py                        # the contract, against a deployment
 ```
 
@@ -76,6 +80,8 @@ Errors are `{ "error": "..." }`. Send `Authorization: Bearer <token>`. Interacti
 | `POST /api/matches/:id/simulate` | Admin. Empty body bowls a ball; or `{ action, outcome?, speed? }` |
 | `GET /api/real-matches` | Real scores: `{ on, matches, ageSeconds, stale, source }`. Never mixed into `/api/matches` |
 | `POST /api/rooms`, `/api/rooms/join` | Private rooms with a 6-character code |
+
+The web app also uses `GET /api/auth/me`, `GET /api/rooms`, `DELETE /api/rooms/:code/membership` and, under a match, `GET /chat`, `/predictions/me`, `/results`, `/push-key` and `POST /ball-calls`, `/push`. Admins can `DELETE /chat/:id`.
 
 **Over numbers start at 1.** Ball `17.2` has `over: 18, ball: 2, label: "17.2"`. The over open for predictions is `openPrediction` in `GET /api/matches/:id`: always the next over that has not started.
 

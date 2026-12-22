@@ -70,11 +70,12 @@ class MatchLog:
         if first not in self._pages:
             if len(self._pages) >= 8:
                 self._pages.clear()
-            self._pages[first] = gzip.compress(self.json(first, items).encode(), 5)
+            self._pages[first] = gzip.compress(self.json(items).encode(), 5)
         return self._pages[first]
 
-    def json(self, first: int, items: list[str]) -> str:
-        return f'{{"balls":[{",".join(items)}],"lastSeq":{self.last},"firstStoredSeq":{first}}}'
+    @staticmethod
+    def json(items: list[str]) -> str:
+        return f'{{"balls":[{",".join(items)}]}}'
 
     def set_commentary(self, seq: int, text: str, source: str) -> None:
         i = seq - self.first

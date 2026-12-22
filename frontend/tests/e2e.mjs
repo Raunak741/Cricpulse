@@ -205,7 +205,8 @@ async function offline() {
   await p.evaluate(() => navigator.serviceWorker.ready.then(() => 0));
   await p.waitForTimeout(13_000);  // the scorecard is saved every few balls
   await c.setOffline(true);
-  await p.getByText(/You're offline/).waitFor({ timeout: 25_000 });
+  await p.getByText(/You're offline/).waitFor({ timeout: 2000 });
+  note(true, "a lost network is shown at once");
   await p.reload();
   await board(p).waitFor({ timeout: 6000 });
   await p.getByRole("tab", { name: "Scorecard" }).click();

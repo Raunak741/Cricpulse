@@ -44,6 +44,9 @@ RULES: list[tuple[str, tuple[str, ...]]] = [
     (r"previous match|last match|last game", ("previous_match",)),
     (r"turning point|biggest swing|key moment|changed the (game|match)", ("turning_point",)),
     (r"why.*(win|probab|chance|shift|momentum)|(probab|chance).*(shift|chang|mov|drop|fall|fell|rise|rose)|momentum", ("win_shift",)),
+    (r"which over|over (had|with|has) the most", ("biggest_over:{team}",)),
+    (r"who('s| is)?( currently| now)? (ahead|leading|on top|behind)\b(?! (run|wicket|scor))|which (team|side).*(ahead|leading|on top|behind|winning)|(close|tight) (game|match|one|finish|contest)|(it|this) (still )?(close|tight)", ("win_chance",)),
+    (r"^(?!.*(need|how m|runs|toss|last|previous|who won)).*\b(can|could|will|would|is|are)\b.*\b(win|chase|get (there|them))\b", ("win_chance",)),
     (r"who.*(will|is going to|gonna|going to).*win|win(ning)? (probab|chance|percent)|chances?|probability|favou?rite|who( is|'s)? winning", ("win_chance",)),
     (r"(kaun|kon).*(jee?t)|jee?t(ega|egi|enge| raha| rahi)", ("win_chance",)),
     (r"kitne? (run|ran).*(chahi|baaki|baki)|(chahiye|chaiye)", ("chase",)),
@@ -63,8 +66,8 @@ RULES: list[tuple[str, tuple[str, ...]]] = [
     (r"(expensive|costly|costliest|worst|loosest).*bowler|bowler.*(expensive|costly|hit against)", ("most_expensive_bowler",)),
     (r"most sixes|sixes.*most", ("most_sixes",)),
     (r"top.?scor|most runs|highest (run.?)?scorer|highest score|leading (run.?)?scorer|best bat|scored (the )?most|top bat", ("top_scorer{:team}",)),
-    (r"best bowl|most wickets|top bowl|leading wicket|top wicket|best figures|wicket.?taker", ("top_bowler{:team}",)),
-    (r"last wicket|(who|how).*(got|is|was|gets?) out|latest wicket|dismiss", ("last_wicket",)),
+    (r"best bowl|bowl(ed|ing)? (the )?best|most wickets|top bowl|leading wicket|top wicket|best figures|wicket.?taker", ("top_bowler{:team}",)),
+    (r"last (wicket|man|batter|batsman|one) ?(out|to go|fall|fell)?|(who|how).*(got|is|was|gets?) out|latest wicket|dismiss", ("last_wicket",)),
     (r"power ?play", ("powerplay:{team}",)),
     (r"(most expensive|biggest|best|highest|productive|costliest) over|over .*(expensive|costliest|biggest|highest|productive|most runs)", ("biggest_over:{team}",)),
     (r"last (completed )?over|previous over", ("last_over",)),
@@ -79,13 +82,14 @@ RULES: list[tuple[str, tuple[str, ...]]] = [
     (r"project|predicted score|final score|on course|finish (on|with)|end up", ("projected",)),
     (r"compar.*(innings|team|side)|same stage|this stage", ("comparison", "first_innings", "score")),
     (r"first innings", ("first_innings", "score")),
-    (r"(overs?|balls?|wickets?).*(left|remain|in hand)", ("overs_left",)),
+    (r"(overs?|balls?|wickets?).*(left|remain|in hand)|how (long|much).*(left|to go)", ("overs_left",)),
+    (r"how many overs", ("score",)),
     (r"fall of wickets|how many wickets|wickets", ("wickets:{team}",)),
     (r"who('s| is| are)?.*(bowling|the bowler)|current bowler", ("current_bowler",)),
     (r"who('s| is| are)?.*(batting|crease|strike|in the middle)|not out", ("crease",)),
-    (r"squad|line.?up|players|playing (xi|eleven|11)", ("squad:IND", "squad:AUS")),
-    (r"score|how many runs|how much|how are|how is.*(going|doing)|what('s| is) happening|update", ("score", "chase")),
-    (r"who('s| is| are)? playing|which teams|teams", ("teams",)),
+    (r"squad|line.?up|players|playing (xi|eleven|11)|who.*\b(in|on|for)\b.*\b(team|side)\b", ("squad:IND", "squad:AUS")),
+    (r"score|\btotal\b|\bma[dk]e\b|how many runs|how much|how are|how('s| is).*(going|doing)|what('s| is) (happening|going on)|update|summar|recap|catch me up", ("score", "chase")),
+    (r"who('s| is| are)? playing(?! well)|which teams|teams", ("teams",)),
 ]
 # A question made only of these words (plus names and numbers from the match) is one the rules may
 # answer alone. One unknown word, such as another player's name, and they stay silent.
@@ -101,7 +105,8 @@ matchup analyze analyse explain compare comparison stage same as if than them th
 crr rrr run-rate ing s t re xi eleven update course better performing performance made make makes and/or during after before balls? one two three five seven eight nine ten
 kaun kon jeetega jitega jeet jeetegi jeetenge raha rahi rahe hai ye yeh kya kitna kitne ran chahiye chaiye baaki baki sabse sab zyada jyada kiya kiye ka ke ki ne mein abhi aaj hoga liye banaye bana chal
     being came come coming given give gives real fake demo simulated simulation both together sides kisne kis kisko jeeta jeete gaya gaye hua hue hui gire gir mare maare lagaye laga chakka chakke chhakka chhakke chauka chauke tak ab
-    st nd rd th face faced facing average par each top-scorer whos between made""".split())
+    st nd rd th face faced facing average par each top-scorer whos between made
+    here ahead behind still close tight per man men total long well contest summarise summarize summary recap catch down each gave leaked conceded""".split())
 # Everyday words that are no reason to suspect a name, though the rules do not know what is asked.
 PLAIN = set("""anyone anybody someone somebody nobody everyone everybody person people man men guy guys woman women boy boys lad lads opener openers captain skipper keeper wicketkeeper wicket-keeper
 striker non-striker partner partners spinner spinners pacer pacers seamer seamers allrounder all-rounder tailender tailenders tail order fifty fifties half-century half-centuries hundred hundreds century centuries ton duck ducks
@@ -172,9 +177,13 @@ def player_named(word: str, fx: Fixture) -> str | None:
     return names.get(word) or next((pid for name, pid in names.items() if _alike(word, name)), None)
 
 
+ORDINALS = {w: f"{n}th" for n, w in enumerate("first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth".split(), 1)}
+
+
 def _plain(question: str) -> str:
-    """Lower case, one kind of apostrophe, and the Hindi words we know in Latin letters."""
-    return re.sub(r"[\u0900-\u0963\u0966-\u097f]+", lambda m: HINDI.get(m[0], m[0]), re.sub(r"[’`]", "'", question.lower()))
+    """Lower case, one kind of apostrophe, the Hindi words we know in Latin letters, and "the first over" as "the 1th over"."""
+    q = re.sub(r"[\u0900-\u0963\u0966-\u097f]+", lambda m: HINDI.get(m[0], m[0]), re.sub(r"[’`]", "'", question.lower()))
+    return re.sub(r"\b([a-z]+th|first|second|third) over\b", lambda m: f"{ORDINALS.get(m[1], m[1])} over", q)
 
 
 def _base(word: str) -> str:
@@ -215,9 +224,11 @@ def by_rules(question: str, st: MatchState, facts: dict[str, str]) -> list[str]:
     if players:
         ids = []
         for pid in players[:3]:
-            bowling = re.search(r"bowl|wicket|econom|figures|conced|dot", q) and f"bowl:{pid}" in facts
-            batting = re.search(r"\bbat|\bruns?\b|scor|strike|six|four|bound|out\b", q)
-            ids += [f"bowl:{pid}"] if bowling and not batting else [f"bat:{pid}"] if batting or f"bowl:{pid}" not in facts else [f"bat:{pid}", f"bowl:{pid}"]
+            gave = re.search(r"\b(given?|gave|conceded?|leaked)\b", q)  # "runs given" are a bowler's
+            bowling = gave or re.search(r"bowl|econom|figures|dot|(?<!'s )wicket", q)  # but "Whitmore's wicket" is a batter's
+            batting = not gave and re.search(r"\bbat|\bruns?\b|scor|strike|six|four|bound|out\b", q)
+            did = [i for i in (f"bat:{pid}", f"bowl:{pid}") if "has not" not in facts.get(i, "has not")]
+            ids += [f"bowl:{pid}"] if bowling and not batting else [f"bat:{pid}"] if batting else did or [f"bat:{pid}"]
         return [i for i in ids if i in facts][:3]
     if m := OVER.search(q):
         n = int(m[1] or m[2])
@@ -270,11 +281,40 @@ _known: dict[tuple, tuple[float, Pick]] = {}
 _asking: dict[tuple, asyncio.Task[Pick | None]] = {}
 
 
+class Spare:
+    """Turns with the commentary model, for questions the rules do not know on a day that has used up the small models.
+    Its free limit counts words, so there are few turns and a short list of facts."""
+    SIZE, EVERY = 4.0, 10  # turns at once, and seconds until there is one more
+
+    def __init__(self) -> None:
+        self.level, self.at = self.SIZE, 0.0
+
+    def take(self) -> bool:
+        now = time.monotonic()
+        self.level, self.at = min(self.SIZE, self.level + (now - self.at) / self.EVERY), now
+        if self.level < 1 or not llm.worth_a_try(llm.bulk):
+            return False
+        self.level -= 1
+        return True
+
+
+spare = Spare()
+
+
+def shortlist(facts: dict[str, str], q: str, words: tuple[tuple[str, str], ...]) -> dict[str, str]:
+    """The facts without those about players and overs that the question does not mention."""
+    named, over = {k for _, k in words if _is_player(k)}, OVER.search(q)
+    return {i: text for i, text in facts.items() if (i.split(":")[1] in named if i.startswith(("bat:", "bowl:")) else over or not i.startswith("over:"))}
+
+
 async def _ask_model(key: tuple, question: str, st: MatchState, facts: dict[str, str]) -> Pick | None:
     q = _plain(question)
     words = read(q, st.fixture)
+    use = llm.smart
+    if not llm.worth_a_try(use):
+        use, facts = llm.bulk, shortlist(facts, q, words)
     unknown = [w for w, kind in words if kind == "unknown"]
-    out = await llm.ask_json(SYSTEM, {"question": question, "unknown_words": unknown, "facts": facts}, use=llm.smart, timeout=PATIENCE, hedge=1)
+    out = await llm.ask_json(SYSTEM, {"question": question, "unknown_words": unknown, "facts": facts}, use=use, timeout=PATIENCE, hedge=1)
     if out is None or out.get("blocked"):
         return None
 
@@ -300,6 +340,8 @@ async def choose(question: str, st: MatchState, facts: dict[str, str]) -> Pick |
     until, pick = _known.get(key, (0.0, Pick([])))
     if until > time.monotonic() and all(i in facts for i in pick.facts):
         return pick
+    if key not in _asking and not llm.worth_a_try(llm.smart) and not spare.take():
+        return None
     if key not in _asking:
         _asking[key] = asyncio.create_task(_ask_model(key, question, st, facts))
         _asking[key].add_done_callback(lambda _: _asking.pop(key, None))
@@ -310,7 +352,7 @@ async def answer(question: str, st: MatchState, previous: dict[str, Any] | None)
     facts = F.build(st, previous)
     rules = by_rules(question, st, facts)
     source, chosen, refusal = "rules", rules, REFUSAL
-    if llm.worth_a_try(llm.smart):
+    if llm.worth_a_try(llm.smart) or (not rules and llm.bulk):
         pick = await choose(question, st, facts)
         # If the model gives up on a question the rules fully understand, the rules win.
         if pick and (pick.facts or not rules):

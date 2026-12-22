@@ -66,7 +66,7 @@ def desk(monkeypatch):
 
 
 def fine(_, __, balls):
-    return [{"seq": b["seq"], "text": f"{b['bowler'].split()[-1]} to {b['batter'].split()[-1]}."} for b in balls]
+    return [{"seq": b["seq"], "text": f"{b['bowler'].split()[-1]} likes the look of that, and {b['batter'].split()[-1]} has some thinking to do."} for b in balls]
 
 
 def test_every_ball_of_a_match_gets_an_ai_line(desk):
@@ -94,6 +94,14 @@ def test_made_up_lines_are_tried_again_and_then_left_plain(desk):
     desk.run(liar)
     assert desk.stored == {}
     assert sum(n for *_, n in desk.asked) < 900, "three tries a ball, not for ever"
+
+
+def test_a_line_that_only_repeats_the_ball_gets_two_more_chances(desk):
+    def dull(n, _, balls):
+        return [{"seq": b["seq"], "text": b["what"] + "."} for b in balls]
+    seqs = desk.run(dull)
+    assert sum(n for *_, n in desk.asked) > 2 * len(seqs), "a better line is asked for"
+    assert sum(s in desk.stored for s in seqs[:-20]) / len(seqs[:-20]) > 0.95, "but a dull AI line is still an AI line"
 
 
 def test_nobody_watching_means_fewer_and_larger_calls(desk):

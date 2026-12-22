@@ -89,6 +89,35 @@ test("starts again when the server's history cannot join up with ours", () => {
   const b = setup(5); b.socket().open({ lastSeq: 900, firstStoredSeq: 400 }); assert.equal(b.resets(), 1); b.feed.stop();
 });
 
+test("a lost network is shown at once, and the missed balls are asked for as soon as it is back", async () => {
+  const t = setup();
+  t.socket().open({ lastSeq: 2 });
+  [1, 2].forEach((n) => t.socket().say(ball(n)));
+  await wait(40);
+  const dead = t.socket();
+  t.feed.lost();
+  assert.equal(t.states.at(-1), "offline");
+  assert.equal(dead.readyState, 3, "a socket without a network is not trusted, however alive it looks");
+  t.feed.nudge();  // the browser says the network is back
+  assert.match(t.socket().url, /since=2$/);
+  t.socket().open({ lastSeq: 5 });
+  assert.equal(t.states.at(-1), "live");
+  t.feed.stop();
+});
+
+test("a connection that goes silent is given up within 10 seconds, a quiet one is not", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const f = setup(), s = f.socket(), second = (answer: boolean) => { const n = s.sent.length; t.mock.timers.tick(1000); if (answer) s.sent.slice(n).filter((x) => x.includes("ping")).forEach(() => s.say({ type: "pong", t: Date.now(), serverTime: Date.now() })); };
+  s.open({ lastSeq: 0 });
+  for (let i = 0; i < 120; i++) second(true);  // two minutes between innings: no balls, only answers to our pings
+  assert.equal(f.states.at(-1), "live");
+  assert.ok(s.sent.length < 40, `${s.sent.length} pings in two minutes`);
+  let silent = 0;
+  while (f.states.at(-1) === "live" && silent < 60) { second(false); silent++; }
+  assert.ok(silent >= 6 && silent <= 12, `given up after ${silent} seconds`);
+  f.feed.stop();
+});
+
 test("falls back to HTTP when sockets keep failing", { timeout: 12_000 }, async () => {
   let n = 0;
   const t = setup(0, async (since) => [ball(since + 1)] as never[]);

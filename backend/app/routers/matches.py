@@ -83,7 +83,7 @@ async def get_match(r: LiveMatch) -> dict:
 async def get_balls(r: LiveMatch, request: Request, since: Annotated[int, Query(ge=0)] = 0) -> Response:
     """Every ball after `since`, oldest first. `since=0` is the whole match being played.
 
-    The balls are already serialized, so this is a join. `firstStoredSeq` is above `since` + 1 only when
+    The balls are already serialized, so this is a join. The first one is later than `since` + 1 only when
     `since` is older than everything we keep (four matches).
     """
     presence.touch(r.id)
@@ -94,8 +94,7 @@ async def get_balls(r: LiveMatch, request: Request, since: Annotated[int, Query(
         items += more[1]
     if not items and "gzip" in request.headers.get("accept-encoding", ""):
         return Response(r.log.page(cursor), media_type="application/json", headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
-    first, fresh = r.log.after(cursor)
-    return Response(r.log.json(first - len(items), items + fresh), media_type="application/json")
+    return Response(r.log.json(items + r.log.after(cursor)[1]), media_type="application/json")
 
 
 @router.get("/{match_id}/scorecard")

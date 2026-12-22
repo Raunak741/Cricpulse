@@ -87,6 +87,7 @@ def test_the_score_can_be_recounted_from_ball_one(server):
     m = httpx.get(server.url + "/api/matches/demo").json()["match"]
     plain = httpx.get(server.url + "/api/matches/demo/balls?since=0", headers={"Accept-Encoding": "identity"})
     assert "content-encoding" not in plain.headers
+    assert list(plain.json()) == ["balls"], "exactly the published shape"
     balls = [b for b in plain.json()["balls"] if b["seq"] <= m["lastSeq"]]
     assert balls[0]["seq"] == m["roundStartSeq"] and balls[0]["label"] == "0.1" and balls[-1]["seq"] == m["lastSeq"]
     for s in m["scores"]:
