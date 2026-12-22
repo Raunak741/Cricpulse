@@ -3,6 +3,7 @@ import { Copy, LogOut, SendHorizontal, Trash2, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, message } from "@/lib/api";
 import type { LiveMatch } from "@/hooks/useMatch";
+import { useNewest } from "@/hooks/useNewest";
 import { useSession } from "@/hooks/useSession";
 import { useToast } from "@/hooks/useToast";
 import type { ChatMessage, Room } from "@/types";
@@ -20,11 +21,13 @@ export function WatchRoom({ live }: { live: LiveMatch }) {
   const room = rooms.find((r) => r.code === where && r.matchId === id);
   const { refreshRooms } = live;
 
-  const load = useCallback(async () => {
-    if (!token) return setRooms([]);
-    try { setRooms((await api<{ rooms: Room[] }>("/api/rooms", { token })).rooms); } catch { /* keep what we have */ }
-  }, [token]);
-  useEffect(() => { void load(); }, [load]);
+  const begin = useNewest();
+  const load = useCallback(async (t: string | undefined) => {
+    const newest = begin();
+    if (!t) return setRooms([]);
+    try { const r = await api<{ rooms: Room[] }>("/api/rooms", { token: t }); if (newest()) setRooms(r.rooms); } catch { /* keep what we have */ }
+  }, [begin]);
+  useEffect(() => { void load(token); }, [load, token]);
 
   // A shared link (?room=CODE) joins once the fan has a name.
   const invited = useRef(false);
@@ -35,17 +38,18 @@ export function WatchRoom({ live }: { live: LiveMatch }) {
     withSession((s) => join(code, s.token));
   });
 
-  const entered = (r: Room) => { setRooms((x) => [...x.filter((y) => y.code !== r.code), r]); setWhere(r.code); setPanel("chat"); refreshRooms(); };
+  // Asking again also drops a list that set out before we were in this room.
+  const entered = (r: Room, t: string) => { setRooms((x) => [...x.filter((y) => y.code !== r.code), r]); setWhere(r.code); setPanel("chat"); refreshRooms(); void load(t); };
   const join = async (code: string, t: string) => {
-    try { const { room: r } = await api<{ room: Room }>("/api/rooms/join", { token: t, body: { code } }); entered(r); toast(`You're in ${r.name}`, "good"); } catch (e) { toast(message(e), "bad"); }
+    try { const { room: r } = await api<{ room: Room }>("/api/rooms/join", { token: t, body: { code } }); entered(r, t); toast(`You're in ${r.name}`, "good"); } catch (e) { toast(message(e), "bad"); }
   };
   const create = async (name: string, t: string) => {
-    try { entered((await api<{ room: Room }>("/api/rooms", { token: t, body: { name, matchId: id } })).room); } catch (e) { toast(message(e), "bad"); }
+    try { entered((await api<{ room: Room }>("/api/rooms", { token: t, body: { name, matchId: id } })).room, t); } catch (e) { toast(message(e), "bad"); }
   };
   const leave = async () => {
     if (!room || !token) return;
     await api(`/api/rooms/${room.code}/membership`, { method: "DELETE", token }).catch(() => null);
-    setWhere("all"); refreshRooms(); void load();
+    setWhere("all"); setRooms((x) => x.filter((r) => r.code !== room.code)); refreshRooms(); void load(token);
   };
   const share = async () => {
     const url = `${window.location.origin}/?match=${id}&room=${room!.code}`;
@@ -75,7 +79,7 @@ export function WatchRoom({ live }: { live: LiveMatch }) {
           <button onClick={leave} aria-label={`Leave ${room.name}`} className="flex size-10 items-center justify-center rounded-lg text-muted hover:text-coral"><LogOut className="size-4" /></button>
         </div>
       )}
-      {room && panel === "table" ? <Leaderboard live={live} room={room.code} /> : <Chat live={live} room={room?.code ?? null} />}
+      {room && panel === "table" ? <Leaderboard live={live} room={room.code} /> : <Chat key={`${id} ${room?.code}`} live={live} room={room?.code ?? null} />}
       {!room && <RoomForms onCreate={(n) => withSession((s) => create(n, s.token))} onJoin={(c) => withSession((s) => join(c, s.token))} />}
     </section>
   );
@@ -114,14 +118,22 @@ function Chat({ live, room }: { live: LiveMatch; room: string | null }) {
   const id = live.match?.id, token = session?.token;
   const add = (m: ChatMessage) => setItems((x) => (x?.some((y) => y.id === m.id) ? x : [...(x ?? []), m].slice(-150)));
 
+  const begin = useNewest();
+  const removed = useRef(new Set<number>());
+
   const load = useCallback(async () => {
     if (!id) return;
+    const newest = begin();
     setFailed(false);
-    try { setItems((await api<{ messages: ChatMessage[] }>(`/api/matches/${id}/chat${room ? `?room=${room}` : ""}`, { token })).messages); } catch { setFailed(true); }
-  }, [id, room, token]);
+    try {
+      const { messages } = await api<{ messages: ChatMessage[] }>(`/api/matches/${id}/chat${room ? `?room=${room}` : ""}`, { token });
+      // Messages may have come and gone while this list was on its way.
+      if (newest()) setItems((x) => [...messages, ...(x ?? []).filter((m) => !messages.some((y) => y.id === m.id))].filter((m) => !removed.current.has(m.id)));
+    } catch { if (newest()) setFailed(true); }
+  }, [id, room, token, begin]);
   useEffect(() => { setItems(null); setError(null); void load(); }, [load, live.status === "live"]); // eslint-disable-line -- also refetch after a reconnect
   useEffect(() => { const m = live.chat.incoming; if (m && m.room === room) add(m); }, [live.chat.incoming, room]);
-  useEffect(() => { const gone = live.chat.removed; if (gone) setItems((x) => x?.filter((m) => m.id !== gone) ?? x); }, [live.chat.removed]);
+  useEffect(() => { const gone = live.chat.removed; if (gone) removed.current.add(gone); if (gone) setItems((x) => x?.filter((m) => m.id !== gone) ?? x); }, [live.chat.removed]);
   useEffect(() => { if (stick.current) list.current?.scrollTo({ top: list.current.scrollHeight }); }, [items]);
 
   const send = (e: FormEvent) => {

@@ -6,7 +6,7 @@
  * BROWSER_CHANNEL=msedge or chrome uses an installed browser; otherwise Playwright's own Chromium
  * (`npx playwright-core install chromium`). ADMIN_EMAIL and ADMIN_PASSWORD add the admin's part.
  * Test messages only ever go to private rooms. The predictions part puts a test fan on the leaderboard, so
- * against the live site name the other parts: laptop phone questions rooms offline accounts around
+ * against the live site name the other parts: laptop phone questions rooms slow offline accounts around
  */
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
@@ -17,7 +17,7 @@ const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 
 const failed = [], crashes = [];
 
 const note = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) failed.push(what); };
-const part = async (name, run) => { try { await run(); } catch (e) { note(false, `${name}: ${String(e.message).split("\n")[0].slice(0, 200)}`); } };
+const part = async (name, run) => { try { await run(); } catch (e) { note(false, `${name}: ${String(e.message).replace(/\x1b\[\d+m/g, "").split("\n").slice(0, 9).join("\n       ").slice(0, 900)}`); } };
 const board = (p) => p.locator("section[aria-label=Scoreboard] h2");
 const context = (options = {}) => browser.newContext({ viewport: { width: 1440, height: 900 }, ...options });
 const phone = { viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
@@ -32,7 +32,16 @@ async function join(p, name) {
   await p.getByLabel("Display name").fill(name);
   await p.getByRole("button", { name: "Start playing" }).click();
 }
+const say = async (p, text) => { await p.getByLabel("Message", { exact: true }).fill(text); await p.keyboard.press("Enter"); };
+async function newRoom(p, name, fan) {
+  await p.getByText("Watch with friends in a private room").click();
+  await p.getByLabel("New room").fill(name);
+  await p.getByRole("button", { name: "Create room" }).click();
+  await join(p, fan);
+  await p.getByRole("heading", { name }).waitFor({ timeout: 8000 });
+}
 async function accessible(p, what) {
+  await p.emulateMedia({ reducedMotion: "reduce" });  // a line that is still fading in has too little contrast for a moment
   await p.evaluate(axe);
   const { violations } = await p.evaluate(() => globalThis.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] }));
   note(violations.length === 0, `accessible: ${what}${violations.map((v) => `\n       ${v.id}: ${v.nodes[0].target.join(" ")}`).join("")}`);
@@ -83,7 +92,7 @@ async function predictions() {
   await p.getByText(/Called it|Not this time/).waitFor({ timeout: 12_000 });
   note(true, "the next ball settles a call");
   await p.getByText(/Over \d+ went for/).waitFor({ timeout: 50_000 });
-  await p.locator("section[aria-label=Leaderboard]").getByText("Test One").waitFor({ timeout: 6000 });
+  await p.locator("section[aria-label=Leaderboard]").getByText("you", { exact: true }).waitFor({ timeout: 6000 });
   note(true, "the fan hears how the over went, and is on the leaderboard");
 }
 
@@ -113,12 +122,7 @@ async function questions() {
 
 async function rooms() {
   const c = await context({ permissions: ["clipboard-read", "clipboard-write"] }), p = await open(c), log = p.getByRole("log", { name: "Messages" });
-  const say = async (page, text) => { await page.getByLabel("Message", { exact: true }).fill(text); await page.keyboard.press("Enter"); };
-  await p.getByText("Watch with friends in a private room").click();
-  await p.getByLabel("New room").fill("Test room");
-  await p.getByRole("button", { name: "Create room" }).click();
-  await join(p, "Test Two");
-  await p.getByRole("heading", { name: "Test room" }).waitFor({ timeout: 8000 });
+  await newRoom(p, "Test room", "Test Two");
   await p.getByRole("button", { name: /Share the invite/ }).click();
   await p.getByText("Invite link copied").waitFor();
   const link = await p.evaluate(() => navigator.clipboard.readText());
@@ -142,6 +146,58 @@ async function rooms() {
   await p.getByRole("button", { name: "Everyone" }).click();
   await p.waitForTimeout(800);
   note(!(await log.getByText("hello from the phone").isVisible()), "room messages stay out of the public chat");
+}
+
+/** On a slow network a reply can arrive after newer news. It must not undo what is on the screen. */
+async function slowNetwork() {
+  const wait = (ms) => new Promise((x) => setTimeout(x, ms));
+  const late = (p, path, ms) => p.route(path, async (r) => {
+    if (r.request().method() !== "GET") { await wait(300); return r.continue(); }
+    const res = await r.fetch();
+    await wait(ms);
+    await r.fulfill({ response: res }).catch(() => null);  // the page may have moved on
+  });
+  const p = await open(await context()), room = (page) => page.getByRole("heading", { name: "Slow room" });
+  await late(p, "**/api/rooms", 1200);
+  await newRoom(p, "Slow room", "Test Five");
+  await p.waitForTimeout(1500);
+  note(await room(p).isVisible(), "a new room stays when an older list of rooms arrives");
+  if (!(await room(p).isVisible())) return;
+
+  const code = (await p.getByRole("button", { name: /Share the invite/ }).textContent()).slice(0, 6);
+  const q = await (await context(phone)).newPage(), log = (page) => page.getByRole("log", { name: "Messages" });
+  await late(q, "**/chat?room=*", 1500);
+  await late(q, "**/api/rooms", 1500);
+  await late(q, "**/api/rooms/join", 0);
+  await q.goto(`${U}/?match=demo&room=${code}`);
+  await join(q, "Test Six");
+  await room(q).waitFor({ timeout: 8000 });
+  await say(p, "good to see you");
+  await log(q).getByText("good to see you").waitFor({ timeout: 6000 });
+  await q.waitForTimeout(1800);
+  note(await room(q).isVisible() && await log(q).getByText("good to see you").isVisible(), "an invited friend stays in the room, and a message stays when an older list arrives");
+
+  await late(p, "**/api/matches/demo/chat", 1200);
+  await p.getByRole("button", { name: "Everyone" }).click();
+  await p.getByRole("button", { name: "Slow room", exact: true }).click();
+  await p.waitForTimeout(1600);
+  note(await log(p).getByText("good to see you").isVisible(), "a room never shows the messages of another");
+
+  await p.route("**/leaderboard?*", async (r) => {
+    const game = /game=balls/.test(r.request().url()) ? "Balls" : "Overs";
+    if (game === "Overs") await wait(1200);
+    await r.fulfill({ json: { leaderboard: [{ userId: game, name: `${game} fan`, points: 10, played: 1, accuracy: 100, streak: 1, rank: 1 }], me: null } }).catch(() => null);
+  });
+  const table = p.locator("section[aria-label=Leaderboard]").last();
+  for (const game of ["Balls", "Overs", "Balls"]) await table.getByRole("button", { name: game }).click();
+  await p.waitForTimeout(1600);
+  note(await table.getByText("Balls fan").isVisible(), "the leaderboard shows the game that is chosen");
+
+  await late(p, "**/api/auth/me", 2500);
+  await p.reload();
+  await p.getByRole("button", { name: "Log out" }).click();
+  await p.waitForTimeout(3000);
+  note(await p.getByRole("button", { name: "Join", exact: true }).isVisible(), "logging out holds when the server confirms the sign-in late");
 }
 
 async function offline() {
@@ -220,7 +276,7 @@ async function admin() {
 }
 
 const started = Date.now();
-const parts = { laptop, phone: onPhone, predictions, questions, rooms, offline, accounts, around: gettingAround, admin }, only = process.argv.slice(3);
+const parts = { laptop, phone: onPhone, predictions, questions, rooms, slow: slowNetwork, offline, accounts, around: gettingAround, admin }, only = process.argv.slice(3);
 await Promise.all(Object.entries(parts).filter(([name]) => !only.length || only.includes(name)).map(([name, run]) => part(name, run)));
 note(crashes.length === 0, `no script errors on any page ${[...new Set(crashes)]}`);
 await browser.close();

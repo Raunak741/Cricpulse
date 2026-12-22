@@ -22,6 +22,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [dialogOpen, setOpen] = useState(false);
   const waiting = useRef<((s: Session) => void | Promise<void>) | null>(null);
+  const current = useRef(session);
+  current.current = session;
 
   const save = useCallback((s: Session | null) => {
     setSession(s);
@@ -36,14 +38,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (!s) return;
     setSession(s);
     api<{ user: Session["user"] }>("/api/auth/me", { token: s.token })
-      .then(({ user }) => save({ ...s, user }))
+      .then(({ user }) => { if (current.current?.token === s.token) save({ ...s, user }); })  // unless the fan has logged out by now
       .catch(() => null);  // a refused sign-in is handled below, no network is fine
   }, [save]);
 
   // A sign-in can end while the page is open (a week is up, or the account is gone). Say so and ask again.
   const toast = useToast();
-  const current = useRef(session);
-  current.current = session;
   useEffect(() => {
     const ended = (e: Event) => {
       if (!current.current || (e as CustomEvent<string>).detail !== current.current.token) return;

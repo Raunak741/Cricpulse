@@ -39,7 +39,7 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
 
   useEffect(() => {
     let gone = false, tries = 0;
-    setMatch(null); setBalls([]); setError(null); setSettled(null); setLatency(null); setStatus("connecting");
+    setMatch(null); setBalls([]); setError(null); setSettled(null); setLatency(null); setStatus("connecting"); setChat({ incoming: null, removed: null });
     const saved = restore(matchId);
     if (saved) { setMatch(saved.match); setBalls(saved.balls); }  // something to look at straight away, or offline
 

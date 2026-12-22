@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, message } from "@/lib/api";
 import { bucketOf, openOver, pointsFor } from "@/lib/scorecard";
 import type { LiveMatch } from "@/hooks/useMatch";
+import { useNewest } from "@/hooks/useNewest";
 import { useSession } from "@/hooks/useSession";
 import { useToast } from "@/hooks/useToast";
 import type { Bucket, CallOutcome, Prediction, Session, Standing } from "@/types";
@@ -30,16 +31,19 @@ export function PredictionCard({ live }: { live: LiveMatch }) {
 
   // A reply that set out before our latest pick knows nothing of it, and must not wipe it off the screen.
   const picks = useRef(0);
+  const begin = useNewest();
   const load = useCallback(async () => {
+    const newest = begin();
     if (!id || !token) return setMine(null);
     try {
       for (let at = -1; at !== picks.current;) {
         at = picks.current;
         const fresh = await api<Mine>(`/api/matches/${id}/predictions/me`, { token });
+        if (!newest()) return;
         if (at === picks.current) setMine(fresh);
       }
     } catch { /* the next over refreshes it */ }
-  }, [id, token]);
+  }, [id, token, begin]);
   const online = live.status === "live" || live.status === "polling";
   useEffect(() => { if (online) void load(); }, [load, online]);  // again after a reconnect: overs may have ended meanwhile
 
@@ -168,13 +172,15 @@ export function Leaderboard({ live, room }: { live: LiveMatch; room?: string }) 
   const [failed, setFailed] = useState(false);
   const id = live.match?.id, token = session?.token;
 
+  const begin = useNewest();
   const load = useCallback(async () => {
     if (!id) return;
+    const newest = begin();
     try {
       const r = await api<{ leaderboard: Standing[]; me: Standing | null }>(`/api/matches/${id}/leaderboard?limit=20&game=${game}${room ? `&room=${room}` : ""}`, { token });
-      setRows(r.leaderboard); setMe(r.me); setFailed(false);
-    } catch { setFailed(true); }
-  }, [id, game, room, token]);
+      if (newest()) { setRows(r.leaderboard); setMe(r.me); setFailed(false); }
+    } catch { if (newest()) setFailed(true); }
+  }, [id, game, room, token, begin]);
   useEffect(() => { setRows(null); void load(); }, [load]);
 
   // The public table arrives with each settled over. Only fans who are playing ask for their own row.
