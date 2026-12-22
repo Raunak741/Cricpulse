@@ -1,0 +1,74 @@
+"""Two servers, one Redis, one database: every fan gets every ball, and a dead server is replaced."""
+import asyncio
+import json
+
+import httpx
+import pytest
+import websockets
+
+from conftest import ADMIN, Fan, Server, free_port
+from mini_redis import MiniRedis
+
+
+@pytest.fixture
+def pair(tmp_path):
+    port = free_port()
+    redis = MiniRedis(port)
+    servers = [Server(tmp_path / "shared.db", REDIS_URL=f"redis://127.0.0.1:{port}/0?protocol=2", BALL_SPEED="6") for _ in range(2)]
+    yield servers
+    for s in servers:
+        s.stop()
+    redis.stop()
+
+
+async def collect(url, since, until, times=None):
+    seqs = []
+    async with websockets.connect(url.replace("http", "ws") + f"/ws?matchId=demo&since={since}") as ws:
+        async with asyncio.timeout(40):
+            while not seqs or seqs[-1] < until:
+                m = json.loads(await ws.recv())
+                if m["type"] == "ball":
+                    seqs.append(m["seq"])
+                    if times is not None:
+                        times[m["seq"]] = asyncio.get_running_loop().time()
+    return seqs
+
+
+def test_fan_out_chat_limits_and_failover(pair):
+    a, b = pair
+
+    async def balls():
+        ta, tb = {}, {}
+        got = await asyncio.gather(collect(a.url, 0, 14, ta), collect(b.url, 0, 14, tb))
+        assert got[0] == got[1] == list(range(1, 15))
+        assert max(abs(ta[s] - tb[s]) for s in range(8, 15)) < 0.25
+    asyncio.run(balls())
+
+    # A chat sent to one server is heard on the other, and the limit is shared between them.
+    fan = Fan(a.url)
+
+    async def chat():
+        async with websockets.connect(b.url.replace("http", "ws") + "/ws?matchId=demo") as ws:
+            codes = []
+            for i in range(6):
+                url = (a if i % 2 else b).url
+                codes.append((await asyncio.to_thread(httpx.post, url + "/api/matches/demo/chat", json={"text": f"hello {i}"}, headers={"Authorization": f"Bearer {fan.token}"})).status_code)
+            assert codes == [201] * 5 + [429]
+            heard = set()
+            async with asyncio.timeout(5):
+                while len(heard) < 5:
+                    m = json.loads(await ws.recv())
+                    if m["type"] == "chat":
+                        heard.add(m["message"]["text"])
+    asyncio.run(chat())
+
+    # An admin command sent to either server reaches the one that is bowling.
+    for s in pair:
+        token = httpx.post(s.url + "/api/auth/login", json={"email": ADMIN[0], "password": ADMIN[1]}).json()["token"]
+        assert httpx.post(s.url + "/api/matches/demo/simulate", json={"action": "ball", "outcome": "6"}, headers={"Authorization": f"Bearer {token}"}).status_code == 200
+
+    # Kill the first server outright. The other takes over within its lease and the sequence has no hole.
+    a.stop()
+    last = httpx.get(b.url + "/api/matches/demo").json()["match"]["lastSeq"]
+    seqs = asyncio.run(collect(b.url, 0, last + 6))
+    assert seqs == list(range(1, len(seqs) + 1))
