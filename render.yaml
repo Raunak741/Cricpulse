@@ -25,3 +25,4 @@ databases:
   - name: cricpulse-db
     plan: free
     region: singapore
+    ipAllowList: []   # only reachable from the app, over the private network
