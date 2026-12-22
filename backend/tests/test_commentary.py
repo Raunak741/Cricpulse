@@ -123,6 +123,11 @@ def test_when_the_bulk_model_is_down_an_audience_still_gets_ai_lines_from_the_ot
     assert sum(s in desk.stored for s in seqs[:-20]) / len(seqs[:-20]) > 0.95
 
 
+def test_an_outage_of_five_minutes_costs_no_ball_its_line(desk):
+    seqs = desk.run(lambda n, model, balls: httpx.Response(503) if 20 < balls[-1]["seq"] <= 140 else fine(n, model, balls), watching=lambda n: False)
+    assert sum(s in desk.stored for s in seqs[:-20]) / len(seqs[:-20]) > 0.98
+
+
 def test_the_others_are_never_borrowed_when_nobody_watches(desk):
     desk.run(lambda n, model, balls: httpx.Response(503), watching=lambda n: False)
     assert {m for m, *_ in desk.asked} == {"gemma"}

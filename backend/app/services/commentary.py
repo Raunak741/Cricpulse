@@ -241,7 +241,7 @@ class Commentator:
     A ball waits here until it has its AI line. A call that fails or comes back incomplete leaves its
     balls waiting for the next one, so coverage does not depend on any single call going well.
     """
-    KEEP, BATCH, TRIES, LIVELY = 48, 16, 5, 2  # after two lively tries that failed, a plain true sentence will do
+    KEEP, BATCH, TRIES, LIVELY = 160, 16, 5, 2  # more than an innings can wait; after two lively tries that failed, a plain true sentence will do
     AGAIN, OVERDUE = 5, 40  # seconds: until the next try after a failure, and how long an audience is kept waiting for one model
 
     def __init__(self, runner: Runner) -> None:

@@ -32,7 +32,7 @@ Each match has one append-only log. Each connection is a cursor into it with one
 
 **How far back.** `since=0` means "I have nothing" and gives the match being played, from its first ball. Any other `seq` gets everything after it: from memory for the last two matches, and before that from the database, which holds four.
 
-**Proxies.** Render's strips WebSocket compression, so there a socket's replay travels at full size, about 1 KB a ball. The web app therefore fetches its history over HTTP, gzipped once and shared in the same way, and opens its socket from the last ball of that. The same proxy keeps a closing handshake to itself and leaves the fan with a silent connection for 20 seconds. So a server that stops also says goodbye in a plain message, and the page is back on the next server within a second.
+**Proxies.** Render's strips WebSocket compression, so there a socket's replay travels at full size, about 1 KB a ball. The web app therefore fetches its history over HTTP, gzipped once and shared in the same way, and opens its socket from the last ball of that. The same proxy keeps a closing handshake to itself: a fan learns of it only when the connection itself ends. So a server that stops also says goodbye in a plain message, and the page need not wait for that. In a deploy of the live app an open page was back within a second, with every ball.
 
 **When the network is lost,** the page says so at once if the browser knows. A connection that merely goes silent, as when a phone changes networks, is given up after 8 to 10 seconds without a ball or an answer to a ping.
 

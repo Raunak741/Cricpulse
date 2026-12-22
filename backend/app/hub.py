@@ -152,8 +152,8 @@ class Hub:
                 c.push(raw)
 
     async def close_all(self) -> None:
-        """Send every fan to the next server. Render's proxy does not pass a closing handshake on, and leaves the
-        fan with a silent connection for 20 seconds, so it is also said in a plain message."""
+        """Send every fan to the next server. Render's proxy does not pass a closing handshake on, so it is also
+        said in a plain message."""
         async def goodbye(c: Client) -> None:
             with contextlib.suppress(Exception):  # already gone, or too slow to say goodbye to
                 await asyncio.wait_for(c.ws.send_text('{"type":"bye"}'), 1)

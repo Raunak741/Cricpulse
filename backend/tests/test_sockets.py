@@ -160,7 +160,7 @@ def test_silly_clients_are_ignored_or_dropped(busy):
 
 
 def test_a_server_that_stops_says_goodbye_in_a_message_too():
-    """Render's proxy keeps the closing handshake to itself, and fans looked at a frozen score until they noticed."""
+    """Render's proxy keeps the closing handshake to itself."""
     from starlette.websockets import WebSocketState
 
     from app.hub import Hub
