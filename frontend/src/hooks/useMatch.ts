@@ -89,7 +89,7 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
         onReset: () => { localStorage.removeItem(key(matchId)); setAttempt((n) => n + 1); },
         onOpen: (send) => { if (tokenRef.current) send({ type: "auth", token: tokenRef.current }); },
       }));
-      f.start();
+      void f.start(m.lastSeq - f.last);
     };
     let again: ReturnType<typeof setTimeout> | undefined;
     void begin();

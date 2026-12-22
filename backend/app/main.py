@@ -139,16 +139,28 @@ def page_headers(path: str) -> list[tuple[bytes, bytes]]:
 app.add_middleware(Edge, page_headers=page_headers)
 
 
+def _files() -> dict[str, Path]:
+    """Every page and asset by its address. A request is looked up here and never becomes a file name, so there
+    is no address, however odd, long or full of dots, that reaches the disk."""
+    found: dict[str, Path] = {}
+    for file in WEB.rglob("*") if WEB.is_dir() else ():
+        if file.is_file():
+            name = file.relative_to(WEB).as_posix()
+            found[name] = file
+            if name.endswith(".html"):
+                found[name.removesuffix(".html").removesuffix("index").rstrip("/")] = file
+    return found
+
+
+FILES = _files()
+
+
 @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
 async def web(path: str):
     if path == "api" or path.startswith("api/"):
         raise HTTPException(404, "No such endpoint")
-    target = (WEB / path).resolve()
-    if not target.is_relative_to(WEB):
-        raise HTTPException(404, "Not found")
-    for candidate in (target, target / "index.html", target.with_name(target.name + ".html") if path else target):
-        if candidate.is_file():
-            return FileResponse(candidate)
-    if (WEB / "404.html").is_file():
-        return FileResponse(WEB / "404.html", 404)
-    raise HTTPException(404, "The web app has not been built yet. Run `npm run build` in frontend/")
+    if file := FILES.get(path.strip("/")):
+        return FileResponse(file)
+    if "404" in FILES:
+        return FileResponse(FILES["404"], 404)
+    raise HTTPException(404, "Not found" if FILES else "The web app has not been built yet. Run `npm run build` in frontend/")

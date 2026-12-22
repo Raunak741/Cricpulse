@@ -81,6 +81,27 @@ def test_scorecard_matches_the_balls(server):
         assert inn["balls"] == sum(b["isLegal"] for b in mine)
 
 
+def test_the_score_can_be_recounted_from_ball_one(server):
+    """Anybody adding up `since=0` must get the score on the board: it is the match being played and nothing else."""
+    time.sleep(1)
+    m = httpx.get(server.url + "/api/matches/demo").json()["match"]
+    plain = httpx.get(server.url + "/api/matches/demo/balls?since=0", headers={"Accept-Encoding": "identity"})
+    assert "content-encoding" not in plain.headers
+    balls = [b for b in plain.json()["balls"] if b["seq"] <= m["lastSeq"]]
+    assert balls[0]["seq"] == m["roundStartSeq"] and balls[0]["label"] == "0.1" and balls[-1]["seq"] == m["lastSeq"]
+    for s in m["scores"]:
+        mine = [b for b in balls if b["battingTeam"] == s["battingTeam"]]
+        assert (sum(b["runs"] for b in mine), sum(b["isWicket"] for b in mine), sum(b["isLegal"] for b in mine)) == (s["runs"], s["wickets"], s["balls"])
+    zipped = httpx.get(server.url + "/api/matches/demo/balls?since=0")
+    again = {b["seq"]: b["text"] for b in zipped.json()["balls"]}
+    assert zipped.headers["content-encoding"] == "gzip" and all(again.get(b["seq"], b["text"]) == b["text"] for b in balls)
+
+    async def go():
+        async with websockets.connect(ws_url(server, matchId="demo", since=0)) as ws:
+            return await read_balls(ws, 2)
+    assert asyncio.run(go())[0]["label"] == "0.1"
+
+
 def test_socket_replays_missed_balls_then_goes_live(server):
     async def go():
         async with websockets.connect(ws_url(server, matchId="demo", since=0)) as ws:

@@ -21,7 +21,7 @@ MAX_MESSAGES, PER_SECONDS = 40, 10  # far more than the app sends; past it the c
 async def live(ws: WebSocket) -> None:
     """?matchId=<id>&since=<seq>. Sends every ball after `since` in order, then live balls.
 
-    Without `since`, only balls from now on. `since=0` starts from the previous match. The client may
+    Without `since`, only balls from now on. `since=0` is the whole match being played. The client may
     send {"type":"ping"} to measure latency and {"type":"auth","token"} to receive room chat.
     """
     await ws.accept()
@@ -36,7 +36,7 @@ async def live(ws: WebSocket) -> None:
     except (KeyError, ValueError):
         since = runner.log.last
     # A cursor beyond the end belongs to an older database. Start live; `hello.lastSeq` tells the client.
-    cursor = min(max(since, 0), runner.log.last)
+    cursor = runner.start_of(min(max(since, 0), runner.log.last))
     writer = reader = client = None
     try:
         reached, older = await runner.older(cursor)

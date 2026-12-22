@@ -102,9 +102,12 @@ class Runner:
         if balls:
             hub.ball_added(self.id)
 
+    def start_of(self, since: int) -> int:
+        """Where a client begins. 0 means "I have nothing": the match being played, from its first ball."""
+        return since or self.round_starts.get(self.state.round, self.log.last + 1) - 1
+
     async def older(self, since: int) -> tuple[int, list[str]]:
-        """Balls after `since` that have left memory, and the seq of the last one. For a fan who was away a long
-        time. `since` 0 is a newcomer, who starts from what is in memory."""
+        """Balls after `since` that have left memory, and the seq of the last one. For a fan who was away a long time."""
         first = self.log.first
         if not 0 < since < first - 1:
             return since, []

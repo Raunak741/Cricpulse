@@ -120,7 +120,7 @@ def test_a_crowd_from_the_first_ball_is_quick_and_complete(busy):
         out = await asyncio.gather(*(play(busy.url, 0, CLIENTS["compressed" if i % 2 else "plain"], live=1) for i in range(60)))
         return out, asyncio.get_running_loop().time() - t
     out, took = asyncio.run(go())
-    assert all([b["seq"] for b in balls] == list(range(balls[0]["seq"], balls[0]["seq"] + len(balls))) and len(balls) > 60 for _, balls in out)
+    assert all([b["seq"] for b in balls] == list(range(balls[0]["seq"], balls[0]["seq"] + len(balls))) and balls[0]["label"] == "0.1" for _, balls in out)
     assert took < 5
 
 

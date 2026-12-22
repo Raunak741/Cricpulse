@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gzip
 import json
 import logging
 from collections import defaultdict, deque
@@ -35,6 +36,7 @@ class MatchLog:
         self.first = 1
         self.items: list[str] = []
         self._packs: dict[int, Pack] = {}
+        self._pages: dict[int, bytes] = {}
 
     @property
     def last(self) -> int:
@@ -46,7 +48,7 @@ class MatchLog:
         elif seq != self.last + 1:
             raise ValueError(f"gap in ball log: have {self.last}, got {seq}")
         self.items.append(raw)
-        self._packs.clear()
+        self._changed()
 
     def after(self, seq: int, limit: int | None = None) -> tuple[int, list[str]]:
         """Balls after `seq` and the seq of the first one returned."""
@@ -62,17 +64,33 @@ class MatchLog:
             self._packs[start] = Pack(self.items[start:], self.last)
         return self._packs[start]
 
+    def page(self, seq: int) -> bytes:
+        """The same balls as one gzipped JSON answer. Also shared: fans open the app at the same moments."""
+        first, items = self.after(seq)
+        if first not in self._pages:
+            if len(self._pages) >= 8:
+                self._pages.clear()
+            self._pages[first] = gzip.compress(self.json(first, items).encode(), 5)
+        return self._pages[first]
+
+    def json(self, first: int, items: list[str]) -> str:
+        return f'{{"balls":[{",".join(items)}],"lastSeq":{self.last},"firstStoredSeq":{first}}}'
+
     def set_commentary(self, seq: int, text: str, source: str) -> None:
         i = seq - self.first
         if 0 <= i < len(self.items):
             self.items[i] = json.dumps({**json.loads(self.items[i]), "commentary": text, "commentarySource": source}, separators=(",", ":"))
-            self._packs.clear()
+            self._changed()
 
     def drop_before(self, seq: int) -> None:
         cut = max(0, seq - self.first)
         self.items = self.items[cut:]
         self.first += cut
+        self._changed()
+
+    def _changed(self) -> None:
         self._packs.clear()
+        self._pages.clear()
 
 
 class Client:

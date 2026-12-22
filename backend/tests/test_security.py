@@ -16,7 +16,10 @@ PATIENT = {"timeout": 20}
 
 @pytest.fixture(scope="module")
 def server(tmp_path_factory):
-    s = Server(tmp_path_factory.mktemp("sec") / "s.db", TRUST_PROXY="true", CLIENT_IP_HEADER="")
+    site = tmp_path_factory.mktemp("site")  # a small web app of our own, so this also runs where none was built
+    for name in ("index.html", "404.html", "manifest.json", "sw.js"):
+        (site / name).write_text("<script>1</script>" if name == "index.html" else name)
+    s = Server(tmp_path_factory.mktemp("sec") / "s.db", TRUST_PROXY="true", CLIENT_IP_HEADER="", WEB_DIR=str(site))
     yield s
     s.stop()
 
@@ -83,6 +86,14 @@ def test_invisible_characters_never_reach_the_database(server):
         assert r.status_code == want, (path, body, r.status_code, r.text)
     for path in ("/api/matches/demo/chat?room=%00%00%00%00%00%00", "/api/matches/demo/leaderboard?room=AB%00CDE", "/api/matches/de%00mo", "/a%00b"):
         assert httpx.get(server.url + path, headers={"Authorization": f"Bearer {f.token}"}, **PATIENT).status_code in (404, 422), path
+
+
+def test_no_address_reaches_the_disk(server):
+    for path in ("/a%00b", "/" + "x" * 5000, "/..%2f..%2fbackend/app/config.py", "/%2e%2e/%2e%2e/.env", "/%5c%5cserver%5cshare", "/.git/config", "/%ff%fe", "/con", "/icon.svg%00.png", "/_next/static/%2e%2e/%2e%2e/x"):
+        r = httpx.get(server.url + path, **PATIENT)
+        assert r.status_code == 404 and "SECRET" not in r.text, path
+    for path in ("/", "/index.html", "/manifest.json", "/sw.js", "/?room=ABC123"):
+        assert httpx.get(server.url + path, **PATIENT).status_code == 200, path
 
 
 def test_clean_keeps_what_people_really_type():

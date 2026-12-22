@@ -24,9 +24,17 @@ Storing before sending means a fan never sees a ball that a reconnecting fan cou
 
 It is a fold over the balls. A restart, a second server and the browser each rebuild it from the same facts. `frontend/tests/scorecard.test.ts` compares the browser's fold with the server's on every figure of whole matches.
 
-## Realtime (`hub.py`)
+## Realtime (`hub.py`, `sockets.py`)
 
 Each match has one append-only log. Each connection is a cursor into it with one writer task. A new fan, a live fan and a reconnecting fan run the same loop from different starting points, so there is no moment of "switching from replay to live" where a ball can be lost or doubled. A slow phone holds back nobody.
+
+**A crowd joining at once.** 50 fans who each need the last 400 balls are 20,000 messages. Sent and compressed one by one, that took the free server (a tenth of a processor core) 8 seconds, and live balls waited. So a replay is built once: the balls as finished WebSocket frames, compressed as one stream, 140 bytes a ball instead of 1,000. Everybody who starts from the same ball is sent those same bytes, and each connection then continues with a copy of the compressor as it stood at the end (RFC 7692 allows it, since the stream only refers back to itself). A fan costs under 1 ms instead of 6. Clients without compression get the plain frames, also built once.
+
+**How far back.** `since=0` means "I have nothing" and gives the match being played, from its first ball. Any other `seq` gets everything after it: from memory for the last two matches, and before that from the database, which holds four.
+
+**Proxies.** Render's strips WebSocket compression, so there a socket's replay travels at full size, about 1 KB a ball. The web app therefore fetches its history over HTTP, gzipped once and shared in the same way, and opens its socket from the last ball of that.
+
+**When the server is down,** a browser retries its socket after 0.5, 1, 2, 4... up to 15 seconds and asks over HTTP every 3 to 30 seconds, always with some randomness, so a server that comes back is not trampled.
 
 ## Several servers
 
@@ -49,9 +57,15 @@ If an over never happens (all out, target reached, match restarted) its predicti
 | Innings summary | Pick 3 of about 8 highlights, write a headline | Highlights are facts. Headlines with numbers or unknown names are rejected. |
 | Moderation | Say allow or block | Rules run first and always. If the AI is down, chat continues on rules. |
 
-Every ball is saved together with a rule-written line, so none can lose it in a restart, and the AI's line replaces it when it arrives. AI commentary is batched (5 calls a minute), pauses when nobody is watching, and has its own daily allowance, so it can never use up the quota that questions and moderation need.
+Every ball is saved together with a rule-written line, so none can lose it in a restart, and the AI's line replaces it when it arrives. A ball waits for its AI line until it has one: a failed or incomplete call leaves its balls for the next, up to three tries. One call covers every ball since the last, every 12 seconds while somebody watches and every 40 otherwise.
 
-Models are raced, not queued. A question goes to the big model first; if it fails, or has not answered in a second, the next model is asked too and the first good answer wins. After 4 seconds the rules answer instead. Each model has its own circuit breaker: a busy one rests for seconds, a 429 is obeyed for as long as it asks, and a refused key is left alone.
+**Free limits decide who does what.** Commentary is many calls that nobody waits for, so it goes to Gemma 4, whose free limit is the highest. Questions and chat need an answer now and are few, so they get Flash-Lite. If Gemma is unavailable, commentary borrows Flash-Lite within an allowance kept in the database, so a server that wakes up ten times a day does not start its day ten times.
+
+**Questions are shared.** Fans ask the same things at the same moments. The model's choice of facts is kept for five minutes and shared by everybody asking; the sentences, and every number in them, are made afresh each time.
+
+**Moderation fails safely.** If the provider's own filter refuses even to show a message to the model, the message is blocked. If the verdict is late, the message goes out and is taken down again should the verdict be no.
+
+Models are raced, not queued. If the first fails, or has not answered in a second, the next is asked too and the first good answer wins. After 4 seconds the rules answer instead. Each model has its own circuit breaker: a busy one rests for seconds, a 429 is obeyed for as long as it asks, and a refused key is left alone.
 
 ## Real matches
 
@@ -64,9 +78,16 @@ Real scores come from CricketData.org and are kept apart from the simulated matc
 
 There is no ball-by-ball for real matches: scores that are minutes old cannot drive predictions that lock when an over starts.
 
+## Security
+
+* **Passwords** are hashed with Argon2id on low-priority threads, so a rush of sign-ups does not delay the balls. Roles are read from the database on every request, never from the token, and nobody can sign up as admin.
+* **Guessing** is limited per account and address, and per account from anywhere. Only wrong passwords count. The address is the one our own proxy saw: on Render `CF-Connecting-IP`, which Cloudflare always overwrites; elsewhere the last entry of `X-Forwarded-For`. Everything before it is written by the visitor.
+* **Input:** requests over 32 KB and socket messages over 16 KB are refused, sockets that flood are closed, and invisible or direction-changing characters are removed before anything is stored.
+* **Pages** allow exactly the scripts that were built, by hash. Push subscriptions are only accepted for real push services, so the server cannot be made to call other addresses.
+
 ## Known limits
 
-* Balls are kept for the last 4 matches per fixture (about 40 minutes of `demo`). A fan away longer starts at the current match. Results, predictions and chat are kept.
+* Balls are kept for the last 4 matches per fixture (30 to 40 minutes of `demo`). A fan away longer starts at the current match. Results, predictions and chat are kept.
 * `demo` loops, so `seq` keeps rising from one match to the next and each match has a `round` number.
 * Tables are created at start-up. There are no migrations yet.
 * Guests can make new accounts to get around the per-fan chat limit. Account creation is itself limited per address.

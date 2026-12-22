@@ -17,7 +17,7 @@ for n, stop in enumerate([400, 400, 400, 77, 150]):
     while not st.finished and len(st.balls) < stop:
         st, _ = st.play(next_delivery(st, rng), at=0)
         opens.append(st.open_over())
-    keep = lambda b: {k: v for k, v in b.items() if k not in ("text", "shot", "zone", "at", "win")}
+    keep = lambda b: {k: v for k, v in b.items() if k not in ("text", "at", "win")}
     out.append({"balls": [keep(b) for b in st.balls], "open": opens, "innings": [innings_card(i) for i in st.innings],
                 "names": {p.id: p.name for t in TEAMS.values() for p in t.players}})
 B = ("0-5", "6-10", "11+")

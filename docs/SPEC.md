@@ -10,6 +10,7 @@ Two briefs came in: the assignment ("Krikbuzz Live", with a tested contract) and
 | Ball every 3.5 s, with pause | Every 2.5 s; a pause ends by itself after 60 s | "At least one ball every 3 seconds, looping forever." |
 | Simulator controls for everyone | Admin only | Contract: `simulate` is admin only. |
 | Chat: 1 message per 1.5 s, word filter | 5 per 10 s, rules then AI, HTTP 422 | Contract rule M5. |
+| `gemini-3.8-flash` for everything | The model whose free limit fits the job | 20 free requests a day would not last ten minutes of commentary. |
 | Separate web and API containers | One image, one origin | The tests hit one live link for `/api/*` and `/ws`. It also removes CORS and proxy failure modes. |
 | `google-genai` SDK | Plain HTTPS calls to Gemini, Groq or OpenRouter | One small client with a shared timeout, quota breaker and fallback across providers. |
 | Model writes the answer from context | Model **chooses facts**; the server writes every number | "Never inventing a number" becomes a property of the design. |

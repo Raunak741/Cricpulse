@@ -61,6 +61,19 @@ test("an event never overtakes the ball it is about", () => {
   feed.stop();
 });
 
+test("a newcomer gets the history over HTTP and only what follows over the socket", async () => {
+  FakeSocket.all = [];
+  const got: number[] = [], asked: number[] = [];
+  const feed = new Feed({
+    since: 10, socketUrl: (s) => `ws://x/ws?since=${s}`, onBalls: (b) => got.push(...b.map((x) => x.seq)), onEvent: () => {}, onStatus: () => {}, onReset: () => {}, WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    fetchBalls: async (since) => { asked.push(since); return Array.from({ length: 100 }, (_, i) => ball(since + 1 + i)) as never[]; },
+  });
+  await feed.start(100);
+  assert.deepEqual([asked, got.length, got.at(-1)], [[10], 100, 110]);
+  assert.match(FakeSocket.all[0]!.url, /since=110$/);
+  feed.stop();
+});
+
 test("a hole in the sequence is never shown: it asks again from the last good ball", async () => {
   const t = setup();
   t.socket().open({ lastSeq: 2 });

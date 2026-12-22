@@ -302,7 +302,6 @@ class MatchState:
             "runs": total, "batRuns": bat_runs, "extras": extras, "extraType": extra,
             "isLegal": legal, "isFour": is_four, "isSix": is_six, "freeHit": was_free_hit,
             "isWicket": bool(wicket), "wicket": wicket_out,
-            "shot": d.get("shot"), "zone": d.get("zone"),
             "symbol": over["balls"][-1],
             "batterScore": {"runs": bat.runs, "balls": bat.balls},
             "score": self.score(),
@@ -310,7 +309,7 @@ class MatchState:
             "next": {"strikerId": on, "nonStrikerId": off},
             "result": self.result, "at": at,
         }
-        ball["text"] = instant_text(ball)
+        ball["text"] = instant_text(ball, d)
         self.balls.append(ball)
         ball["win"] = self.win_chance()
         self.last_seq = ball["seq"]
@@ -353,8 +352,8 @@ def describe_dismissal(w: dict[str, Any], bowler: str) -> str:
     }[w["kind"]]
 
 
-def instant_text(b: Ball) -> str:
-    """The plain description that travels with the ball itself, before any AI line exists."""
+def instant_text(b: Ball, d: dict[str, Any]) -> str:
+    """The plain description that travels with the ball itself. Where it was hit is only in the delivery."""
     who = f"{b['bowler'].split()[-1]} to {b['batter'].split()[-1]}"
     if b["isWicket"]:
         w = b["wicket"]
@@ -366,7 +365,7 @@ def instant_text(b: Ball) -> str:
         return f"{who}, no-ball" + (f" and {plural(b['batRuns'])} off the bat" if b["batRuns"] else "") + ". Free hit next"
     if extra:
         return f"{who}, {plural(b['extras'], 'bye' if extra == 'bye' else 'leg bye')}"
-    where = f", {b['shot']} {b['zone']}" if b.get("shot") else ""
+    where = f", {d['shot']} {d['zone']}" if d.get("shot") else ""
     head = {0: "no run", 4: "four", 6: "six"}.get(b["batRuns"], plural(b["batRuns"]))
     return f"{who}, {head}{where}"
 

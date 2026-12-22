@@ -47,7 +47,12 @@ export class Feed {
     this.last = options.since;
   }
 
-  start() {
+  /** With `history`, a long way behind is first caught up over HTTP, which is compressed. Most proxies pass a socket's replay on at full size. */
+  async start(history = 0) {
+    if (history > 20) {
+      try { this.accept(await this.o.fetchBalls(this.last)); } catch { /* then the socket brings it all */ }
+      if (this.closed) return;
+    }
     this.connect();
     this.every(4000, () => this.heartbeat());
   }
