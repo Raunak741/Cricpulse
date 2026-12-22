@@ -18,6 +18,7 @@ from ..cricket.squads import FIXTURES, Fixture
 from ..db import BallRow, InningsSummary, Match, Prediction, RoundResult, Session, WriteSession, now_ms
 from ..hub import hub
 from . import predictions, presence
+from .commentary import plain_line
 
 log = logging.getLogger("cricpulse.live")
 AfterBall = Callable[["Runner", Ball], Awaitable[None]]
@@ -83,7 +84,9 @@ class Runner:
                                         .where(BallRow.match_id == self.id, BallRow.seq > self.log.last)
                                         .order_by(BallRow.seq))).all()
             for i, r in enumerate(rows):
-                self._take({**json.loads(r.payload), "commentary": r.commentary, "commentarySource": r.commentary_source})
+                ball = json.loads(r.payload)
+                ball["commentary"], ball["commentarySource"] = (r.commentary, r.commentary_source) if r.commentary else (plain_line(ball), "rules")
+                self._take(ball)
                 if i % 100 == 99:
                     await asyncio.sleep(0)
         if rows:
@@ -176,7 +179,8 @@ class Runner:
                 state = MatchState(self.fixture, state.round + 1)
                 state.last_seq = last
             nxt, ball = state.play(next_delivery(state, self.rng, force), at=now_ms())
-            ball["commentary"] = ball["commentarySource"] = None
+            # Saved with the ball, so no crash can leave one without a line. The AI may replace it later.
+            ball["commentary"], ball["commentarySource"] = plain_line(ball), "rules"
 
             async with WriteSession() as s:
                 m = (await s.execute(select(Match).where(Match.id == self.id).with_for_update())).scalar_one()
@@ -185,7 +189,8 @@ class Runner:
                 m.leader_until = time.time() + self.lease_seconds
                 m.last_seq = ball["seq"]
                 m.open_round, m.open_innings, m.open_over = nxt.open_over()
-                s.add(BallRow(match_id=self.id, seq=ball["seq"], round=ball["round"], innings=ball["innings"], over=ball["over"], payload=dumps(ball)))
+                s.add(BallRow(match_id=self.id, seq=ball["seq"], round=ball["round"], innings=ball["innings"], over=ball["over"], payload=dumps(ball),
+                          commentary=ball["commentary"], commentary_source=ball["commentarySource"]))
                 await predictions.settle(s, ball)
                 if ball["matchEnd"]:
                     s.add(RoundResult(match_id=self.id, round=ball["round"], payload=dumps(self._round_result(nxt))))

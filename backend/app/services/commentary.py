@@ -1,8 +1,8 @@
 """One line of commentary per ball, and the innings summary.
 
-Runs after the ball has gone out. Every ball gets a rule-written line at once. Balls
-are also collected and sent to the model together, a few times a minute, and its line
-replaces the plain one only if every number, name and event in it is in that ball's data.
+Every ball is saved with a rule-written line. After the ball has gone out, balls are
+collected and sent to the model together, a few times a minute, and its line replaces
+the plain one only if every number, name and event in it is in that ball's data.
 """
 from __future__ import annotations
 
@@ -141,7 +141,7 @@ allowance = Allowance(settings.commentary_burst, settings.commentary_calls_per_d
 
 
 class Commentator:
-    """Gives every ball a rule-written line at once, then swaps in the AI's line when it comes."""
+    """Swaps the rule-written line every ball starts with for the AI's, when it comes."""
 
     def __init__(self, runner: "Runner") -> None:
         self.runner = runner
@@ -160,10 +160,6 @@ class Commentator:
             await self.wake.wait()
             self.wake.clear()
             fresh, self.fresh = self.fresh, []
-            try:
-                await self._store([{"seq": b["seq"], "text": plain_line(b), "source": "rules"} for b in fresh])
-            except Exception:
-                log.exception("commentary failed")
             if not (llm.available and watched(self.runner.id)):  # nobody watching: save the quota
                 self.waiting = []
                 continue
