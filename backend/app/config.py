@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+import logging
+import secrets
+from pathlib import Path
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[2]
+log = logging.getLogger("cricpulse")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=(ROOT / ".env", ".env"), extra="ignore")
+
+    env: str = "development"
+    database_url: str = f"sqlite+aiosqlite:///{(ROOT / 'backend' / 'cricpulse.db').as_posix()}"
+    redis_url: str = ""
+    jwt_secret: str = ""
+    token_days: int = 7
+    admin_email: str = ""
+    admin_password: str = ""
+
+    ball_speed: float = Field(1.0, gt=0)       # 2 = twice as fast; tests use a large number
+    keep_rounds: int = Field(4, ge=2)          # full matches kept for replay, per fixture
+
+    llm_order: str = "gemini,groq,openrouter"  # first configured provider that answers wins
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.8-flash"
+    gemini_fast_model: str = "gemini-3.5-flash-lite"
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_fast_model: str = "openai/gpt-oss-20b"
+    openrouter_api_key: str = ""
+    openrouter_model: str = "google/gemini-3.5-flash-lite"
+    openrouter_fast_model: str = "google/gemini-3.5-flash-lite"
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    commentary_calls_per_minute: int = 8       # one call covers every ball since the last
+
+    vapid_private_key: str = ""                # empty = generated once and kept in the database
+    vapid_subject: str = "mailto:admin@example.com"
+
+    web_dir: str = str(ROOT / "frontend" / "out")
+    trust_proxy: bool = False                  # take the client address from X-Forwarded-For
+
+    @model_validator(mode="after")
+    def _check(self) -> "Settings":
+        if self.database_url.startswith(("postgres://", "postgresql://")):
+            self.database_url = "postgresql+asyncpg://" + self.database_url.split("://", 1)[1]
+        if not self.jwt_secret:
+            if self.env == "production":
+                raise ValueError("JWT_SECRET must be set when ENV=production")
+            self.jwt_secret = secrets.token_hex(32)
+            log.warning("JWT_SECRET is not set: sign-ins will not survive a restart")
+        return self
+
+
+settings = Settings()

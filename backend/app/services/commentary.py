@@ -1,0 +1,203 @@
+"""One line of commentary per ball, and the innings summary.
+
+Runs after the ball has gone out. Balls are collected and written about in one
+call, so the model is asked a few times a minute rather than once a ball. A line
+is kept only if every number, name and event in it is in that ball's data.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import random
+import re
+import time
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import update
+
+from ..config import settings
+from ..cricket.engine import Ball, MatchState, overs_text, plural
+from ..cricket.squads import TEAMS
+from ..db import BallRow, InningsSummary, WriteSession
+from . import facts as F
+from .llm import llm
+from .presence import watched
+
+if TYPE_CHECKING:
+    from .live import Runner
+
+log = logging.getLogger("cricpulse.commentary")
+
+SYSTEM = """You are a lively, warm cricket commentator. You get JSON: {"balls": [{"seq": n, ...facts}]}.
+For each ball write one line of at most 22 words, for a fan reading on a phone.
+Use only the facts given for that ball. Do not state any number that is not in them, name anyone not in them, or mention records, careers, milestones, crowds or weather.
+Vary your openings. No emoji, no hashtags. Return JSON only: {"lines": [{"seq": n, "text": "..."}]}."""
+
+WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
+BANNED = re.compile(r"\b(records?|career|debut|histor\w*|hat.?trick|century|centuries|hundred|fifty|half.century|maiden|ever|season|tournament|world|captain|crowd)\b", re.I)
+# Our players are fictional, so a stray name from the model is nearly always a famous one. Names inside
+# a sentence are caught by their capital letter; this catches them at the start of one.
+FAMOUS = re.compile(r"\b(kohli|virat|rohit|dhoni|bumrah|sachin|tendulkar|dravid|sehwag|gavaskar|kapil|yuvraj|jadeja|ashwin|pant|rahul|hardik|pandya|shami|siraj|"
+                    r"gambhir|ganguly|laxman|kumble|smith|warner|cummins|starc|maxwell|ponting|warne|mcgrath|hazlewood|labuschagne|stokes|buttler|archer|anderson|"
+                    r"bairstow|williamson|boult|southee|mccullum|babar|afridi|akram|lara|gayle|de villiers|steyn|rabada|malinga|sangakkara|bradman|richards)\b", re.I)
+WICKET_WORDS = re.compile(r"\b(out|gone|wicket|dismiss\w*|bowled him|castled|departs|lbw|stumped)\b", re.I)
+
+
+def ball_facts(b: Ball) -> dict[str, Any]:
+    s = b["score"]
+    out = {"seq": b["seq"], "over": b["label"], "batter": b["batter"], "bowler": b["bowler"], "what": b["text"],
+           "runs": b["runs"], "batter_now": f"{b['batterScore']['runs']} from {b['batterScore']['balls']}",
+           "team": TEAMS[b["battingTeam"]].name, "score": f"{s['runs']}/{s['wickets']}"}
+    if s["need"] is not None:
+        out["equation"] = f"need {s['need']} from {s['ballsLeft']} balls"
+    if b["isWicket"]:
+        out["wicket"] = b["wicket"]["how"]
+    return out
+
+
+def grounded(line: str, b: Ball) -> bool:
+    """True if the line claims nothing the ball does not show."""
+    if not line or len(line) > 180 or BANNED.search(line) or FAMOUS.search(line) or re.search(r"https?:|[<>{}]", line):
+        return False
+    facts = " ".join(str(v) for k, v in ball_facts(b).items() if k != "seq")
+    allowed = set(re.findall(r"\d+(?:\.\d+)?", facts)) | {str(b["over"])}
+    if not set(re.findall(r"\d+(?:\.\d+)?", line)) <= allowed:
+        return False
+    low = line.lower()
+    for word, n in WORDS.items():
+        if re.search(rf"\b{word}\b", low) and word != "one" and str(n) not in allowed:
+            return False
+    if re.search(r"\bsix(es)?\b", low) and not b["isSix"] and b["score"]["wickets"] != 6:
+        return False
+    hit_rope = b["isFour"] or b["isSix"]
+    if re.search(r"\bboundar(y|ies)\b", low) and not hit_rope or re.search(r"\bfour\b", low) and not hit_rope and "4" not in allowed:
+        return False
+    if b["isWicket"] != bool(WICKET_WORDS.search(re.sub(r"\b(not out|out (?:to|of|wide)|outside|without)\b", "", low))) and not b["isWicket"]:
+        return False
+    # Any capitalised word inside a sentence must come from the facts.
+    known = {w.lower() for w in re.findall(r"[A-Za-z]+", facts)} | {"i", "that", "what", "no", "free", "hit"}
+    inner = re.findall(r"(?<![.!?] )(?<!^)\b([A-Z][a-z]+)", line)
+    if any(w.lower() not in known for w in inner):
+        return False
+    others = {p.surname.lower() for t in (b["battingTeam"], b["bowlingTeam"]) for p in TEAMS[t].players} - known
+    return not any(re.search(rf"\b{re.escape(o)}\b", low) for o in others)
+
+
+def plain_line(b: Ball) -> str:
+    """Rule-based line, used whenever the AI is off, late or wrong."""
+    bat, bowl, s = b["batter"].split()[-1], b["bowler"].split()[-1], b["score"]
+    rng = random.Random(b["seq"])
+    where = f"{b['shot']} {b['zone']}" if b.get("shot") else ""
+    now = f"{bat} moves to {b['batterScore']['runs']}"
+    if b["isWicket"]:
+        w = b["wicket"]
+        body = rng.choice([f"{bowl} breaks through! " if w["kind"] != "run out" else "A mix-up, and they pay for it. ", "Big moment. "])
+        body += f"{w['player']} goes for {w['runs']}, and {TEAMS[b['battingTeam']].name} are {s['runs']}/{s['wickets']}."
+    elif b["isSix"]:
+        body = rng.choice([f"All the way! {where.capitalize()} for six.", f"{bat} gets hold of {bowl}, {where} for six."]) + f" {now}."
+    elif b["isFour"]:
+        body = rng.choice([f"{where.capitalize()}, and it races away for four.", f"No stopping that. {where.capitalize()} for four."]) + f" {now}."
+    elif b["extraType"] == "wide":
+        body = f"{bowl} loses his line and gives away {plural(b['extras'], 'wide')}."
+    elif b["extraType"] == "noball":
+        body = f"{bowl} oversteps. The next one is a free hit."
+    elif b["extraType"]:
+        body = f"No bat on it, but they sneak {plural(b['extras'], 'bye' if b['extraType'] == 'bye' else 'leg bye')}."
+    elif b["runs"] == 0:
+        body = rng.choice([f"{bowl} keeps it tight. {where.capitalize()}, no run.", f"Dot ball. {where.capitalize()}.", f"Nothing doing for {bat}, {where}."])
+    else:
+        body = rng.choice([f"{where.capitalize()} for {b['runs']}.", f"{bat} keeps things ticking, {where} for {b['runs']}."])
+    if s["need"] and s["ballsLeft"] <= 30 and b["isLegal"]:
+        body += f" {s['need']} needed from {s['ballsLeft']}."
+    return body
+
+
+class Commentator:
+    def __init__(self, runner: "Runner") -> None:
+        self.runner = runner
+        self.pending: list[Ball] = []
+        self.wake = asyncio.Event()
+        self.next_call = 0.0
+
+    async def add(self, _: "Runner", ball: Ball) -> None:
+        self.pending.append(ball)
+        self.wake.set()
+
+    async def run(self) -> None:
+        while True:
+            await self.wake.wait()
+            self.wake.clear()
+            use_ai = llm.available and watched(self.runner.id)  # nobody watching: save the quota
+            if use_ai:
+                await asyncio.sleep(max(0.0, self.next_call - time.monotonic()))
+                self.next_call = time.monotonic() + 60 / settings.commentary_calls_per_minute
+            balls, self.pending = self.pending[-12:], []
+            try:
+                await self._write(balls, use_ai)
+            except Exception:
+                log.exception("commentary failed")
+
+    async def _write(self, balls: list[Ball], use_ai: bool) -> None:
+        if not balls:
+            return
+        lines: dict[int, str] = {}
+        if use_ai:
+            out = await llm.ask_json(SYSTEM, {"balls": [ball_facts(b) for b in balls]}, fast=True, timeout=9)
+            by_seq = {b["seq"]: b for b in balls}
+            for row in (out or {}).get("lines") or []:
+                if isinstance(row, dict) and row.get("seq") in by_seq and isinstance(row.get("text"), str):
+                    text = " ".join(row["text"].split())
+                    if grounded(text, by_seq[row["seq"]]):
+                        lines[row["seq"]] = text
+                    else:
+                        log.info("rejected ungrounded line: %s", text[:200])
+        rows = [{"seq": b["seq"], "text": lines.get(b["seq"]) or plain_line(b), "source": "ai" if b["seq"] in lines else "rules"} for b in balls]
+        async with WriteSession() as s:
+            for r in rows:
+                await s.execute(update(BallRow).where(BallRow.match_id == self.runner.id, BallRow.seq == r["seq"])
+                                .values(commentary=r["text"], commentary_source=r["source"]))
+            await s.commit()
+        await self.runner.publish({"type": "commentary", "lines": rows})
+
+
+# ---- innings summary -------------------------------------------------------
+SUMMARY_SYSTEM = """You are writing the end-of-innings card for a cricket app. You get JSON with "result" and "highlights" (id -> sentence).
+Return JSON only: {"headline": "...", "highlights": ["id", "id", "id"]}.
+The headline is at most 12 words, has no digits and no number words, and says nothing the sentences do not show. Choose the 3 highlights that best tell the story."""
+
+
+def highlight_candidates(st: MatchState) -> dict[str, str]:
+    all_facts, i = F.build(st), st.current
+    keys = [f"top_scorer:{i.batting}", f"top_bowler:{i.bowling}", f"best_partnership:{i.batting}", "turning_point",
+            f"biggest_over:{i.batting}", f"boundaries:{i.batting}", f"powerplay:{i.batting}", f"extras:{i.batting}"]
+    return {k: all_facts[k] for k in keys if k in all_facts}
+
+
+async def summarise(runner: "Runner", ball: Ball) -> None:
+    if not ball["inningsEnd"]:
+        return
+    st = runner.state
+    if st.last_seq != ball["seq"]:
+        return
+    i = st.current
+    options = highlight_candidates(st)
+    name = TEAMS[i.batting].name
+    plain = f"{ball['result']['text']}" if ball["result"] else f"{name} finish on {i.runs}/{i.wickets}"
+    headline, chosen, source = plain, list(options)[:3], "rules"
+    if llm.available and watched(runner.id):
+        out = await llm.ask_json(SUMMARY_SYSTEM, {"result": plain, "highlights": options}, fast=False, timeout=9) or {}
+        picks = list(dict.fromkeys(k for k in out.get("highlights") or [] if isinstance(k, str) and k in options))
+        text = out.get("headline")
+        if len(picks) >= 3 and isinstance(text, str):
+            chosen, source = picks[:3], "ai"
+            known = {w.lower() for w in re.findall(r"[A-Za-z]+", " ".join([plain, *options.values()]))}
+            numberless = not re.search(r"\d|\b(" + "|".join(WORDS) + r")\b", text.lower()) and not BANNED.search(text) and not FAMOUS.search(text)
+            if numberless and len(text) <= 110 and all(w.lower() in known for w in re.findall(r"(?<!^)\b([A-Z][a-z]+)", text)):
+                headline = text
+    summary = {"round": ball["round"], "innings": ball["innings"], "battingTeam": i.batting, "headline": headline,
+               "score": f"{i.runs}/{i.wickets} ({overs_text(i.balls)})", "highlights": [options[k] for k in chosen], "source": source}
+    async with WriteSession() as s:
+        await s.merge(InningsSummary(match_id=runner.id, round=ball["round"], innings=ball["innings"], payload=json.dumps(summary)))
+        await s.commit()
+    await runner.publish({"type": "summary", "summary": summary})

@@ -1,0 +1,123 @@
+"""WebSocket fan-out.
+
+Each match has one append-only log of balls. Each connection is a *cursor* into
+that log plus one writer task that sends whatever lies past the cursor.
+
+That single rule gives us the whole realtime contract:
+  * a new fan, a live fan and a reconnecting fan run the same code; only the
+    starting cursor differs, so there is no replay/live hand-over to get wrong;
+  * balls cannot arrive twice or out of order, because the cursor only moves up;
+  * a slow phone holds back nobody. It just has a cursor further behind.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections import defaultdict, deque
+from typing import Any
+
+from starlette.websockets import WebSocket, WebSocketState
+
+log = logging.getLogger("cricpulse.hub")
+SEND_TIMEOUT = 15
+BATCH = 64
+
+
+class MatchLog:
+    """Serialized balls with consecutive seq numbers; entry i has seq first + i."""
+
+    def __init__(self) -> None:
+        self.first = 1
+        self.items: list[str] = []
+
+    @property
+    def last(self) -> int:
+        return self.first + len(self.items) - 1
+
+    def append(self, seq: int, raw: str) -> None:
+        if not self.items:
+            self.first = seq
+        elif seq != self.last + 1:
+            raise ValueError(f"gap in ball log: have {self.last}, got {seq}")
+        self.items.append(raw)
+
+    def after(self, seq: int, limit: int | None = None) -> tuple[int, list[str]]:
+        """Balls after `seq` and the seq of the first one returned."""
+        start = max(0, seq + 1 - self.first)
+        return self.first + start, self.items[start:None if limit is None else start + limit]
+
+    def set_commentary(self, seq: int, text: str, source: str) -> None:
+        i = seq - self.first
+        if 0 <= i < len(self.items):
+            self.items[i] = json.dumps({**json.loads(self.items[i]), "commentary": text, "commentarySource": source}, separators=(",", ":"))
+
+    def drop_before(self, seq: int) -> None:
+        cut = max(0, seq - self.first)
+        self.items = self.items[cut:]
+        self.first += cut
+
+
+class Client:
+    def __init__(self, ws: WebSocket, match_log: MatchLog, cursor: int) -> None:
+        self.ws, self.log, self.cursor = ws, match_log, cursor
+        self.wake = asyncio.Event()
+        self.extras: deque[str] = deque(maxlen=200)  # chat, commentary... droppable, unlike balls
+        self.user_id: str | None = None
+        self.rooms: set[str] = set()
+
+    def push(self, raw: str) -> None:
+        self.extras.append(raw)
+        self.wake.set()
+
+    async def write(self) -> None:
+        while True:
+            self.wake.clear()
+            first, batch = self.log.after(self.cursor, BATCH)
+            for i, raw in enumerate(batch):
+                await self._send(raw)
+                self.cursor = first + i
+            while self.extras:
+                await self._send(self.extras.popleft())
+            if self.cursor >= self.log.last and not self.extras:
+                await self.wake.wait()
+
+    async def _send(self, raw: str) -> None:
+        await asyncio.wait_for(self.ws.send_text(raw), SEND_TIMEOUT)
+
+
+class Hub:
+    def __init__(self) -> None:
+        self.logs: dict[str, MatchLog] = defaultdict(MatchLog)
+        self.clients: dict[str, set[Client]] = defaultdict(set)
+
+    def add(self, match_id: str, client: Client) -> None:
+        self.clients[match_id].add(client)
+
+    def remove(self, match_id: str, client: Client) -> None:
+        self.clients[match_id].discard(client)
+
+    def viewers(self, match_id: str) -> int:
+        return len(self.clients[match_id])
+
+    def ball_added(self, match_id: str) -> None:
+        for c in self.clients[match_id]:
+            c.wake.set()
+
+    def send(self, match_id: str, event: dict[str, Any], room_id: str | None = None) -> None:
+        raw = json.dumps(event, separators=(",", ":"))
+        for c in self.clients[match_id]:
+            if room_id is None or room_id in c.rooms:
+                c.push(raw)
+
+    async def close_all(self) -> None:
+        for clients in self.clients.values():
+            for c in list(clients):
+                if c.ws.application_state == WebSocketState.CONNECTED:
+                    try:
+                        await asyncio.wait_for(c.ws.close(1012), 1)  # "service restart": reconnect with your last seq
+                    except Exception:
+                        pass
+
+
+hub = Hub()
