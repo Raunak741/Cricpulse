@@ -32,7 +32,7 @@ def bowling_line(b: Bowling, team: str) -> str:
 def win_swings(st: MatchState, team: str, last: int | None = None) -> list[tuple[int, Ball, int, int]]:
     """(change, ball, before, after) in `team`'s win chance, ball by ball, within an innings."""
     balls = st.balls if last is None else st.balls[-(last + 1):]
-    return [(b["win"][team] - a["win"][team], b, a["win"][team], b["win"][team]) for a, b in zip(balls, balls[1:]) if a["innings"] == b["innings"]]
+    return [(b["win"][team] - a["win"][team], b, a["win"][team], b["win"][team]) for a, b in zip(balls, balls[1:], strict=False) if a["innings"] == b["innings"]]
 
 
 def turning_point(st: MatchState) -> dict[str, Any] | None:
@@ -71,7 +71,7 @@ def build(st: MatchState, previous: dict[str, Any] | None = None) -> dict[str, s
         f["previous_match"] = "Previous match: " + previous["result"]["text"] + ". " + " and ".join(
             f"{T(i['battingTeam'])} made {i['runs']}/{i['wickets']}" for i in previous["innings"]) + "."
     if not st.balls:
-        f["score"] = "The match has not started yet."
+        f["score"] = f["top_scorer"] = "The match has not started yet."
         return f
 
     sc, last = st.score(), st.balls[-1]
@@ -100,6 +100,7 @@ def build(st: MatchState, previous: dict[str, Any] | None = None) -> dict[str, s
     f["win_chance"] = f"The win model gives {T(lead)} {win[lead]}% and {T(other)} {win[other]}%. It is an estimate from runs, balls and wickets left."
     if st.result:
         f["result"] = f"Result: {st.result['text']}."
+    f["win_shift"] = f["turning_point"] = "The match has only just begun, so the win chance has not moved yet."
     recent = win_swings(st, inn.batting, 12)
     if recent:
         start, end = recent[0][2], recent[-1][3]
@@ -110,6 +111,7 @@ def build(st: MatchState, previous: dict[str, Any] | None = None) -> dict[str, s
     if tp := turning_point(st):
         f["turning_point"] = f"The biggest swing so far came at {tp['label']} in innings {tp['innings']}: {T(tp['team'])} went from {tp['from']}% to {tp['to']}%. {tp['text']}."
 
+    f["crease"] = f["partnership"] = f["matchup"] = f"Nobody is at the crease: {T(inn.batting)}'s innings is over."
     if not inn.done:
         a, b = inn.bat[inn.striker], inn.bat[inn.non_striker]
         f["crease"] = f"At the crease: {a.name} {a.runs} ({a.balls}) on strike and {b.name} {b.runs} ({b.balls})."
@@ -125,6 +127,7 @@ def build(st: MatchState, previous: dict[str, Any] | None = None) -> dict[str, s
     f["this_over"] = f"Over {last['over']} so far: {', '.join(inn.overs[-1]['balls'])} ({plural(inn.overs[-1]['runs'])}), bowled by {b.name}."
     f["last_12_balls"] = f"The last {plural(min(12, len(st.balls)), 'ball')} brought {plural(sum(x['runs'] for x in st.balls[-12:]))} and {plural(sum(x['isWicket'] for x in st.balls[-12:]), 'wicket')}."
     finished = [o for o in inn.overs if o["over"] < inn.over_number]
+    f["last_over"] = f"The first over of {T(inn.batting)}'s innings is still being bowled."
     if finished:
         o = finished[-1]
         f["last_over"] = f"The last completed over, over {o['over']}, went for {plural(o['runs'])}: {', '.join(o['balls'])}."
@@ -136,6 +139,7 @@ def build(st: MatchState, previous: dict[str, Any] | None = None) -> dict[str, s
         everyone += [(x, c) for x in i.bat.values()]
         attack += [(x, i.bowling) for x in i.bowl.values()]
         top = max(i.bat.values(), key=lambda x: (x.runs, -x.balls))
+        f[f"top_scorer:{c}"] = f"Nobody has scored a run for {T(c)} yet."
         if top.runs:
             f[f"top_scorer:{c}"] = f"{T(c)}'s top scorer is {top.name} with {plural(top.runs)} from {plural(top.balls, 'ball')}."
         if i.bowl:
@@ -147,6 +151,7 @@ def build(st: MatchState, previous: dict[str, Any] | None = None) -> dict[str, s
         f[f"boundaries:{c}"] = f"{T(c)} have hit {plural(fours, 'four')} and {sixes} {'six' if sixes == 1 else 'sixes'}."
         f[f"wickets:{c}"] = f"{T(c)} have lost {plural(i.wickets, 'wicket')}" + (": " + ", ".join(f"{w['runs']}/{w['wicket']} ({w['player']}, {w['over']})" for w in i.fow) if i.fow else "") + "."
         stand = max(i.partnerships, key=lambda p: p["runs"])
+        f[f"best_partnership:{c}"] = f"No pair has scored together for {T(c)} yet."
         if stand["runs"]:
             f[f"best_partnership:{c}"] = f"{T(c)}'s highest partnership is {plural(stand['runs'])} between {' and '.join(i.bat[x].name for x in stand['batters'])}."
         pp = [o for o in i.overs if o["over"] <= 6]
@@ -161,15 +166,23 @@ def build(st: MatchState, previous: dict[str, Any] | None = None) -> dict[str, s
             f[f"bowl:{x.id}"] = bowling_line(x, i.bowling)
         for p in TEAMS[c].players:
             f.setdefault(f"bat:{p.id}", f"{p.name} has not batted in this match{' yet' if i is inn and not i.done else ''}.")
+    if len(st.innings) == 1:  # nobody has seen the other side yet
+        f[f"top_scorer:{inn.bowling}"] = f"{T(inn.bowling)} have not batted yet in this match."
+        f[f"top_bowler:{inn.batting}"] = f"{T(inn.batting)} have not bowled yet in this match."
+        for p in TEAMS[inn.bowling].players:
+            f.setdefault(f"bat:{p.id}", f"{p.name} has not batted in this match yet.")
     top, code = max(everyone, key=lambda x: (x[0].runs, -x[0].balls))
+    f["top_scorer"] = "Nobody has scored a run in this match yet, so there is no top scorer."
     if top.runs:
         f["top_scorer"] = f"{top.name} of {T(code)} is the top scorer with {plural(top.runs)} from {plural(top.balls, 'ball')}."
     best, code = max(attack, key=lambda x: (x[0].wickets, -x[0].runs))
     f["top_bowler"] = f"{best.name} of {T(code)} has the best figures: {best.wickets}/{best.runs} in {overs_text(best.balls)} overs."
+    f["best_strike_rate"] = "Nobody has faced 10 balls yet, so strike rates mean little."
     hit = [(x, c) for x, c in everyone if x.balls >= 10]
     if hit:
         x, code = max(hit, key=lambda y: strike_rate(y[0].runs, y[0].balls))
         f["best_strike_rate"] = f"{x.name} of {T(code)} has the highest strike rate of anyone who has faced 10 balls: {strike_rate(x.runs, x.balls)}."
+    f["most_expensive_bowler"] = f["best_economy"] = "Nobody has bowled a full over yet."
     tight = [(x, c) for x, c in attack if x.balls >= 6]
     if tight:
         x, code = min(tight, key=lambda y: run_rate(y[0].runs, y[0].balls))
@@ -177,8 +190,10 @@ def build(st: MatchState, previous: dict[str, Any] | None = None) -> dict[str, s
         f["most_expensive_bowler"] = f"{loose.name} of {T(side)} has been the most expensive bowler, at {run_rate(loose.runs, loose.balls)} an over ({plural(loose.runs)} in {overs_text(loose.balls)} overs)."
         f["best_economy"] = f"{x.name} of {T(code)} has been the most economical bowler, at {run_rate(x.runs, x.balls)} an over."
     six, code = max(everyone, key=lambda x: x[0].sixes)
+    f["most_sixes"] = "Nobody has hit a six in this match yet."
     if six.sixes:
         f["most_sixes"] = f"{six.name} of {T(code)} has hit the most sixes: {six.sixes}."
+    f["last_wicket"] = f"{T(inn.batting)} have not lost a wicket yet in this innings."
     if inn.fow:
         w = inn.fow[-1]
         f["last_wicket"] = f"The last wicket to fall was {w['player']}, {inn.bat[w['playerId']].out}, at {w['runs']}/{w['wicket']} in over {w['over']}."

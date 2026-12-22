@@ -41,7 +41,7 @@ async def send(r: LiveMatch, body: ChatIn, user: CurrentUser) -> dict:
         raise HTTPException(422, "Write a message first")
     await enforce(f"chat:{user.id}", 5, 10, "You can send 5 messages every 10 seconds. Give it a moment")
     room = await member_room(body.room, user, r.id) if body.room else None
-    allowed, _ = await moderation.check(text)
+    allowed, decided_by = await moderation.check(text)
     if not allowed:
         raise HTTPException(422, "Not sent. Keep it friendly: no abuse, threats or slurs")
     m = ChatMessage(match_id=r.id, room_id=room.id if room else None, user_id=user.id, name=user.name, text=text)
@@ -50,7 +50,26 @@ async def send(r: LiveMatch, body: ChatIn, user: CurrentUser) -> dict:
         await s.commit()
     out = message(m, room.code if room else None)
     await r.publish({"type": "chat", "message": out}, room.id if room else None)
+    if decided_by == "late":
+        r.spawn(second_look(r, m.id, text))
     return {"message": out}
+
+
+async def take_down(r: Runner, message_id: int) -> bool:
+    async with WriteSession() as s:
+        m = await s.get(ChatMessage, message_id)
+        if not m or m.match_id != r.id:
+            return False
+        m.removed = True
+        room_id = m.room_id
+        await s.commit()
+    await r.publish({"type": "chat_removed", "id": message_id}, room_id)
+    return True
+
+
+async def second_look(r: Runner, message_id: int, text: str) -> None:
+    if await moderation.judge(text, timeout=30, hedge=6) is False:
+        await take_down(r, message_id)
 
 
 @router.get("/matches/{match_id}/chat")

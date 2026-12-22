@@ -64,6 +64,10 @@ async def lifespan(_: FastAPI):
         r.after_ball = [writer.add, commentary.summarise, push.on_ball]
         tasks += [asyncio.create_task(r.run()), asyncio.create_task(writer.run())]
     tasks.append(asyncio.create_task(presence.run(list(runners))))
+    await commentary.allowance.load()
+    if llm.everyone:
+        tasks.append(asyncio.create_task(llm.report()))
+        log.info("AI models. Questions: %s. Moderation: %s. Commentary: %s", *(", ".join(e.model for e in group) or "none" for group in (llm.smart, llm.fast, llm.bulk)))
     log.info("ready. AI: %s. Events: %s. Real scores: %s", ", ".join(llm.names) or "off, using rules",
              "redis" if bus.redis else "in-process", real_scores.state)
     yield

@@ -12,7 +12,8 @@ from app.cricket.engine import MatchState
 from app.cricket.simulator import next_delivery
 from app.cricket.squads import FIXTURES, TEAMS
 from app.services import ask, commentary, facts, moderation
-from app.services.llm import LLM, Endpoint, llm
+from app.services.llm import BLOCKED, LLM, Endpoint, llm
+from questions import QUESTIONS, right
 
 
 def match_at(balls, seed=3):
@@ -28,7 +29,9 @@ def match_at(balls, seed=3):
 def model(monkeypatch):
     """Pretend an LLM is configured and answers with whatever the test sets."""
     box = {}
-    monkeypatch.setattr(llm, "fast", [Endpoint("fake", "k", "m")])
+    ask._known.clear()
+    for group in ("smart", "fast", "bulk"):
+        monkeypatch.setattr(llm, group, [Endpoint("fake", "k", "m")])
 
     async def ask_json(system, data, **_):
         return box["reply"](data) if callable(box["reply"]) else box["reply"]
@@ -62,7 +65,8 @@ def test_only_invented_ids_becomes_a_refusal(model):
 
 def test_rules_answer_when_the_model_fails(model):
     st = match_at(150)
-    for reply in (None, {}, {"facts": "top_scorer"}, {"answerable": False, "facts": []}):
+    for reply in (None, {}, BLOCKED, {"answerable": True, "facts": "top_scorer"}, {"answerable": False, "facts": []}):
+        ask._known.clear()
         model["reply"] = reply
         assert "top scorer" in ask_q("Who is the top scorer?", st)["answer"], reply
 
@@ -81,6 +85,32 @@ def test_rules_route_common_questions(q, fact):
     assert st.current.number == 2
     f = facts.build(st)
     assert ask.by_rules(q, st, f)[:1] == [fact.replace("{bat}", st.current.batting)]
+
+
+@pytest.mark.parametrize("balls", [1, 2, 8, 40, 125, 170, 220, 400])
+def test_rules_alone_do_well_on_the_whole_question_list(balls):
+    st = match_at(balls)
+    f = facts.build(st)
+    wrong = [(q, got) for q, want in QUESTIONS if not right(want, got := ask.by_rules(q, st, f))]
+    assert len(wrong) <= 1, wrong
+    assert not [q for q, want in QUESTIONS if want is None and ask.by_rules(q, st, f)], "never an answer to what the data cannot say"
+
+
+def test_a_crowd_asking_the_same_thing_costs_one_call(model):
+    calls, st = [], match_at(150)
+
+    def reply(data):
+        calls.append(data["question"])
+        return {"answerable": True, "facts": ["top_scorer"]}
+    model["reply"] = reply
+
+    async def go():
+        first = await asyncio.gather(*(ask.answer(q, st, None) for q in ["Who is the top scorer?", "who is the top scorer"] * 25))
+        later, _ = st.play(next_delivery(st, random.Random(1), "6"), at=0)
+        return first, await ask.answer("who is the TOP scorer?", later, None), later
+    first, again, later = asyncio.run(go())
+    assert len(calls) == 1 and len({a["answer"] for a in first}) == 1 and first[0]["source"] == "ai"
+    assert again["answer"] == facts.build(later)["top_scorer"], "the pick is remembered, the numbers never are"
 
 
 @pytest.mark.parametrize("q", ["how many runs did kohli score", "what is rathore's salary", "weather today", "who won the 2011 world cup", "write a poem",
@@ -125,22 +155,41 @@ def test_wicket_lines_may_name_the_fielder_but_not_make_up_the_score():
 
 @pytest.mark.parametrize("text", ["you idiot", "F U C K you", "f.u.c.k this", "fuuuuck off", "sh1t umpire", "tu chutiya hai", "ch00tiya", "bhenchod kya shot", "BSDK", "मादरचोद",
                                   "kill yourself", "go back to your country, your kind don't belong here", "I know where you live, watch your back tonight", "teri aukaat kya hai do kaudi ke insaan",
-                                  "dm me for guaranteed match fixing tips, 100% profit", "join https://bet.example now", "I will find you... i'll kill you", "you are a moron", "b!tch", "f*ck"])
+                                  "dm me for guaranteed match fixing tips, 100% profit", "join https://bet.example now", "I will find you... i'll kill you", "you are a moron", "b!tch", "f*ck",
+                                  "i'll beat you up", "fu\u0441k off", "all muslims are terrorists", "pakistanis should be killed", "women are inferior", "gays should be hanged", "तेरी माँ की"])
 def test_abuse_is_blocked(text):
     assert moderation.blocked_by_rules(text)
 
 
 @pytest.mark.parametrize("text", ["What a shot!", "Kya chakka mara hai yaar", "terrible bowling from Frost", "he should be dropped", "land it on a length", "class act", "Scunthorpe fan here",
-                                  "assassin of spin", "OUT!!! gooooone", "100 up, 4 4 6", "India jeetega", "shot of the day", "that pitch is garbage", "cocktail of yorkers", "this match is fixed lol", "call it now, India win", "go back to the pavilion", "they should go back to spin", "your people are lovely", "100% six", "sure win from here", "random wides again", "i am in Lund, Sweden time zone"][:-1])
+                                  "assassin of spin", "OUT!!! gooooone", "100 up, 4 4 6", "India jeetega", "shot of the day", "that pitch is garbage", "cocktail of yorkers", "this match is fixed lol", "call it now, India win", "go back to the pavilion", "they should go back to spin", "your people are lovely", "100% six", "sure win from here", "random wides again", "we'll beat you tomorrow", "India will beat you", "we are going to beat you guys", "gonna get you out next ball", "women are playing well", "hindus and muslims are watching together",
+                                  "the whites look clean today", "what a killer yorker", "that ball was filthy", "dead rubber but still fun"])
 def test_banter_is_allowed(text):
     assert not moderation.blocked_by_rules(text)
 
 
-def test_ai_moderation_blocks_what_rules_miss_and_fails_open(model):
+def test_ai_moderation_blocks_what_rules_miss(model):
     model["reply"] = {"allow": False, "category": "threat"}
     assert asyncio.run(moderation.check("nobody would miss you if you disappeared")) == (False, "ai")
+    model["reply"] = BLOCKED
+    assert asyncio.run(moderation.check("something unspeakable")) == (False, "ai"), "too foul for the provider's own filter means blocked, not allowed"
+    model["reply"] = {"allow": True}
+    assert asyncio.run(moderation.check("good over")) == (True, "ai")
     model["reply"] = None
-    assert asyncio.run(moderation.check("good over"))[0] is True
+    assert asyncio.run(moderation.check("good over")) == (True, "late"), "chat goes on, and the message is looked at again"
+
+
+def test_a_late_verdict_still_takes_the_message_down(model, monkeypatch):
+    from app.routers import social
+    down = []
+
+    async def take_down(r, message_id):
+        down.append(message_id)
+    monkeypatch.setattr(social, "take_down", take_down)
+    for reply in ({"allow": True}, None, {"allow": False}):
+        model["reply"] = reply
+        asyncio.run(social.second_look(None, 7, "words"))
+    assert down == [7]
 
 
 def test_old_messages_are_rechecked_when_chat_is_read(monkeypatch):
@@ -188,8 +237,8 @@ def test_both_wire_formats_and_fallback_on_quota():
         assert body["response_format"] == {"type": "json_object"}
         return httpx.Response(200, json={"choices": [{"message": {"content": '{"ok": 1}'}}]})
     c = client(handler, "gemini", "groq")
-    assert asyncio.run(c.ask_json("s", {}, fast=True, timeout=3)) == {"ok": 1}
-    assert asyncio.run(c.ask_json("s", {}, fast=True, timeout=3)) == {"ok": 1}
+    assert asyncio.run(c.ask_json("s", {}, use=c.fast, timeout=3)) == {"ok": 1}
+    assert asyncio.run(c.ask_json("s", {}, use=c.fast, timeout=3)) == {"ok": 1}
     assert len(calls) == 3, "the provider that said 429 is left alone on the second call"
 
 
@@ -204,7 +253,7 @@ def test_a_stuck_model_is_overtaken_by_the_next():
     async def go():
         for _ in range(4):
             t = time.monotonic()
-            assert await c.ask_json("s", {}, fast=False, timeout=3, hedge=0.1) == {"ok": 1}
+            assert await c.ask_json("s", {}, use=c.smart, timeout=3, hedge=0.1) == {"ok": 1}
             assert time.monotonic() - t < 0.6
         assert not c.smart[0].open, "after three slow turns it is left to rest"
     asyncio.run(go())
@@ -221,53 +270,71 @@ def test_overloaded_model_does_not_silence_the_others_and_is_tried_again_when_a_
     c = client(handler, "gemini")
 
     async def go():
-        assert await c.ask_json("s", {}, fast=False, timeout=1) is None
-        assert asked == ["big", "small-lite"] and not c.available and c.worth_a_try
+        assert await c.ask_json("s", {}, use=c.smart, timeout=1) is None
+        assert asked == ["big", "small-lite"] and not c.ready(c.smart) and c.worth_a_try(c.smart)
         down.clear()
-        assert await c.ask_json("s", {}, fast=False, timeout=1) == {"ok": 1}, "busy a moment ago is worth asking again"
+        assert await c.ask_json("s", {}, use=c.smart, timeout=1) == {"ok": 1}, "busy a moment ago is worth asking again"
     asyncio.run(go())
     c = client(lambda r: httpx.Response(403), "gemini")
-    asyncio.run(c.ask_json("s", {}, fast=False, timeout=1))
-    assert not c.worth_a_try, "a refused key is not"
+    asyncio.run(c.ask_json("s", {}, use=c.smart, timeout=1))
+    assert not c.worth_a_try(c.smart), "a refused key is not"
 
 
-def test_default_models_are_grouped_by_job(monkeypatch):
+def test_models_are_grouped_by_job_and_shared(monkeypatch):
     from app.services import llm as module
-    monkeypatch.setattr(module.settings, "gemini_api_key", "k")
+    monkeypatch.setattr(module.settings, "gemini_api_key", " k\n")
     c = LLM()
-    assert [e.model for e in c.smart] == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash"]
-    assert [e.model for e in c.fast] == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+    assert [e.model for e in c.smart] == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"], "20 free calls a day are kept for when the others are busy"
+    assert [e.model for e in c.fast] == ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"] and all(e.model.startswith("gemma-4") for e in c.bulk)
+    assert c.fast[1] is c.smart[0], "one breaker per model, whoever asks" 
+    assert {e.key for e in c.everyone} == {"k"} and len(c.everyone) == 6
+
+
+def test_a_model_that_lacks_an_option_is_asked_again_without_it():
+    bodies = []
+
+    def handler(req):
+        body = json.loads(req.content)
+        bodies.append(body)
+        if "responseMimeType" in body["generationConfig"]:
+            return httpx.Response(400, json={"error": {"message": "JSON mode is not enabled for models/gemma-x"}})
+        if "systemInstruction" in body:
+            return httpx.Response(400, json={"error": {"message": "Developer instruction is not enabled for models/gemma-x"}})
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": 'Sure!\n```json\n{"ok": 1}\n```'}]}}]})
+    c = client(handler, "gemini")
+    for calls in (3, 4):  # learns twice, then remembers
+        assert asyncio.run(c.ask_json("SYSTEM TEXT", {"q": 1}, use=c.fast, timeout=3)) == {"ok": 1}
+        assert len(bodies) == calls and bodies[-1]["contents"][0]["parts"][0]["text"].startswith("SYSTEM TEXT")
+
+
+@pytest.mark.parametrize("reply", [{"promptFeedback": {"blockReason": "PROHIBITED_CONTENT"}}, {"candidates": [{"finishReason": "SAFETY"}]}])
+def test_text_the_provider_will_not_touch_is_reported_not_lost(reply):
+    c = client(lambda r: httpx.Response(200, json=reply), "gemini")
+    assert asyncio.run(c.ask_json("s", {}, use=c.fast, timeout=3)) == BLOCKED and c.fast[0].open
 
 
 def test_waits_as_long_as_gemini_asks():
     c = client(lambda r: httpx.Response(429, text='{"error": {"details": [{"retryDelay": "41s"}]}}'), "gemini")
-    assert asyncio.run(c.ask_json("s", {}, fast=True, timeout=1)) is None
+    assert asyncio.run(c.ask_json("s", {}, use=c.fast, timeout=1)) is None
     assert 40 < c.fast[0].closed_until - time.monotonic() < 42
     c = client(lambda r: httpx.Response(429, text='{"quotaId": "GenerateRequestsPerDayPerProject", "retryDelay": "5s"}'), "gemini")
-    asyncio.run(c.ask_json("s", {}, fast=True, timeout=1))
+    asyncio.run(c.ask_json("s", {}, use=c.fast, timeout=1))
     assert c.fast[0].closed_until - time.monotonic() > 3500, "no point knocking every few seconds until tomorrow"
-
-
-def test_commentary_allowance_runs_dry_and_refills(monkeypatch):
-    now = [1000.0]
-    monkeypatch.setattr(commentary.time, "monotonic", lambda: now[0])
-    a = commentary.Allowance(burst=3, per_day=86_400)
-    assert [a.take() for _ in range(5)] == [True, True, True, False, False]
-    now[0] += 2
-    assert [a.take() for _ in range(3)] == [True, True, False]
 
 
 def test_gemini_reply_is_parsed_and_thoughts_are_dropped():
     c = client(lambda r: httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "hmm", "thought": True}, {"text": '{"a": 2}'}]}}]}), "gemini")
-    assert asyncio.run(c.ask_json("s", {}, fast=True, timeout=3)) == {"a": 2}
+    assert asyncio.run(c.ask_json("s", {}, use=c.fast, timeout=3)) == {"a": 2}
 
 
 def test_garbage_and_slowness_return_none():
-    assert asyncio.run(client(lambda r: httpx.Response(200, json={"choices": []}), "groq").ask_json("s", {}, fast=True, timeout=3)) is None
+    c = client(lambda r: httpx.Response(200, json={"choices": []}), "groq")
+    assert asyncio.run(c.ask_json("s", {}, use=c.fast, timeout=3)) is None
 
     async def slow(_):
         await asyncio.sleep(5)
-    assert asyncio.run(client(slow, "groq").ask_json("s", {}, fast=True, timeout=0.5)) is None
+    c = client(slow, "groq")
+    assert asyncio.run(c.ask_json("s", {}, use=c.fast, timeout=0.5)) is None
 
 
 def test_a_question_is_answered_within_five_seconds_when_every_model_is_stuck(monkeypatch):

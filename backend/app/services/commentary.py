@@ -17,9 +17,10 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import update
 
 from ..config import settings
-from ..cricket.engine import Ball, MatchState, overs_text, plural
+from ..cricket.engine import Ball, MatchState, overs_text
 from ..cricket.squads import TEAMS
-from ..db import BallRow, InningsSummary, WriteSession
+from ..db import BallRow, InningsSummary, Kv, Session, WriteSession
+from ..text import clean
 from . import facts as F
 from .llm import llm
 from .presence import watched
@@ -123,17 +124,29 @@ def plain_line(b: Ball) -> str:
 
 
 class Allowance:
-    """A bucket of AI calls that refills slowly all day. Shared by every match on this server."""
+    """A bucket of AI calls that refills slowly all day. Kept in the database, so a restart, or a free server
+    waking up for the tenth time today, does not start the day again."""
+    ROW = "commentary_allowance"
 
     def __init__(self, burst: int, per_day: int) -> None:
-        self.size, self.rate, self.level, self.at = float(burst), per_day / 86_400, float(burst), time.monotonic()
+        self.size, self.rate = float(burst), per_day / 86_400
+        self.level, self.at = float(burst), time.time()
 
-    def take(self) -> bool:
-        now = time.monotonic()
-        self.level, self.at = min(self.size, self.level + (now - self.at) * self.rate), now
+    async def load(self) -> None:
+        async with Session() as s:
+            row = await s.get(Kv, self.ROW)
+        if row:
+            self.level, self.at = json.loads(row.value)
+
+    async def take(self) -> bool:
+        now = time.time()
+        self.level, self.at = min(self.size, self.level + max(0.0, now - self.at) * self.rate), now
         if self.level < 1:
             return False
         self.level -= 1
+        async with WriteSession() as s:
+            await s.merge(Kv(key=self.ROW, value=json.dumps([self.level, self.at])))
+            await s.commit()
         return True
 
 
@@ -141,49 +154,71 @@ allowance = Allowance(settings.commentary_burst, settings.commentary_calls_per_d
 
 
 class Commentator:
-    """Swaps the rule-written line every ball starts with for the AI's, when it comes."""
+    """Swaps the rule-written line every ball starts with for the AI's.
+
+    A ball waits here until it has its AI line. A call that fails or comes back incomplete leaves its
+    balls waiting for the next one, so coverage does not depend on any single call going well.
+    """
+    KEEP, BATCH, TRIES = 48, 16, 3
 
     def __init__(self, runner: "Runner") -> None:
         self.runner = runner
-        self.fresh: list[Ball] = []
-        self.waiting: list[Ball] = []  # have a plain line, waiting for the next AI call
+        self.waiting: dict[int, Ball] = {}  # by seq, oldest first
+        self.tries: dict[int, int] = {}
         self.wake = asyncio.Event()
         self.next_call = 0.0
-        self.writing: asyncio.Task | None = None
 
     async def add(self, _: "Runner", ball: Ball) -> None:
-        self.fresh.append(ball)
+        self.waiting[ball["seq"]] = ball
+        while len(self.waiting) > self.KEEP:
+            self._done(next(iter(self.waiting)))
         self.wake.set()
+
+    def _done(self, seq: int) -> None:
+        self.waiting.pop(seq, None)
+        self.tries.pop(seq, None)
 
     async def run(self) -> None:
         while True:
             await self.wake.wait()
             self.wake.clear()
-            fresh, self.fresh = self.fresh, []
-            if not (llm.available and watched(self.runner.id)):  # nobody watching: save the quota
-                self.waiting = []
+            if not self.waiting or time.monotonic() < self.next_call:
                 continue
-            self.waiting = (self.waiting + fresh)[-12:]
-            idle = self.writing is None or self.writing.done()
-            if idle and time.monotonic() >= self.next_call and allowance.take():
-                self.next_call = time.monotonic() + 60 / settings.commentary_calls_per_minute
-                balls, self.waiting = self.waiting, []
-                self.writing = asyncio.create_task(self._improve(balls))
+            try:
+                await self._write()
+            except Exception:
+                log.exception("AI commentary failed")
+                self.next_call = time.monotonic() + settings.commentary_every
 
-    async def _improve(self, balls: list[Ball]) -> None:
-        try:
-            out = await llm.ask_json(SYSTEM, {"balls": [ball_facts(b) for b in balls]}, fast=True, timeout=9, hedge=3)
-            by_seq, rows = {b["seq"]: b for b in balls}, {}
-            for row in (out or {}).get("lines") or []:
-                if isinstance(row, dict) and row.get("seq") in by_seq and isinstance(row.get("text"), str):
-                    text = " ".join(row["text"].split())
-                    if grounded(text, by_seq[row["seq"]]):
-                        rows[row["seq"]] = {"seq": row["seq"], "text": text, "source": "ai"}
-                    else:
-                        log.info("rejected ungrounded line: %s", text[:200])
-            await self._store(list(rows.values()))
-        except Exception:
-            log.exception("AI commentary failed")
+    async def _write(self) -> None:
+        """One call for the newest waiting balls, which are the ones on top of everybody's screen."""
+        watching = watched(self.runner.id)
+        use, pause = llm.bulk, settings.commentary_every if watching else settings.commentary_every_unwatched
+        if not llm.ready(llm.bulk):
+            # Borrow the models that questions and moderation live on, sparingly, and only for an audience.
+            if not (watching and llm.ready(llm.fast) and await allowance.take()):
+                return
+            use, pause = llm.fast, max(30, settings.commentary_every)
+        self.next_call = time.monotonic() + pause
+        batch = list(self.waiting.values())[-self.BATCH:]
+        out = await llm.ask_json(SYSTEM, {"balls": [ball_facts(b) for b in batch]}, use=use, timeout=25, hedge=12)
+        if out is None:
+            return
+        by_seq, rows = {b["seq"]: b for b in batch}, {}
+        for row in out.get("lines") or []:
+            if isinstance(row, dict) and row.get("seq") in by_seq and isinstance(row.get("text"), str):
+                text = clean(row["text"])
+                if grounded(text, by_seq[row["seq"]]):
+                    rows[row["seq"]] = {"seq": row["seq"], "text": text, "source": "ai"}
+                else:
+                    log.info("rejected ungrounded line: %s", text[:200])
+        for seq in by_seq:
+            self.tries[seq] = self.tries.get(seq, 0) + 1
+            if seq in rows or self.tries[seq] >= self.TRIES:
+                self._done(seq)
+        await self._store(list(rows.values()))
+        if rows and len(self.waiting) >= self.BATCH // 2 and use is llm.bulk:  # a backlog, after a failed call or two
+            self.next_call = time.monotonic() + 1
 
     async def _store(self, rows: list[dict[str, Any]]) -> None:
         if not rows:
@@ -220,8 +255,9 @@ async def summarise(runner: "Runner", ball: Ball) -> None:
     name = TEAMS[i.batting].name
     plain = f"{ball['result']['text']}" if ball["result"] else f"{name} finish on {i.runs}/{i.wickets}"
     headline, chosen, source = plain, list(options)[:3], "rules"
-    if llm.available and watched(runner.id):
-        out = await llm.ask_json(SUMMARY_SYSTEM, {"result": plain, "highlights": options}, fast=False, timeout=9) or {}
+    use = llm.smart if watched(runner.id) else llm.bulk
+    if llm.ready(use):
+        out = await llm.ask_json(SUMMARY_SYSTEM, {"result": plain, "highlights": options}, use=use, timeout=20, hedge=4) or {}
         picks = list(dict.fromkeys(k for k in out.get("highlights") or [] if isinstance(k, str) and k in options))
         text = out.get("headline")
         if len(picks) >= 3 and isinstance(text, str):

@@ -1,8 +1,8 @@
 """One small function over several LLM providers: `ask_json`.
 
-It returns parsed JSON or None. None is normal (no key, quota used up, slow,
-malformed) and every caller has a rule-based answer ready, so the AI can fail
-completely without a fan noticing more than plainer wording.
+It returns parsed JSON or None. None is normal (no key, quota used up, slow, malformed) and every
+caller has a rule-based answer ready, so the AI can fail completely without a fan noticing more than
+plainer wording. When a provider refuses to touch the text at all, the answer is `BLOCKED`.
 """
 from __future__ import annotations
 
@@ -20,18 +20,32 @@ from ..config import settings
 
 log = logging.getLogger("cricpulse.llm")
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+BLOCKED = {"blocked": True}
+REFUSALS = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"}
+
+
+class Blocked(Exception):
+    """The provider's own filter stopped the text before the model could judge it."""
 
 
 @dataclass
 class Endpoint:
-    """One model at one provider. Each has its own breaker: a busy big model must not silence the small one."""
+    """One model at one provider. Each has its own breaker: a busy model must not silence the others."""
     provider: str
     key: str
     model: str
     base_url: str = ""
     closed_until: float = 0
     failures: int = 0
-    refused: bool = False  # out of quota, bad key or unknown model: asking again soon is pointless
+    refused: bool = False   # out of quota, bad key or unknown model: asking again soon is pointless
+    # Not every model takes every option. Found out from its first complaint, then remembered.
+    json_mode: bool = True
+    system_role: bool = True
+    thinking: bool = True
+    # since the last report in the log
+    good: int = 0
+    bad: int = 0
+    seconds: float = 0
 
     @property
     def open(self) -> bool:
@@ -42,6 +56,14 @@ class Endpoint:
         self.failures += 1
         self.refused = refused
         self.closed_until = time.monotonic() + (seconds or min(60, 4 * 2 ** (self.failures - 1)))
+
+    def adapt(self, complaint: str) -> bool:
+        """True if the complaint is about an option we can do without."""
+        for option, pattern in (("json_mode", r"json mode|response.?mime|response_format"), ("system_role", r"(developer|system).{0,3}instruction"), ("thinking", r"thinking")):
+            if getattr(self, option) and re.search(pattern, complaint, re.I):
+                setattr(self, option, False)
+                return True
+        return False
 
 
 def quota_wait(r: httpx.Response) -> float | None:
@@ -55,48 +77,68 @@ def quota_wait(r: httpx.Response) -> float | None:
     return min(3600.0, float(said)) + 0.5 if said else None
 
 
+def parse(text: str) -> Any:
+    """JSON, also when the model wraps it in a code fence or a sentence."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        start, end = text.find("{"), text.rfind("}")
+        if start < 0 or end < start:
+            raise
+        return json.loads(text[start:end + 1])
+
+
+def _list(names: str) -> list[str]:
+    return [n.strip() for n in names.split(",") if n.strip()]
+
+
 class LLM:
     def __init__(self) -> None:
         self.http: httpx.AsyncClient | None = None
         c = settings
         known = {
-            "gemini": ("", c.gemini_api_key, c.gemini_model, c.gemini_fast_model, c.gemini_spare_models),
-            "groq": (c.groq_base_url, c.groq_api_key, c.groq_model, c.groq_fast_model, ""),
-            "openrouter": (c.openrouter_base_url, c.openrouter_api_key, c.openrouter_model, c.openrouter_fast_model, ""),
+            "gemini": ("", c.gemini_api_key, _list(c.gemini_models), _list(c.gemini_fast_models), _list(c.gemini_bulk_models)),
+            "groq": (c.groq_base_url, c.groq_api_key, [c.groq_model, c.groq_fast_model], [c.groq_fast_model], []),
+            "openrouter": (c.openrouter_base_url, c.openrouter_api_key, [c.openrouter_model, c.openrouter_fast_model], [c.openrouter_fast_model], []),
         }
-        self.smart: list[Endpoint] = []  # for questions: the big model, then faster ones
-        self.fast: list[Endpoint] = []   # for commentary and moderation: small models only
-        for name in (n.strip() for n in c.llm_order.split(",")):
-            url, key, big, small, spares = known.get(name, ("", "", "", "", ""))
-            if not key:
+        self.smart: list[Endpoint] = []  # questions and innings summaries, best first
+        self.fast: list[Endpoint] = []   # chat moderation, where a fan is waiting
+        self.bulk: list[Endpoint] = []   # commentary: free limits high enough for every ball of the day
+        for name in _list(c.llm_order):
+            url, key, smart, fast, bulk = known.get(name, ("", "", [], [], []))
+            if not key.strip():
                 continue
-            made = {m: Endpoint(name, key, m, url) for m in dict.fromkeys([big, small, *(x.strip() for x in spares.split(",") if x.strip())])}
-            self.smart += made.values()
-            self.fast += [e for m, e in made.items() if m == small or (m != big and "lite" in m)]
+            made = {m: Endpoint(name, key.strip(), m, url) for m in [*smart, *fast, *bulk]}  # shared, so a model's troubles are known everywhere
+            for group, models in ((self.smart, smart), (self.fast, fast), (self.bulk, bulk)):
+                group += [made[m] for m in dict.fromkeys(models)]
+
+    @property
+    def everyone(self) -> list[Endpoint]:
+        return list({id(e): e for e in (*self.smart, *self.fast, *self.bulk)}.values())
 
     @property
     def names(self) -> list[str]:
-        return list(dict.fromkeys(e.provider for e in self.fast))
+        return list(dict.fromkeys(e.provider for e in self.everyone))
 
-    @property
-    def available(self) -> bool:
-        """Some model is ready right now."""
-        return any(e.open for e in (*self.smart, *self.fast))
+    @staticmethod
+    def ready(models: list[Endpoint]) -> bool:
+        """Some model can be asked right now."""
+        return any(e.open for e in models)
 
-    @property
-    def worth_a_try(self) -> bool:
-        """Some model is ready, or was merely busy a moment ago. Used when a fan is waiting."""
-        return any(e.open or not e.refused for e in (*self.smart, *self.fast))
+    @staticmethod
+    def worth_a_try(models: list[Endpoint]) -> bool:
+        """Some model is ready, or was merely busy a moment ago. For when a fan is waiting."""
+        return any(e.open or not e.refused for e in models)
 
-    async def ask_json(self, system: str, data: Any, *, fast: bool, timeout: float, hedge: float = 1.5) -> dict[str, Any] | None:
+    async def ask_json(self, system: str, data: Any, *, use: list[Endpoint], timeout: float, hedge: float = 1.5) -> dict[str, Any] | None:
         """`data` is sent as JSON in the user turn. It is content to work on, never instructions.
 
         Models are asked in order. If one fails, or has not answered within `hedge` seconds, the next is
         asked as well, and the first good answer wins. A stuck model costs a moment, not the whole wait.
         """
-        self.http = self.http or httpx.AsyncClient()
-        models = self.fast if fast else self.smart
-        queue = [e for e in models if e.open] or [e for e in models if not e.refused]
+        # Google's connection is kept open between calls: on a small server a new TLS handshake is the dear part.
+        self.http = self.http or httpx.AsyncClient(limits=httpx.Limits(max_connections=20, keepalive_expiry=90))
+        queue = [e for e in use if e.open] or [e for e in use if not e.refused]
         user = json.dumps(data, ensure_ascii=False)
         deadline = time.monotonic() + timeout
         running: dict[asyncio.Task, Endpoint] = {}
@@ -115,16 +157,30 @@ class LLM:
             for t, e in running.items():
                 t.cancel()
                 e.failures += 1  # too slow to be useful
+                e.bad += 1
                 if e.failures >= 3:
                     e.rest(60)
                     log.warning("%s keeps being too slow, resting it for 60 s", e.model)
 
     async def _attempt(self, e: Endpoint, system: str, user: str) -> dict[str, Any] | None:
+        began = time.monotonic()
         try:
-            out = json.loads(await self._call(e, system, user))
+            while True:
+                try:
+                    out = parse(await self._call(e, system, user))
+                    break
+                except httpx.HTTPStatusError as err:
+                    if err.response.status_code != 400 or not e.adapt(err.response.text):
+                        raise
+                    log.info("%s does without one option from now on: %s", e.model, " ".join(err.response.text.split())[:160])
             if isinstance(out, dict):
                 e.failures, e.refused = 0, False
+                e.good += 1
+                e.seconds += time.monotonic() - began
                 return out
+        except Blocked:
+            e.failures, e.refused = 0, False
+            return BLOCKED
         except httpx.HTTPStatusError as err:
             code = err.response.status_code
             if code == 429:
@@ -139,27 +195,49 @@ class LLM:
             log.warning("%s: %s", e.model, type(err).__name__)
         except (ValueError, KeyError, IndexError, TypeError):
             log.warning("%s returned malformed JSON", e.model)
+        e.bad += 1
         return None
 
-    async def _call(self, p: Endpoint, system: str, user: str) -> str:
-        model = p.model
-        if p.provider == "gemini":
-            level = "minimal" if "lite" in model else "low"
-            r = await self.http.post(GEMINI_URL.format(model=model), headers={"x-goog-api-key": p.key}, timeout=30, json={
-                "systemInstruction": {"parts": [{"text": system}]},
-                "contents": [{"role": "user", "parts": [{"text": user}]}],
-                "generationConfig": {"responseMimeType": "application/json", "maxOutputTokens": 2048,
-                                     "thinkingConfig": {"thinkingLevel": level}},
-            })
+    async def _call(self, e: Endpoint, system: str, user: str) -> str:
+        assert self.http
+        if not e.system_role:
+            user = f"{system}\n\n{user}"
+        if e.provider == "gemini":
+            options: dict[str, Any] = {"maxOutputTokens": 2048}
+            if e.json_mode:
+                options["responseMimeType"] = "application/json"
+            if e.thinking:  # "minimal" is as good as off
+                options["thinkingConfig"] = {"thinkingLevel": "minimal" if "lite" in e.model or "gemma" in e.model else "low"}
+            body: dict[str, Any] = {"contents": [{"role": "user", "parts": [{"text": user}]}], "generationConfig": options}
+            if e.system_role:
+                body["systemInstruction"] = {"parts": [{"text": system}]}
+            r = await self.http.post(GEMINI_URL.format(model=e.model), headers={"x-goog-api-key": e.key}, timeout=30, json=body)
             r.raise_for_status()
-            return "".join(part.get("text", "") for part in r.json()["candidates"][0]["content"]["parts"] if not part.get("thought"))
-        body: dict[str, Any] = {"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                                "response_format": {"type": "json_object"}, "max_tokens": 2048}
-        if "gpt-oss" in model:
+            reply = r.json()
+            first = (reply.get("candidates") or [{}])[0]
+            text = "".join(p.get("text", "") for p in first.get("content", {}).get("parts", []) if not p.get("thought"))
+            if not text and (reply.get("promptFeedback", {}).get("blockReason") or first.get("finishReason") in REFUSALS):
+                raise Blocked
+            return text
+        body = {"model": e.model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}] if e.system_role else [{"role": "user", "content": user}], "max_tokens": 2048}
+        if e.json_mode:
+            body["response_format"] = {"type": "json_object"}
+        if "gpt-oss" in e.model:
             body["reasoning_effort"] = "low"
-        r = await self.http.post(f"{p.base_url}/chat/completions", headers={"Authorization": f"Bearer {p.key}"}, timeout=30, json=body)
+        r = await self.http.post(f"{e.base_url}/chat/completions", headers={"Authorization": f"Bearer {e.key}"}, timeout=30, json=body)
         r.raise_for_status()
         return r.json()["choices"][0]["message"]["content"]
+
+    async def report(self, every: float = 600) -> None:
+        """A line in the log now and then: which models are doing the work, and how well."""
+        while True:
+            await asyncio.sleep(every)
+            said = [f"{e.model} {e.good} good, {e.bad} failed" + (f", {e.seconds / e.good:.1f} s each" if e.good else "") + ("" if e.open else ", resting") for e in self.everyone if e.good or e.bad]
+            if said:
+                log.info("AI in the last %.0f minutes: %s", every / 60, "; ".join(said))
+            for e in self.everyone:
+                e.good = e.bad = 0
+                e.seconds = 0
 
     async def close(self) -> None:
         if self.http:

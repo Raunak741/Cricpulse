@@ -29,9 +29,11 @@ class Settings(BaseSettings):
 
     llm_order: str = "gemini,groq,openrouter"  # first configured provider that answers wins
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.8-flash"
-    gemini_fast_model: str = "gemini-3.5-flash-lite"
-    gemini_spare_models: str = "gemini-3.1-flash-lite,gemini-3.6-flash"  # asked when the others are busy
+    # Free limits decide the order. Reported in October 2026: the big Flash models 20 requests a day each,
+    # Flash-Lite 500, Gemma 4 about 14,000. Yours are at https://aistudio.google.com/rate-limit
+    gemini_models: str = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.8-flash,gemini-3.6-flash"  # questions
+    gemini_fast_models: str = "gemini-3.1-flash-lite,gemini-3.5-flash-lite"                               # chat moderation
+    gemini_bulk_models: str = "gemma-4-26b-a4b-it,gemma-4-31b-it"                                         # commentary
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
     groq_fast_model: str = "openai/gpt-oss-20b"
@@ -40,11 +42,12 @@ class Settings(BaseSettings):
     openrouter_fast_model: str = "google/gemini-3.5-flash-lite"
     groq_base_url: str = "https://api.groq.com/openai/v1"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
-    commentary_calls_per_minute: int = 5       # one call covers every ball since the last
-    # Commentary may spend `burst` calls quickly, and earns this many back over a day. When it runs dry
-    # the rules write the lines, so questions and chat moderation always have quota left.
-    commentary_calls_per_day: int = 300
-    commentary_burst: int = 100
+    commentary_every: float = 12               # seconds between calls while somebody watches; one call covers all balls since the last
+    commentary_every_unwatched: float = 40
+    # Only for when no bulk model is available and commentary has to borrow the models that questions and
+    # moderation live on: this many calls quickly, and this many more over a day. Kept in the database.
+    commentary_burst: int = 300
+    commentary_calls_per_day: int = 400
 
     cricket_api_key: str = ""                  # real scores beside the demo match; empty = that section is hidden
     cricket_api_url: str = "https://api.cricapi.com/v1/cricScore"

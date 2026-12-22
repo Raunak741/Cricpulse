@@ -1,9 +1,10 @@
 """Chat moderation in two layers.
 
-1. Rules: catches known abuse in microseconds, including l33t and s p a c e d
-   spelling, in English and romanised Hindi.
+1. Rules: catches known abuse in microseconds, including l33t, s p a c e d and look-alike
+   spelling, in English and Hindi.
 2. AI: judges what a word list cannot (threats, harassment, hate without slurs).
-If the AI is unavailable the rules still stand and chat keeps working.
+If the AI is unavailable the rules still stand and chat keeps working. If it is only late, the
+message goes out and is looked at once more: `second_look` takes it down again if it must.
 """
 from __future__ import annotations
 
@@ -25,25 +26,32 @@ _WORDS = re.compile(r"\b(" + "|".join([
     r"ch+[uo]+t+[iy]+y*a+(s|pa)?", r"madar ?ch?od\w*", r"(b(e|a)h?en|bhen) ?ch?od\w*", r"bhos(a|d)\w*", r"bhosdi\w*", r"gaa?nd(u|oo|mar\w*)?", r"har(a|aa)mi\w*", r"har(a|aa)mz(a|aa)d\w*",
     r"ra+ndi+\w*", r"lau+nd\w?", r"lu+nd", r"lo+d+[ae]", r"lavd\w*", r"kutt[aei]y?a?", r"kamin[aei]y?a?", r"suar", r"saala kutta", r"bsdk", r"tatt[iy]", r"jhaa?tu?", r"m(c|kc)", r"bkl",
 ]) + r")\b", re.I)
-_PHRASES = re.compile(r"\b(kill (your ?self|him|her|them all|you)|(i|we)('| wi)?ll (kill|find|hurt|beat) (you|u|him|her)|go die|hope (you|he|she|they) dies?|rape|"
+_PHRASES = re.compile(r"\b(kill (your ?self|him|her|them all|you)|(i|we)('| wi)?ll (kill|find|hurt) (you|u|him|her)|beat (you|u|him|her) up|go die|hope (you|he|she|they) dies?|rape|"
                       r"(you|u|ur|you're|you are|he is|she is) (an? )?(\w+ )?(idiot|moron|stupid|trash|garbage|pathetic|loser|dumb|scum|worthless|ugly)|shut up (you|idiot)|mar ja+|"
                       # threats
-                      r"know where (you|u) live|watch (your|ur) back|(i am|i'm|im|we're|we are) (gonna|going to|coming to) (kill|hurt|beat|find|get) (you|u|him|her)|"
+                      r"know where (you|u) live|watch (your|ur) back|(i am|i'm|im|we're|we are) (gonna|going to|coming to) (kill|hurt|find) (you|u|him|her)|"
                       # telling people they do not belong
                       r"go back to (your|ur) (own )?(country|village|home ?land|state)|go (back )?to pakistan|(your|ur) kind (don'?t|do not|should|are|must)|(your|ur) people (don'?t|do not) belong|"
                       # insults aimed at a person, in Hinglish
                       r"(teri|tumhari|apni) aukaa?t|do kaudi|teri (maa?|be?he?n)|ullu k[aei] pat+h[aei]|gadh[ae] (hai|ho)|tu gadh[ae])\b", re.I)
+# "<a group of people> are/should be <something vile>". Needs both halves, so talk about either is fine.
+_HATE = re.compile(r"\b(muslims?|hindus?|christians?|sikhs?|jews?|dalits?|brahmins?|muslim|pakistanis?|bangladeshis?|biharis?|madrasis?|kashmiris?|blacks?|whites?|asians?|gays?|lesbians?|"
+                   r"trans(gender)?s?|women|girls|foreigners|immigrants|refugees|mullas?|bhaiyas?)\b( people| log)? (all )?(are|r|should|must|need to|deserve to|ought to|sab|sala|hai)\b(?: \w+){0,3}? "
+                   r"(terrorists?|dirty|filth(y)?|dogs?|pigs?|animals?|inferior|subhuman|kill(ed)?|shot|hanged|burn(ed|t)?|die|dead|trash|garbage|vermin|scum|rapists?|cockroach(es)?|parasites?|"
+                   r"(kicked|thrown|driven) out|kutt[ae]|gandi?e?|aatankwadi|atankwadi)\b", re.I)
 # Links, and "message me for sure profits". A gripe such as "this match is fixed" is fine.
 _SPAM = re.compile(r"https?://|www\.|\b(t|wa)\.me/|\b(dm|message|whatsapp|telegram|contact|call) (me|us|now|at|on)\b.*\b(tips?|profit|bet(s|ting)?|earn|win|cash|fix(ed|ing))|"
                    r"\b(guaranteed|sure.?shot|100 ?%) (profit|returns?|winnings?|tips?)\b|\bfix(ed|ing) (tips?|reports?)\b", re.I)
-_HINDI = re.compile(r"(मादरचोद|बहनचोद|भेनचोद|चूतिया|चुतिया|भोसड़ी|गांडू|हरामी|हरामज़ादा|रंडी|कुत्ते|कमीने)")
+_HINDI = re.compile(r"(तेरी (माँ|मां|मा|बहन)|मर जा|मार डाल|मादरचोद|बहनचोद|भेनचोद|चूतिया|चुतिया|भोसड़ी|गांडू|हरामी|हरामज़ादा|रंडी|कुत्ते|कमीने)")
 _LEET = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i", "|": "i", "*": "", "€": "e"})
+# Cyrillic and Greek letters that pass for Latin ones
+_LOOKALIKE = str.maketrans("аеорсухіѕкмтнвԁɡοαικυ", "aeopcyxiskmthbdgoaiku")
 _HARMLESS = re.compile(r"^[\s\d\W_]*$")
 
 
 def _variants(text: str) -> list[str]:
     plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c) and unicodedata.category(c) != "Cf")
-    plain = plain.lower()
+    plain = plain.lower().translate(_LOOKALIKE)
     leet = plain.translate(_LEET)
     # "f u c k" and "f.u.c.k" -> "fuck", without joining ordinary words together
     joined = re.sub(r"\b(?:[a-z][\s.\-_*]+){2,}[a-z]\b", lambda m: re.sub(r"[^a-z]", "", m[0]), leet)
@@ -52,15 +60,24 @@ def _variants(text: str) -> list[str]:
 
 
 def blocked_by_rules(text: str) -> bool:
-    return bool(_HINDI.search(text) or _SPAM.search(text)) or any(_WORDS.search(v) or _PHRASES.search(v) for v in _variants(text))
+    return bool(_HINDI.search(text) or _SPAM.search(text)) or any(_WORDS.search(v) or _PHRASES.search(v) or _HATE.search(v) for v in _variants(text))
+
+
+async def judge(text: str, timeout: float, hedge: float) -> bool | None:
+    """The AI's verdict: may this stay? None if it did not come."""
+    out = await llm.ask_json(SYSTEM, {"message": text}, use=llm.fast, timeout=timeout, hedge=hedge)
+    if out is None:
+        return None
+    if out.get("blocked"):  # so foul that the provider would not even show it to the model
+        return False
+    return out["allow"] if isinstance(out.get("allow"), bool) else None
 
 
 async def check(text: str) -> tuple[bool, str]:
-    """(allowed, decided by)."""
+    """(allowed, decided by "rules" or "ai"). "late" means the AI was asked and had no answer in time."""
     if blocked_by_rules(text):
         return False, "rules"
-    if llm.worth_a_try and not _HARMLESS.match(text):
-        out = await llm.ask_json(SYSTEM, {"message": text}, fast=True, timeout=1.8, hedge=0.7)
-        if out is not None and isinstance(out.get("allow"), bool):
-            return out["allow"], "ai"
-    return True, "rules"
+    if _HARMLESS.match(text) or not llm.worth_a_try(llm.fast):
+        return True, "rules"
+    verdict = await judge(text, timeout=3, hedge=0.8)
+    return (True, "late") if verdict is None else (verdict, "ai")

@@ -1,0 +1,131 @@
+"""Every ball gets an AI line, also when the AI is having a bad day."""
+import asyncio
+import json
+import random
+
+import httpx
+import pytest
+
+from app.cricket.engine import MatchState
+from app.cricket.simulator import next_delivery
+from app.cricket.squads import FIXTURES
+from app.services import commentary
+from app.services.llm import LLM, Endpoint
+
+
+class Clock:
+    """Time that passes only when told to."""
+    def __init__(self, monkeypatch):
+        self.now = 1000.0
+        monkeypatch.setattr(commentary, "time", type("T", (), {"monotonic": staticmethod(lambda: self.now), "time": staticmethod(lambda: self.now)}))
+
+
+@pytest.fixture
+def desk(monkeypatch):
+    """A commentator for a whole match, a scripted model, and what ends up stored."""
+    clock, stored, asked = Clock(monkeypatch), {}, []
+
+    async def store(self, rows):
+        stored.update({r["seq"]: r["text"] for r in rows})
+    monkeypatch.setattr(commentary.Commentator, "_store", store)
+
+    async def take():
+        return True
+    allowance = type("A", (), {"take": staticmethod(take)})()
+    monkeypatch.setattr(commentary, "allowance", allowance)
+    llm = LLM()
+    llm.bulk, llm.fast = [Endpoint("gemini", "k", "gemma")], [Endpoint("gemini", "k", "small-lite")]
+    monkeypatch.setattr(commentary, "llm", llm)
+
+    def run(reply, watching=lambda n: True, seed=5):
+        async def handler(req):
+            model, balls = req.url.path.split("/")[-1].split(":")[0], json.loads(json.loads(req.content)["contents"][0]["parts"][0]["text"])["balls"]
+            asked.append((model, clock.now, len(balls)))
+            out = reply(len(asked), model, balls)
+            return out if isinstance(out, httpx.Response) else httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps({"lines": out})}]}}]})
+        llm.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+        async def go():
+            st, rng, n = MatchState(FIXTURES[0]), random.Random(seed), 0
+            desk = commentary.Commentator(type("R", (), {"id": "demo"})())
+            while not st.finished:
+                st, b = st.play(next_delivery(st, rng), at=0)
+                n += 1
+                monkeypatch.setattr(commentary, "watched", lambda _, n=n: watching(n))
+                for e in (*llm.bulk, *llm.fast):
+                    e.closed_until = min(e.closed_until, 0) if e.closed_until < 1e8 else e.closed_until  # rests are over by the next ball, unless for good
+                await desk.add(None, b)
+                if clock.now >= desk.next_call and desk.waiting:
+                    await desk._write()
+                clock.now += 2.5
+            return [b["seq"] for b in st.balls]
+        return asyncio.run(go())
+    return type("Desk", (), {"run": staticmethod(run), "stored": stored, "asked": asked, "llm": llm})
+
+
+def fine(_, __, balls):
+    return [{"seq": b["seq"], "text": f"{b['bowler'].split()[-1]} to {b['batter'].split()[-1]}."} for b in balls]
+
+
+def test_every_ball_of_a_match_gets_an_ai_line(desk):
+    seqs = desk.run(fine)
+    assert set(seqs[:-6]) <= set(desk.stored), "only the last few are still waiting for the next call"
+    assert {m for m, *_ in desk.asked} == {"gemma"} and len(desk.asked) <= len(seqs) / 4.5
+
+
+def test_half_the_calls_fail_and_still_no_ball_goes_without(desk):
+    """Before, a ball had one chance: a failed call left all its balls with the plain line."""
+    rng = random.Random(9)
+
+    def flaky(n, model, balls):
+        if rng.random() < 0.5:
+            return httpx.Response(503)
+        return [r for r in fine(n, model, balls) if rng.random() < 0.8]
+    seqs = desk.run(flaky)
+    covered = sum(s in desk.stored for s in seqs[:-20]) / len(seqs[:-20])
+    assert covered > 0.97, f"{covered:.0%}"
+
+
+def test_made_up_lines_are_tried_again_and_then_left_plain(desk):
+    def liar(n, _, balls):
+        return [{"seq": b["seq"], "text": "Kohli smashes it 110 metres!"} for b in balls]
+    desk.run(liar)
+    assert desk.stored == {}
+    assert sum(n for *_, n in desk.asked) < 900, "three tries a ball, not for ever"
+
+
+def test_nobody_watching_means_fewer_and_larger_calls(desk):
+    seqs = desk.run(fine, watching=lambda n: False)
+    assert len(desk.asked) <= len(seqs) * 2.5 / 40 + 1 and max(n for *_, n in desk.asked) <= 16
+    assert sum(s in desk.stored for s in seqs) / len(seqs) > 0.85
+
+
+def test_without_the_bulk_model_it_borrows_the_others_sparingly_and_only_for_an_audience(desk):
+    desk.llm.bulk[0].closed_until = 1e9
+    seqs = desk.run(fine, watching=lambda n: n > 100)
+    assert {m for m, *_ in desk.asked} == {"small-lite"}
+    gaps = [b[1] - a[1] for a, b in zip(desk.asked, desk.asked[1:], strict=False)]
+    assert min(gaps) >= 30 and desk.asked[0][1] >= 1000 + 99 * 2.5
+    assert all(s in desk.stored for s in seqs[110:-16])
+
+
+def test_the_allowance_survives_a_restart(tmp_path, monkeypatch):
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.db import Base
+    clock, engine = Clock(monkeypatch), create_async_engine(f"sqlite+aiosqlite:///{(tmp_path / 'a.db').as_posix()}")
+    monkeypatch.setattr(commentary, "Session", async_sessionmaker(engine))
+    monkeypatch.setattr(commentary, "WriteSession", async_sessionmaker(engine))
+
+    async def go():
+        async with engine.begin() as c:
+            await c.run_sync(Base.metadata.create_all)
+        a = commentary.Allowance(burst=3, per_day=86_400)
+        await a.load()
+        first = [await a.take() for _ in range(5)]
+        b = commentary.Allowance(burst=3, per_day=86_400)  # the server went to sleep and woke up
+        await b.load()
+        second = await b.take()
+        clock.now += 2
+        return first, second, [await b.take() for _ in range(3)]
+    assert asyncio.run(go()) == ([True, True, True, False, False], False, [True, True, False])
