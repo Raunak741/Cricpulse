@@ -233,7 +233,7 @@ def test_wicket_lines_may_name_the_fielder_but_not_make_up_the_score():
 
 def chase_ball(**over):
     """Australia need 53 from 26 with 9 off this over; the batter has 20 from 13."""
-    b = {"seq": 9, "label": "15.4", "over": 16, "text": "Gill to Nash, 1 run, nudged to square leg", "batter": "Cooper Nash", "bowler": "Jaspreet Gill", "runs": 1, "isFour": False, "isSix": False, "isWicket": False, "wicket": None,
+    b = {"seq": 9, "label": "15.4", "over": 16, "ball": 4, "text": "Gill to Nash, 1 run, nudged to square leg", "batter": "Cooper Nash", "bowler": "Jaspreet Gill", "runs": 1, "isFour": False, "isSix": False, "isWicket": False, "wicket": None,
          "batterScore": {"runs": 20, "balls": 13}, "battingTeam": "AUS", "bowlingTeam": "IND", "overRuns": 9, "overEnd": False, "win": {"AUS": 19, "IND": 81},
          "score": {"runs": 143, "wickets": 7, "overs": "15.4", "runRate": 9.13, "target": 196, "need": 53, "ballsLeft": 26, "requiredRate": 12.23}}
     return b | over
@@ -254,6 +254,16 @@ def test_numbers_used_for_what_they_are(line):
 def test_a_true_number_in_a_false_sentence_is_refused(line):
     """Every number here is in the ball's data. It is just not what the sentence says it is."""
     assert not commentary.grounded(line, chase_ball())
+
+
+@pytest.mark.parametrize("line,over,true", [  # what happened, and where in the over: also claims, and also checked
+    ("Denham misses the big shot.", {}, False), ("Dropped! What a let-off for Nash.", {}, False), ("A yorker, and Nash digs it out.", {}, False), ("Off the edge, but it brings a run.", {}, False),
+    ("Beaten! Nash had no answer to that.", {"text": "Gill to Nash, no run, beaten outside off stump", "runs": 0}, True), ("Beaten! Nash had no answer to that.", {}, False),
+    ("Gill starts with a tidy one.", {}, False), ("Gill starts with a tidy one.", {"ball": 1}, True), ("A single to end the over.", {}, False), ("A single to end the over.", {"overEnd": True}, True),
+    ("Four byes, and the keeper can only watch.", {"text": "Gill to Nash, 4 byes", "runs": 4}, True), ("A hard 2 runs to get the scoreboard moving.", {"text": "Gill to Nash, 2 runs, driven wide of long-on", "runs": 2}, True),
+])
+def test_commentary_does_not_make_up_what_happened(line, over, true):
+    assert commentary.grounded(line, chase_ball(**over)) is true
 
 
 @pytest.mark.parametrize("what,line,echo", [  # lines from the live site on the night they were found dull

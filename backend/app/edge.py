@@ -11,7 +11,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 log = logging.getLogger("cricpulse")
 MAX_BODY = 32 * 1024  # the largest thing anyone sends us is a push subscription, under 1 KB
 ALWAYS = [
-    (b"x-content-type-options", b"nosniff"),
+    (b"x-content-type-options", b"nosniff"), (b"x-frame-options", b"DENY"),
     (b"referrer-policy", b"same-origin"),
     (b"permissions-policy", b"microphone=(self), camera=(), geolocation=(), payment=()"),
 ]

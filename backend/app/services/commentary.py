@@ -36,6 +36,7 @@ The fan has just read "what" on a phone. For each ball write the one line that g
 - Never repeat or reword "what". The fan knows who bowled to whom and where the ball went. Say what it means for the batter, the bowler, the over or the chase, with feeling.
 - Use only that ball's own facts. No other names or numbers, and nothing about earlier or later balls, spells, form, records, careers, milestones, crowds or weather. So never "again", "another" or "first".
 - At most two numbers, as digits, exactly as given and for the same thing.
+- Do not invent what happened: no misses, edges, drops, yorkers or spin unless "what" says so.
 - Vary the openings and the rhythm. No emoji, no hashtags.
 Examples, with some of the facts and then the line:
 what "Khan to Bose, no run, cut straight to point", batter_now "2 from 7 balls" -> "Good shot, wrong address. Bose is still stuck on 2 from 7."
@@ -52,6 +53,8 @@ BANNED = re.compile(r"\b(records?|career|debut|histor\w*|hat.?trick|century|cent
 FAMOUS = re.compile(r"\b(kohli|virat|rohit|dhoni|bumrah|sachin|tendulkar|dravid|sehwag|gavaskar|kapil|yuvraj|jadeja|ashwin|pant|rahul|hardik|pandya|shami|siraj|"
                     r"gambhir|ganguly|laxman|kumble|smith|warner|cummins|starc|maxwell|ponting|warne|mcgrath|hazlewood|labuschagne|stokes|buttler|archer|anderson|"
                     r"bairstow|williamson|boult|southee|mccullum|babar|afridi|akram|lara|gayle|de villiers|steyn|rabada|malinga|sangakkara|bradman|richards|khan|bose|roy)\b", re.I)
+# Things that happen on a ball. They may only be said if the description says so too.
+EVENTS = re.compile(r"\b(beat|miss|edge|nick|drop|appeal|review|umpire|yorker|bounce|googly|doosra|spin|swing|seam|slower|toss|short|injur|helmet|overthrow|misfield|fumbl|div(?:e|es|ed|ing)\b)", re.I)
 WICKET_WORDS = re.compile(r"\b(out|gone|wicket|dismiss\w*|bowled him|castled|departs|lbw|stumped)\b", re.I)
 
 
@@ -96,7 +99,7 @@ def misused(line: str, b: Ball) -> bool:
         (r"(\d+)/(\d+)", {(s["runs"], s["wickets"])}),
         (r"(\d+) (?:runs? )?(?:off|from|in) (?:the|this|that) over", {(b["overRuns"],)}),
         (r"(?:needs?|needing|requires?) (?:just |only |still |a further )?(\d+)(?![.\d]* an over)", {(need,)}),
-        (r"(\d+) (?:runs? |more |still )*(?:needed|required|to win|to get|to go)", {(need,)}),
+        (r"(\d+) (?:runs? |more |still )*(?:needed|required|to win|to go|to get(?= (?:from|off|in)\b|\W*$))", {(need,)}),
         (r"(?:needed|required|to win|to get|to go) (?:from|off|in) (?:just |only |the last )?(\d+)", {(left,)}),
         (r"(\d+) balls? (?:left|remaining|to go|to play|to get)", {(left,)}),
         (r"(\d+(?:\.\d+)?) an over", {(s["runRate"],), (s["requiredRate"],)}),
@@ -131,12 +134,18 @@ def grounded(line: str, b: Ball) -> bool:
     if "duck" in low and not (b["isWicket"] and b["wicket"]["runs"] == 0 and ("golden" not in low or b["wicket"]["balls"] == 1)):
         return False
     # "four down" and "six wickets" count wickets; any other four or six is a claim about the shot.
-    shots = re.sub(r"\b(four|six) (down|wickets)\b", "", low)
+    shots = re.sub(r"\b(four|six) (down|wickets|(leg.)?byes)\b", "", low)
     if re.search(r"\bsix(es)?\b", shots) and not b["isSix"]:
         return False
     if re.search(r"\b(fours?|boundar(y|ies))\b", shots) and not (b["isFour"] or b["isSix"]):
         return False
     if b["isWicket"] != bool(WICKET_WORDS.search(re.sub(r"\b(not out|out (?:to|of|wide)|outside|without)\b", "", low))) and not b["isWicket"]:
+        return False
+    if any(e.lower()[:4] not in b["text"].lower() for e in EVENTS.findall(line)):
+        return False
+    if re.search(r"\b(starts?|started|begins?|began|opens|opened)\b", low) and b["ball"] != 1:
+        return False
+    if re.search(r"\b(end|finish|clos|complet|wrap)\w*\b.{0,20}\bover\b", low) and not b["overEnd"]:
         return False
     # Any capitalised word inside a sentence must come from the facts.
     known = {w.lower() for w in re.findall(r"[A-Za-z]+", facts)} | {"i", "that", "what", "no", "free", "hit"}
