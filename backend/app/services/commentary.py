@@ -14,7 +14,7 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from ..config import settings
 from ..cricket.engine import Ball, MatchState, overs_text
@@ -179,14 +179,25 @@ class Commentator:
         self.waiting.pop(seq, None)
         self.tries.pop(seq, None)
 
+    async def _resume(self) -> None:
+        """Take up the balls that were still waiting when the server last stopped. A free server does so several times a day."""
+        async with Session() as s:
+            plain = set((await s.execute(select(BallRow.seq).where(BallRow.match_id == self.runner.id, BallRow.seq < next(iter(self.waiting)), BallRow.commentary_source == "rules")
+                                         .order_by(BallRow.seq.desc()).limit(self.KEEP - 1))).scalars())
+        now = time.monotonic()
+        self.waiting = {b["seq"]: (b, now) for b in self.runner.state.balls if b["seq"] in plain} | self.waiting
+
     async def run(self) -> None:
+        resumed = False
         while True:
             await self.wake.wait()
             self.wake.clear()
-            if not self.waiting or time.monotonic() < self.next_call:
-                continue
             try:
-                await self._write()
+                if not resumed:  # at the first ball, so only on the server that is bowling
+                    resumed = True
+                    await self._resume()
+                if self.waiting and time.monotonic() >= self.next_call:
+                    await self._write()
             except Exception:
                 log.exception("AI commentary failed")
                 self.next_call = time.monotonic() + settings.commentary_every

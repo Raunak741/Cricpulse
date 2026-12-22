@@ -5,10 +5,12 @@ import random
 
 import httpx
 import pytest
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.cricket.engine import MatchState
 from app.cricket.simulator import next_delivery
 from app.cricket.squads import FIXTURES
+from app.db import BallRow, Base
 from app.services import commentary
 from app.services.llm import LLM, Endpoint
 
@@ -114,17 +116,42 @@ def test_the_others_are_never_borrowed_when_nobody_watches(desk):
     assert {m for m, *_ in desk.asked} == {"gemma"}
 
 
-def test_the_allowance_survives_a_restart(tmp_path, monkeypatch):
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
-    from app.db import Base
-    clock, engine = Clock(monkeypatch), create_async_engine(f"sqlite+aiosqlite:///{(tmp_path / 'a.db').as_posix()}")
+@pytest.fixture
+def database(tmp_path, monkeypatch):
+    """An empty database for the commentators, and a function that creates its tables."""
+    engine = create_async_engine(f"sqlite+aiosqlite:///{(tmp_path / 'a.db').as_posix()}")
     monkeypatch.setattr(commentary, "Session", async_sessionmaker(engine))
     monkeypatch.setattr(commentary, "WriteSession", async_sessionmaker(engine))
 
-    async def go():
+    async def create():
         async with engine.begin() as c:
             await c.run_sync(Base.metadata.create_all)
+    return create
+
+
+def test_balls_that_were_waiting_when_the_server_stopped_still_get_their_line(database):
+    async def go():
+        await database()
+        st, rng = MatchState(FIXTURES[0]), random.Random(5)
+        for _ in range(60):
+            st, b = st.play(next_delivery(st, rng), at=0)
+        first = st.balls[0]["seq"]
+        async with commentary.WriteSession() as s:
+            for b in st.balls:
+                s.add(BallRow(match_id="demo", seq=b["seq"], round=b["round"], innings=1, over=b["over"], payload="{}", commentary="x", commentary_source="ai" if b["seq"] < first + 41 or b["seq"] == first + 50 else "rules"))
+            await s.commit()
+        desk = commentary.Commentator(type("R", (), {"id": "demo", "state": st})())
+        await desk.add(None, st.balls[-1])  # the first ball after the restart
+        await desk._resume()
+        return [s - first for s in desk.waiting]
+    assert asyncio.run(go()) == [*range(41, 50), *range(51, 60)]
+
+
+def test_the_allowance_survives_a_restart(database, monkeypatch):
+    clock = Clock(monkeypatch)
+
+    async def go():
+        await database()
         a = commentary.Allowance(burst=3, per_day=86_400)
         await a.load()
         first = [await a.take() for _ in range(5)]
