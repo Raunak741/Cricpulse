@@ -1,24 +1,27 @@
 """Two servers, one Redis, one database: every fan gets every ball, and a dead server is replaced."""
 import asyncio
 import json
+import os
 
 import httpx
 import pytest
 import websockets
-
 from conftest import ADMIN, Fan, Server, free_port
 from mini_redis import MiniRedis
 
 
 @pytest.fixture
 def pair(tmp_path):
-    port = free_port()
-    redis = MiniRedis(port)
-    servers = [Server(tmp_path / "shared.db", REDIS_URL=f"redis://127.0.0.1:{port}/0?protocol=2", BALL_SPEED="6") for _ in range(2)]
+    """Two servers, one database, and Redis: a real one when TEST_REDIS says where, else a stand-in."""
+    port, fake, url = free_port(), None, os.environ.get("TEST_REDIS")
+    if not url:
+        fake, url = MiniRedis(port), f"redis://127.0.0.1:{port}/0?protocol=2"
+    servers = [Server(tmp_path / "shared.db", REDIS_URL=url, BALL_SPEED="6") for _ in range(2)]
     yield servers
     for s in servers:
         s.stop()
-    redis.stop()
+    if fake:
+        fake.stop()
 
 
 async def collect(url, since, until, times=None):
@@ -61,6 +64,12 @@ def test_fan_out_chat_limits_and_failover(pair):
                     if m["type"] == "chat":
                         heard.add(m["message"]["text"])
     asyncio.run(chat())
+
+    # Wrong passwords add up across servers. Right ones are not held against anyone.
+    def login(i, password):
+        return httpx.post(pair[i % 2].url + "/api/auth/login", json={"email": fan.email, "password": password}).status_code
+    assert [login(i, fan.password) for i in range(14)] == [200] * 14
+    assert [login(i, "wrong-one") for i in range(12)] == [401] * 10 + [429] * 2
 
     # An admin command sent to either server reaches the one that is bowling.
     for s in pair:

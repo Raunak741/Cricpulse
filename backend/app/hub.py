@@ -12,6 +12,7 @@ That single rule gives us the whole realtime contract:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 from collections import defaultdict, deque
@@ -135,10 +136,8 @@ class Hub:
         for clients in self.clients.values():
             for c in list(clients):
                 if c.ws.application_state == WebSocketState.CONNECTED:
-                    try:
+                    with contextlib.suppress(Exception):  # already gone, or too slow to say goodbye to
                         await asyncio.wait_for(c.ws.close(1012), 1)  # "service restart": reconnect with your last seq
-                    except Exception:
-                        pass
 
 
 hub = Hub()

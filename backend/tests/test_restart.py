@@ -8,7 +8,6 @@ import time
 import httpx
 import pytest
 import websockets
-
 from conftest import Server
 from test_cluster import collect
 

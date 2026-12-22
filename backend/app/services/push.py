@@ -81,7 +81,7 @@ async def _send(sub: PushSub, body: str) -> None:
             await s.commit()
 
 
-async def on_ball(runner: "Runner", ball: Ball) -> None:
+async def on_ball(runner: Runner, ball: Ball) -> None:
     if ball["isWicket"]:
         async with Session() as s:
             subs = (await s.execute(select(PushSub).where(PushSub.match_id == runner.id, PushSub.round == ball["round"]))).scalars().all()

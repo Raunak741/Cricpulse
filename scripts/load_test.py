@@ -39,7 +39,7 @@ async def fan(url: str, since: int, until: float, offset: float, drops: bool, st
                 stop = away if away else until
                 try:
                     m = json.loads(await asyncio.wait_for(ws.recv(), max(0.01, stop - time.time())))
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     break
                 if m["type"] == "hello":
                     head = m["lastSeq"]

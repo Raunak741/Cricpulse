@@ -161,14 +161,14 @@ class Commentator:
     """
     KEEP, BATCH, TRIES = 48, 16, 3
 
-    def __init__(self, runner: "Runner") -> None:
+    def __init__(self, runner: Runner) -> None:
         self.runner = runner
         self.waiting: dict[int, Ball] = {}  # by seq, oldest first
         self.tries: dict[int, int] = {}
         self.wake = asyncio.Event()
         self.next_call = 0.0
 
-    async def add(self, _: "Runner", ball: Ball) -> None:
+    async def add(self, _: Runner, ball: Ball) -> None:
         self.waiting[ball["seq"]] = ball
         while len(self.waiting) > self.KEEP:
             self._done(next(iter(self.waiting)))
@@ -244,7 +244,7 @@ def highlight_candidates(st: MatchState) -> dict[str, str]:
     return {k: all_facts[k] for k in keys if k in all_facts}
 
 
-async def summarise(runner: "Runner", ball: Ball) -> None:
+async def summarise(runner: Runner, ball: Ball) -> None:
     if not ball["inningsEnd"]:
         return
     st = runner.state

@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     client_ip_header: str = "cf-connecting-ip" if os.environ.get("RENDER") else ""  # Render sits behind Cloudflare
 
     @model_validator(mode="after")
-    def _check(self) -> "Settings":
+    def _check(self) -> Settings:
         if self.database_url.startswith(("postgres://", "postgresql://")):
             self.database_url = "postgresql+asyncpg://" + self.database_url.split("://", 1)[1]
         if not self.jwt_secret:

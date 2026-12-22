@@ -47,7 +47,7 @@ def database_url(db: Path) -> str:
 
 class Server:
     def __init__(self, db: Path, **env: str):
-        self.port = free_port()
+        self.port, self.db = free_port(), db
         self.url = f"http://127.0.0.1:{self.port}"
         self.log = open(db.with_name(f"{self.port}.log"), "w+")
         self.proc = subprocess.Popen(

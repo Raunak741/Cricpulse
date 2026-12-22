@@ -6,9 +6,9 @@ import uuid
 
 import httpx
 import pytest
+from conftest import ADMIN, Fan, Server
 
 from app.text import clean
-from conftest import ADMIN, Fan, Server
 
 NUL = "\\u0000"
 PATIENT = {"timeout": 20}

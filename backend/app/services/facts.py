@@ -7,8 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..cricket.engine import (Ball, Batting, Bowling, Innings, MatchState, expected_runs, overs_text,
-                              plural, run_rate, strike_rate)
+from ..cricket.engine import Ball, Batting, Bowling, Innings, MatchState, expected_runs, overs_text, plural, run_rate, strike_rate
 from ..cricket.squads import TEAMS
 
 

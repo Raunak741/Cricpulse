@@ -30,4 +30,4 @@ if ($Rebuild -or -not (Test-Path "$root\frontend\out\index.html")) {
 }
 Write-Host "CricPulse is on http://localhost:$Port  (Ctrl+C to stop)"
 Push-Location "$root\backend"
-try { & $py -m uvicorn app.main:app --port $Port --ws-per-message-deflate false } finally { Pop-Location }
+try { & $py -m app --port $Port } finally { Pop-Location }

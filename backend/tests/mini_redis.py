@@ -72,5 +72,7 @@ class MiniRedis:
             w.write(encode(len(self.subs.get(args[0], ()))))
         elif name == b"EVAL":
             w.write(encode(self.data.eval(args[0], int(args[1]), *args[2:])))
+        elif name == b"ZREM":
+            w.write(encode(self.data.execute_command(name, *args)))
         else:
             w.write(b"+OK\r\n" if name != b"PING" else b"+PONG\r\n")

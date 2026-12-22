@@ -6,12 +6,12 @@ import random
 import httpx
 import pytest
 import websockets
+from conftest import Server
 from websockets.extensions.permessage_deflate import ClientPerMessageDeflateFactory
 from websockets.frames import Opcode
 
 from app.hub import MatchLog
 from app.sockets import Pack
-from conftest import Server
 
 CLIENTS = {
     "compressed": {},

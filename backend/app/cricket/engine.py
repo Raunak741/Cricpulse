@@ -178,7 +178,7 @@ class MatchState:
         }
 
     # ---- writing -------------------------------------------------------
-    def play(self, d: dict[str, Any], *, at: int) -> tuple["MatchState", Ball]:
+    def play(self, d: dict[str, Any], *, at: int) -> tuple[MatchState, Ball]:
         """Return the state after delivery `d` and the full ball. `self` is not changed."""
         nxt = self.copy()
         return nxt, nxt._apply(d, at)
@@ -189,7 +189,7 @@ class MatchState:
         self.last_seq = ball["seq"]
         self.balls[-1] = ball
 
-    def copy(self) -> "MatchState":
+    def copy(self) -> MatchState:
         dup = copy.copy(self)
         dup.innings = copy.deepcopy(self.innings)
         dup.balls = list(self.balls)

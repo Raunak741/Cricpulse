@@ -7,13 +7,13 @@ import time
 
 import httpx
 import pytest
+from questions import QUESTIONS, right
 
 from app.cricket.engine import MatchState
 from app.cricket.simulator import next_delivery
 from app.cricket.squads import FIXTURES, TEAMS
 from app.services import ask, commentary, facts, moderation
 from app.services.llm import BLOCKED, LLM, Endpoint, llm
-from questions import QUESTIONS, right
 
 
 def match_at(balls, seed=3):
@@ -194,6 +194,7 @@ def test_a_late_verdict_still_takes_the_message_down(model, monkeypatch):
 
 def test_old_messages_are_rechecked_when_chat_is_read(monkeypatch):
     from types import SimpleNamespace as N
+
     from app.routers import social
     rows = [N(id=i, user_id="u", name="Fan", text=t, created_at=0) for i, t in enumerate(["great over", "I know where you live", "what a catch"])]
 
@@ -286,7 +287,7 @@ def test_models_are_grouped_by_job_and_shared(monkeypatch):
     c = LLM()
     assert [e.model for e in c.smart] == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"], "20 free calls a day are kept for when the others are busy"
     assert [e.model for e in c.fast] == ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"] and all(e.model.startswith("gemma-4") for e in c.bulk)
-    assert c.fast[1] is c.smart[0], "one breaker per model, whoever asks" 
+    assert c.fast[1] is c.smart[0], "one breaker per model, whoever asks"
     assert {e.key for e in c.everyone} == {"k"} and len(c.everyone) == 6
 
 

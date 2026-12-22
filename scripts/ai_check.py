@@ -50,7 +50,7 @@ async def main(url: str) -> None:
         while time.time() < end:
             try:
                 m = json.loads(await asyncio.wait_for(ws.recv(), end - time.time()))
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 break
             if m["type"] == "ball":
                 balls[m["seq"]] = (m["text"], time.time())

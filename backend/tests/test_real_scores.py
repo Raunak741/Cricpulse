@@ -7,7 +7,7 @@ import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -21,7 +21,7 @@ KEY = "11111111-2222-3333-4444-555555555555"
 
 
 def entry(ms="live", t1="India [IND]", t2="Australia [AUS]", s1="164/4 (17.2)", s2="", hours=-2.0, **more):
-    at = datetime.fromtimestamp(time.time() + hours * 3600, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    at = datetime.fromtimestamp(time.time() + hours * 3600, UTC).strftime("%Y-%m-%dT%H:%M:%S")
     return {"id": f"{t1}{t2}{hours}", "dateTimeGMT": at, "matchType": "t20", "status": "India opt to bat", "ms": ms, "t1": t1, "t2": t2,
             "t1s": s1, "t2s": s2, "t1img": "https://example.com/a.png", "t2img": "https://example.com/b.png", "series": "Test series", **more}
 
@@ -66,6 +66,7 @@ def clock(monkeypatch):
 def store(tmp_path, monkeypatch):
     """A database of its own for each test."""
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
     from app.db import Base
     engine = create_async_engine(f"sqlite+aiosqlite:///{(tmp_path / 'r.db').as_posix()}")
 
@@ -101,7 +102,7 @@ def test_odd_entries_are_skipped_and_odd_scores_survive():
 def test_the_start_time_in_words_beats_a_wrong_time_field():
     def starts(field, words):
         ms = rs.parse([entry(ms="fixture", dateTimeGMT=field, status=words)])[0]["startsAt"]
-        return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M")
+        return datetime.fromtimestamp(ms / 1000, UTC).strftime("%Y-%m-%d %H:%M")
     # As sent on 22 December 2026 for New Zealand v Bangladesh Women, which began at 22:00 GMT.
     assert starts("2026-12-23T02:00:00", "Match starts at Dec 22, 22:00 GMT") == "2026-12-22 22:00"
     assert starts("2027-01-01T03:00:00", "Match starts at Dec 31, 23:30 GMT") == "2026-12-31 23:30"

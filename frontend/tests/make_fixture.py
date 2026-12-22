@@ -6,7 +6,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / "backend"))
-from app.cricket.engine import MatchState, bucket_for, points_for  # noqa: E402
+from app.cricket.engine import MatchState, points_for  # noqa: E402
 from app.cricket.simulator import next_delivery  # noqa: E402
 from app.cricket.squads import FIXTURES, TEAMS  # noqa: E402
 from app.routers.matches import innings_card  # noqa: E402

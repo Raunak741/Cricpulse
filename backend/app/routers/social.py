@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from ..db import ChatMessage, Room, RoomMember, Session, WriteSession
+from ..db import ChatMessage, Room, RoomMember, Session, WriteSession, now_ms
 from ..limits import enforce
 from ..security import AdminUser, CurrentUser, OptionalUser
 from ..services import moderation
@@ -19,6 +19,8 @@ from .auth import Name
 from .matches import LiveMatch, member_room
 
 router = APIRouter(prefix="/api", tags=["chat and rooms"])
+HOUR = 3_600_000
+PUBLIC_FOR, ROOM_FOR = 6 * HOUR, 7 * 24 * HOUR  # how long messages stay on show: a match lasts ten minutes, a group of friends longer
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I/L: codes get read aloud
 
 
@@ -76,7 +78,8 @@ async def second_look(r: Runner, message_id: int, text: str) -> None:
 async def history(r: LiveMatch, user: OptionalUser, room: Code | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 50) -> dict:
     rm = await member_room(room, user, r.id) if room else None
     async with Session() as s:
-        rows = (await s.execute(select(ChatMessage).where(ChatMessage.match_id == r.id, ChatMessage.room_id == (rm.id if rm else None), ChatMessage.removed.is_(False))
+        rows = (await s.execute(select(ChatMessage).where(ChatMessage.match_id == r.id, ChatMessage.room_id == (rm.id if rm else None), ChatMessage.removed.is_(False),
+                                                                ChatMessage.created_at > now_ms() - (ROOM_FOR if rm else PUBLIC_FOR))
                                 .order_by(ChatMessage.id.desc()).limit(limit))).scalars().all()
     # Rechecked on the way out: when the rules learn something new, it applies to old messages too.
     return {"messages": [message(m, rm.code if rm else None) for m in reversed(rows) if not moderation.blocked_by_rules(m.text)]}

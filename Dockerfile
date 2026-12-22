@@ -9,12 +9,12 @@ RUN npm run build
 FROM python:3.13-slim
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 ENV=production WEB_DIR=/app/web
 WORKDIR /app
-COPY backend/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+COPY backend/requirements.lock ./
+RUN pip install --no-cache-dir --no-deps -r requirements.lock
 COPY backend/app ./app
 COPY --from=web /web/out ./web
 RUN useradd --system --home /app fan && chown -R fan /app
 USER fan
 EXPOSE 8000
 # One process per container: scale with more containers and REDIS_URL, not with --workers.
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --ws-per-message-deflate false --timeout-graceful-shutdown 5"]
+CMD ["python", "-m", "app", "--host", "0.0.0.0"]

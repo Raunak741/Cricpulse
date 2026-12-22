@@ -6,7 +6,8 @@ import json
 import logging
 import random
 import time
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from sqlalchemy import delete, func, or_, select, update
 
@@ -173,7 +174,7 @@ class Runner:
     async def _wait(self, due: float) -> dict[str, Any] | None:
         try:
             return await asyncio.wait_for(self.commands.get(), max(0.001, due - time.monotonic()))
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return None
 
     async def _take_lease(self) -> bool:
@@ -231,7 +232,7 @@ class Runner:
         self._tasks.add(t)
         t.add_done_callback(self._tasks.discard)
 
-    async def _announce_settlement(self, _: "Runner", ball: Ball) -> None:
+    async def _announce_settlement(self, _: Runner, ball: Ball) -> None:
         if ball["overEnd"]:
             await self.publish({"type": "settled", "round": ball["round"], "innings": ball["innings"], "over": ball["over"],
                                 "runs": ball["overRuns"], "bucket": bucket_for(ball["overRuns"]),

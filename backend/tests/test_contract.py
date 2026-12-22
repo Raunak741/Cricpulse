@@ -1,11 +1,13 @@
 """The published contract: auth, matches, balls, WebSocket, chat, ask, admin."""
 import asyncio
 import json
+import os
+import sqlite3
 import time
 
 import httpx
+import pytest
 import websockets
-
 from conftest import Fan
 
 BALL_SPEED = "5"  # a ball every half second
@@ -129,6 +131,18 @@ def test_chat_realtime_rate_limit_and_moderation(server, fan):
     assert other.http.post("/api/matches/demo/chat", json={"text": "   "}).status_code == 422
     texts = [m["text"] for m in httpx.get(server.url + "/api/matches/demo/chat").json()["messages"]]
     assert "What a shot 4" in texts and not any("idiot" in t for t in texts)
+
+
+@pytest.mark.skipif(bool(os.environ.get("TEST_POSTGRES") or os.environ.get("BASE_URL")), reason="edits the SQLite file directly")
+def test_public_chat_shows_recent_messages_only(server, fan):
+    for text in ("said just now", "said this morning"):
+        assert fan.http.post("/api/matches/demo/chat", json={"text": text}).status_code == 201
+    db = sqlite3.connect(server.db)
+    db.execute("update chat_messages set created_at = created_at - 7 * 3600000 where text = 'said this morning'")
+    db.commit()
+    db.close()
+    texts = [m["text"] for m in httpx.get(server.url + "/api/matches/demo/chat").json()["messages"]]
+    assert "said just now" in texts and "said this morning" not in texts
 
 
 def test_rooms_are_private(server, fan):

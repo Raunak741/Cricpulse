@@ -1,5 +1,6 @@
--r requirements.txt
+-r requirements.lock
 pytest>=8
 fakeredis[lua]>=2.26
 websockets>=14
+ruff>=0.14
 nodejs-wheel-binaries>=22   # Node for building the web app when it is not installed

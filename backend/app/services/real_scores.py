@@ -13,7 +13,7 @@ import json
 import logging
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -67,14 +67,14 @@ def _team(name: Any, score: Any) -> dict[str, Any] | None:
 def _starts(field: Any, note: Any) -> int | None:
     """The time field is sometimes hours out, while "Match starts at Dec 22, 22:00 GMT" beside it is right."""
     try:
-        at = datetime.fromisoformat(str(field).removesuffix("Z")).replace(tzinfo=timezone.utc)
+        at = datetime.fromisoformat(str(field).removesuffix("Z")).replace(tzinfo=UTC)
     except ValueError:
         return None
     m = re.search(r"starts at ([A-Z][a-z]{2}) (\d{1,2}), (\d{1,2}):(\d{2}) GMT", str(note))
     if m and m[1] in MONTHS:
         for year in (at.year - 1, at.year, at.year + 1):  # the text has no year
             try:
-                said = datetime(year, MONTHS.index(m[1]) + 1, int(m[2]), int(m[3]), int(m[4]), tzinfo=timezone.utc)
+                said = datetime(year, MONTHS.index(m[1]) + 1, int(m[2]), int(m[3]), int(m[4]), tzinfo=UTC)
             except ValueError:
                 continue
             if abs(said - at) <= timedelta(hours=36):
