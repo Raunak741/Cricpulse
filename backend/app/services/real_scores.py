@@ -32,6 +32,7 @@ WHILE_LIVE, WHILE_QUIET = 5 * MINUTE, 30 * MINUTE
 AFTER_ERROR, AFTER_REFUSAL = 10 * MINUTE, HOUR
 CLAIM, TIMEOUT = 20, 8            # a claim outlives the request it was made for
 STALE = 45 * MINUTE               # older than this, a "live" score is no longer called live
+KEY_SHAPE = re.compile(r"[0-9a-f]{8}-?(?:[0-9a-f]{4}-?){3}[0-9a-f]{12}", re.I)
 SOURCE = {"name": "CricketData.org", "url": "https://cricketdata.org/"}
 
 NATIONS = {"India", "Australia", "England", "New Zealand", "Pakistan", "South Africa", "Sri Lanka", "Bangladesh",
@@ -117,7 +118,11 @@ def wait_for(matches: list[dict[str, Any]], now: float) -> float:
 # ---- one copy for everybody ----------------------------------------------------
 class RealScores:
     def __init__(self, key: str, url: str, per_day: int) -> None:
-        self.key, self.url = key.strip(), url
+        # A key pasted with quotes, spaces or its name in front still works. Anything else is not sent at all.
+        found = KEY_SHAPE.search(key)
+        self.key, self.url = found[0] if found else "", url
+        self.state = "on" if found else "off" if not key.strip() else (
+            f"off, because CRICKET_API_KEY is not a key: it has {len(key.strip())} characters, and should be 36 like xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
         # A bucket: up to `burst` requests close together, refilled over the day. Together never more than `per_day`.
         self.burst = max(1.0, per_day // 2)
         self.rate = max(1.0, per_day - self.burst) / DAY
@@ -183,10 +188,12 @@ class RealScores:
 
     async def _fetch(self) -> None:
         # The provider takes the key in the address and repeats it in its errors, so neither is ever logged.
-        now = time.time()
+        now, kind = time.time(), "no answer"
         try:
             async with httpx.AsyncClient(timeout=TIMEOUT) as http:
-                body = (await http.get(self.url, params={"apikey": self.key})).json()
+                res = await http.get(self.url, params={"apikey": self.key})
+            kind = f"{res.status_code} {res.headers.get('content-type', '')}"
+            body = res.json()
             if not isinstance(body, dict) or body.get("status") != "success":
                 raise Refused(_text(body.get("reason"), 100) if isinstance(body, dict) else "")
             matches = pick(parse(body.get("data")), now)
@@ -195,7 +202,7 @@ class RealScores:
             log.warning("the real scores provider refused: %s", str(e).replace(self.key, "[key]") or "no reason given")
             self.copy = {**self.copy, "nextAt": now + AFTER_REFUSAL}
         except (httpx.HTTPError, ValueError) as e:
-            log.warning("the real scores provider did not answer properly: %s", type(e).__name__)
+            log.warning("the real scores provider did not answer properly: %s (%s)", type(e).__name__, kind)
             self.copy = {**self.copy, "nextAt": now + AFTER_ERROR}
 
     async def _save(self) -> None:

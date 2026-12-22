@@ -175,6 +175,14 @@ def test_a_refusal_waits_an_hour_but_a_new_key_is_tried_at_once(provider, store,
     assert "Subscription invalid" in caplog.text and KEY not in caplog.text
 
 
+def test_a_key_pasted_untidily_still_works_and_a_wrong_one_is_never_sent(provider, store):
+    for pasted in (f'"{KEY}"', f"CRICKET_API_KEY={KEY}", f"  {KEY}. \n", f"apikey: '{KEY}'"):
+        assert rs.RealScores(pasted, provider.url, 95).key == KEY
+    wrong = rs.RealScores("my-password-1", provider.url, 95)
+    assert not wrong.on and "13 characters" in wrong.state and "my-password-1" not in wrong.state
+    assert asyncio.run(wrong.view())["on"] is False and provider.calls == []
+
+
 # ---- through real servers -----------------------------------------------------------
 def test_a_crowd_on_two_servers_costs_one_request(provider, tmp_path):
     provider.delay = 0.5
