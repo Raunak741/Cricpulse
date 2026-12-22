@@ -24,14 +24,15 @@ _DUMMY = _hasher.hash("no such account")
 
 
 def _step_back() -> None:
-    """Hashing is pure CPU, by design. On a small server a rush of sign-ups would hold up the balls, so these
-    threads run at low priority. (Linux sets it per thread; elsewhere this does nothing.)"""
+    """Hashing is pure CPU, by design. On a small server a rush of sign-ups would hold up the balls, so it is done
+    one at a time (two at once are no faster on one processor) and at low priority. (Linux sets that per thread;
+    elsewhere this does nothing.)"""
     if sys.platform == "linux":
         with contextlib.suppress(OSError):
             os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 15)
 
 
-_hashing = ThreadPoolExecutor(2, thread_name_prefix="hash", initializer=_step_back)
+_hashing = ThreadPoolExecutor(1, thread_name_prefix="hash", initializer=_step_back)
 
 
 async def hash_password(password: str) -> str:

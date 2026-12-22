@@ -80,7 +80,7 @@ There is no ball-by-ball for real matches: scores that are minutes old cannot dr
 
 ## Security
 
-* **Passwords** are hashed with Argon2id on low-priority threads, so a rush of sign-ups does not delay the balls. Roles are read from the database on every request, never from the token, and nobody can sign up as admin.
+* **Passwords** are hashed with Argon2id, one at a time on a low-priority thread, so a rush of sign-ups does not hold up the balls. Roles are read from the database on every request, never from the token, and nobody can sign up as admin.
 * **Guessing** is limited per account and address, and per account from anywhere. Only wrong passwords count. The address is the one our own proxy saw: on Render `CF-Connecting-IP`, which Cloudflare always overwrites; elsewhere the last entry of `X-Forwarded-For`. Everything before it is written by the visitor.
 * **Input:** requests over 32 KB and socket messages over 16 KB are refused, sockets that flood are closed, and invisible or direction-changing characters are removed before anything is stored.
 * **Pages** allow exactly the scripts that were built, by hash. Push subscriptions are only accepted for real push services, so the server cannot be made to call other addresses.
