@@ -35,7 +35,7 @@ Use only the facts given for that ball. Do not state any number that is not in t
 Vary your openings. No emoji, no hashtags. Return JSON only: {"lines": [{"seq": n, "text": "..."}]}."""
 
 WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
-BANNED = re.compile(r"\b(records?|career|debut|histor\w*|hat.?trick|century|centuries|hundred|fifty|half.century|maiden|ever|season|tournament|world|captain|crowd)\b", re.I)
+BANNED = re.compile(r"\b(records?|career|debut|histor\w*|hat.?trick|century|centuries|hundred|fifty|half.century|maiden|ever|season|tournament|world|captain|crowd|met(re|er)s?|kph|mph|km)\b", re.I)
 # Our players are fictional, so a stray name from the model is nearly always a famous one. Names inside
 # a sentence are caught by their capital letter; this catches them at the start of one.
 FAMOUS = re.compile(r"\b(kohli|virat|rohit|dhoni|bumrah|sachin|tendulkar|dravid|sehwag|gavaskar|kapil|yuvraj|jadeja|ashwin|pant|rahul|hardik|pandya|shami|siraj|"
@@ -68,10 +68,11 @@ def grounded(line: str, b: Ball) -> bool:
     for word, n in WORDS.items():
         if re.search(rf"\b{word}\b", low) and word != "one" and str(n) not in allowed:
             return False
-    if re.search(r"\bsix(es)?\b", low) and not b["isSix"] and b["score"]["wickets"] != 6:
+    # "four down" and "six wickets" count wickets; any other four or six is a claim about the shot.
+    shots = re.sub(r"\b(four|six) (down|wickets)\b", "", low)
+    if re.search(r"\bsix(es)?\b", shots) and not b["isSix"]:
         return False
-    hit_rope = b["isFour"] or b["isSix"]
-    if re.search(r"\bboundar(y|ies)\b", low) and not hit_rope or re.search(r"\bfour\b", low) and not hit_rope and "4" not in allowed:
+    if re.search(r"\b(fours?|boundar(y|ies))\b", shots) and not (b["isFour"] or b["isSix"]):
         return False
     if b["isWicket"] != bool(WICKET_WORDS.search(re.sub(r"\b(not out|out (?:to|of|wide)|outside|without)\b", "", low))) and not b["isWicket"]:
         return False
@@ -88,26 +89,25 @@ def plain_line(b: Ball) -> str:
     """Rule-based line, used whenever the AI is off, late or wrong."""
     bat, bowl, s = b["batter"].split()[-1], b["bowler"].split()[-1], b["score"]
     rng = random.Random(b["seq"])
-    where = f"{b['shot']} {b['zone']}" if b.get("shot") else ""
     now = f"{bat} moves to {b['batterScore']['runs']}"
     if b["isWicket"]:
         w = b["wicket"]
         body = rng.choice([f"{bowl} breaks through! " if w["kind"] != "run out" else "A mix-up, and they pay for it. ", "Big moment. "])
         body += f"{w['player']} goes for {w['runs']}, and {TEAMS[b['battingTeam']].name} are {s['runs']}/{s['wickets']}."
     elif b["isSix"]:
-        body = rng.choice([f"All the way! {where.capitalize()} for six.", f"{bat} gets hold of {bowl}, {where} for six."]) + f" {now}."
+        body = rng.choice([f"All the way! {now}.", f"{bat} gets hold of that one and it sails over the rope. {now}.", f"Clean as you like. That's {b['overRuns']} off the over."])
     elif b["isFour"]:
-        body = rng.choice([f"{where.capitalize()}, and it races away for four.", f"No stopping that. {where.capitalize()} for four."]) + f" {now}."
+        body = rng.choice([f"No stopping that. {now}.", f"Races away to the rope. {now}.", f"Found the gap, and {bowl} can only watch. {b['overRuns']} off the over."])
     elif b["extraType"] == "wide":
-        body = f"{bowl} loses his line and gives away {plural(b['extras'], 'wide')}."
+        body = rng.choice([f"{bowl} loses the line.", f"A gift from {bowl}, and it has to be bowled again."])
     elif b["extraType"] == "noball":
-        body = f"{bowl} oversteps. The next one is a free hit."
+        body = f"{bowl} oversteps, and {bat} gets a free swing at the next one."
     elif b["extraType"]:
-        body = f"No bat on it, but they sneak {plural(b['extras'], 'bye' if b['extraType'] == 'bye' else 'leg bye')}."
+        body = "No bat on it, but they pinch the run." if b["extras"] == 1 else "No bat on it, but it still costs them."
     elif b["runs"] == 0:
-        body = rng.choice([f"{bowl} keeps it tight. {where.capitalize()}, no run.", f"Dot ball. {where.capitalize()}.", f"Nothing doing for {bat}, {where}."])
+        body = rng.choice([f"{bowl} wins that one.", f"Nothing doing for {bat}.", "Good, tight bowling.", f"{bat} has to wait. {b['batterScore']['runs']} from {b['batterScore']['balls']} now."])
     else:
-        body = rng.choice([f"{where.capitalize()} for {b['runs']}.", f"{bat} keeps things ticking, {where} for {b['runs']}."])
+        body = rng.choice([f"{now}, and the scoreboard keeps ticking.", f"{b['overRuns']} off the over so far.", f"{TEAMS[b['battingTeam']].name} move to {s['runs']}/{s['wickets']}.", f"Easy running. {now}."])
     if s["need"] and s["ballsLeft"] <= 30 and b["isLegal"]:
         body += f" {s['need']} needed from {s['ballsLeft']}."
     return body

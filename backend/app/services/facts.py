@@ -30,9 +30,9 @@ def bowling_line(b: Bowling, team: str) -> str:
 
 
 def win_swings(st: MatchState, team: str, last: int | None = None) -> list[tuple[int, Ball, int, int]]:
-    """(change, ball, before, after) in `team`'s win chance, ball by ball."""
+    """(change, ball, before, after) in `team`'s win chance, ball by ball, within an innings."""
     balls = st.balls if last is None else st.balls[-(last + 1):]
-    return [(b["win"][team] - a["win"][team], b, a["win"][team], b["win"][team]) for a, b in zip(balls, balls[1:])]
+    return [(b["win"][team] - a["win"][team], b, a["win"][team], b["win"][team]) for a, b in zip(balls, balls[1:]) if a["innings"] == b["innings"]]
 
 
 def turning_point(st: MatchState) -> dict[str, Any] | None:

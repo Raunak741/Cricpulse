@@ -2,6 +2,8 @@
 
 Set BASE_URL (and ADMIN_EMAIL / ADMIN_PASSWORD) to run them against a deployment.
 """
+import asyncio
+import hashlib
 import os
 import socket
 import subprocess
@@ -10,6 +12,7 @@ import time
 import uuid
 from pathlib import Path
 
+import asyncpg
 import httpx
 import pytest
 
@@ -26,6 +29,22 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+def database_url(db: Path) -> str:
+    """SQLite by default. With TEST_POSTGRES=postgresql://user@host:port, a Postgres database per test server."""
+    base = os.environ.get("TEST_POSTGRES")
+    if not base:
+        return f"sqlite+aiosqlite:///{db.as_posix()}"
+    name = "t_" + hashlib.sha1(str(db).encode()).hexdigest()[:16]
+
+    async def create():
+        c = await asyncpg.connect(base + "/postgres")
+        if not await c.fetchval("select 1 from pg_database where datname = $1", name):
+            await c.execute(f"create database {name}")
+        await c.close()
+    asyncio.run(create())
+    return f"{base}/{name}"
+
+
 class Server:
     def __init__(self, db: Path, **env: str):
         self.port = free_port()
@@ -34,7 +53,7 @@ class Server:
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(self.port), "--log-level", "warning"], cwd=BACKEND,
             stdout=self.log, stderr=subprocess.STDOUT,
-            env={**os.environ, **NO_AI, "DATABASE_URL": f"sqlite+aiosqlite:///{db.as_posix()}", "ADMIN_EMAIL": ADMIN[0], "ADMIN_PASSWORD": ADMIN[1],
+            env={**os.environ, **NO_AI, "DATABASE_URL": database_url(db), "ADMIN_EMAIL": ADMIN[0], "ADMIN_PASSWORD": ADMIN[1],
                  "JWT_SECRET": "tests-only-0123456789abcdef-0123456789", "REDIS_URL": "", **env})
         for _ in range(120):
             try:

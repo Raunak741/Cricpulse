@@ -94,7 +94,7 @@ async def invalid(_: Request, e: RequestValidationError) -> JSONResponse:
     return JSONResponse({"error": text if first["type"] == "value_error" else f"{field}: {text}" if field else text, "field": field}, 422)
 
 
-@app.get("/api/health", tags=["health"])
+@app.api_route("/api/health", methods=["GET", "HEAD"], tags=["health"])
 async def health() -> dict:
     return {"status": "ok"}
 
@@ -135,7 +135,7 @@ async def headers(request: Request, call_next):
     return res
 
 
-@app.get("/{path:path}", include_in_schema=False)
+@app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
 async def web(path: str):
     if path.startswith("api/"):
         raise HTTPException(404, "No such endpoint")

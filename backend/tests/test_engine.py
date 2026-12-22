@@ -152,3 +152,14 @@ def test_whole_matches_hold_every_invariant():
 
 def test_expected_runs_fall_with_wickets_and_balls():
     assert expected_runs(120, 0) > expected_runs(120, 5) > expected_runs(60, 5) > expected_runs(60, 9) > expected_runs(0, 0) == 0
+
+
+def test_win_chance_does_not_jump_when_the_sides_change_over():
+    rng = random.Random(8)
+    for n in range(40):
+        st, last = MatchState(DEMO, n + 1), None
+        while not st.finished:
+            st, b = st.play(next_delivery(st, rng), at=0)
+            if last and last["innings"] == 1 and b["innings"] == 2 and b["runs"] <= 1 and not b["isWicket"]:
+                assert abs(b["win"]["IND"] - last["win"]["IND"]) <= 4
+            last = b

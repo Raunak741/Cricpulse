@@ -56,7 +56,7 @@ async def live(ws: WebSocket) -> None:
             writer.cancel()
         try:
             await ws.close()
-        except RuntimeError:
+        except (RuntimeError, WebSocketDisconnect):
             pass
 
 

@@ -390,7 +390,7 @@ def expected_runs(balls_left: int, wickets: int) -> float:
         return 0.0
     frac = balls_left / MAX_BALLS
     factor = _WICKET_FACTOR[wickets] ** (0.35 + 0.65 * frac)
-    late_boost = 1 + 0.36 * (1 - frac)
+    late_boost = 1 + 0.36 * (1 - frac)  # sides score faster at the end
     return PAR_SCORE / MAX_BALLS * balls_left * factor * late_boost
 
 
@@ -407,10 +407,14 @@ def batting_win_probability(inn: Innings, balls: list[Ball]) -> float:
     left = expected_runs(inn.balls_left, inn.wickets) if not inn.done else 0.0
     form = _recent_form(balls, inn.number)
     if inn.target is None:
-        margin = inn.runs + left - PAR_SCORE - 4
-        spread = 40 + 14 * inn.balls_left / MAX_BALLS
+        # Narrows to exactly the chase formula below as the innings ends, so the number
+        # does not jump when the sides change over.
+        frac = 0.0 if inn.done else inn.balls_left / MAX_BALLS
+        margin = inn.runs + 1 + left - PAR_SCORE - 5 * frac
+        spread = 32 + 22 * frac
     else:
         margin = left - (inn.target - inn.runs)
         spread = 5 + 27 * math.sqrt(max(inn.balls_left, 0) / MAX_BALLS)
-    margin += form * 5 * min(1, inn.balls_left / 30)
+    if not inn.done:
+        margin += form * 5 * min(1, inn.balls_left / 30)
     return 1 / (1 + math.exp(-1.7 * margin / spread))
