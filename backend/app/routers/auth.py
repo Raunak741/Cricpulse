@@ -8,22 +8,25 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from ..db import Session, User, WriteSession
-from ..limits import client_ip, enforce
+from ..limits import client_ip, enforce, forgive
 from ..security import EMAIL, CurrentUser, check_password, hash_password, make_token, public_user
 from ..services.moderation import blocked_by_rules
+from ..text import clean
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 def _email(v: str) -> str:
     v = v.strip().lower()
-    if len(v) > 254 or not EMAIL.match(v):
+    if len(v) > 254 or not EMAIL.fullmatch(v):
         raise ValueError("Enter a valid email address")
     return v
 
 
 def _name(v: str) -> str:
-    v = " ".join(v.split())
+    v = clean(v)
+    if not v:
+        raise ValueError("Enter a name")
     if blocked_by_rules(v):
         raise ValueError("Choose a different name")
     return v
@@ -68,12 +71,16 @@ async def signup(body: Signup, request: Request) -> dict:
 
 @router.post("/login")
 async def login(body: Login, request: Request) -> dict:
-    email = body.email.strip().lower()
-    await enforce(f"login:{client_ip(request)}:{email}", 10, 300, "Too many attempts. Try again in a few minutes")
+    email, busy = clean(body.email).lower(), "Too many attempts. Try again in a few minutes"
+    # Only wrong passwords count. Per address and account, and per account from anywhere, for guesses spread over many addresses.
+    limits = [(f"login:{client_ip(request)}:{email}", 10, 300), (f"login:{email}", 100, 3600)]
+    tickets = [(key, await enforce(key, n, window, busy)) for key, n, window in limits]
     async with Session() as s:
         user = (await s.execute(select(User).where(User.email == email))).scalar_one_or_none()
     if not await check_password(user.password_hash if user else None, body.password):
         raise HTTPException(401, "Email or password is wrong")
+    for key, ticket in tickets:
+        await forgive(key, ticket)
     return session_for(user)
 
 

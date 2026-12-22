@@ -18,6 +18,7 @@ from ..services import ask as ask_service
 from ..services import facts, predictions, presence, push
 from ..services.live import Runner, recent_results, runners
 from ..services.real_scores import real_scores
+from ..text import clean
 
 router = APIRouter(prefix="/api/matches", tags=["matches"])
 
@@ -80,7 +81,11 @@ async def get_match(r: LiveMatch) -> dict:
 
 @router.get("/{match_id}/balls")
 async def get_balls(r: LiveMatch, since: Annotated[int, Query(ge=0)] = 0) -> Response:
-    """Every stored ball after `since`, oldest first. The log is already serialized, so this is a join."""
+    """Every ball after `since`, oldest first. `since=0` starts from the previous match.
+
+    The log is already serialized, so this is a join. `firstStoredSeq` is above `since` + 1 only when
+    `since` is older than everything we keep (four matches).
+    """
     presence.touch(r.id)
     items: list[str] = []
     cursor = since
@@ -135,7 +140,7 @@ async def call_ball(r: LiveMatch, body: BallCallIn, user: CurrentUser) -> dict:
 
 @router.get("/{match_id}/leaderboard")
 async def leaderboard(r: LiveMatch, user: OptionalUser, game: Literal["overs", "balls"] = "overs", scope: Literal["all", "round"] = "all",
-                      room: str | None = None, limit: Annotated[int, Query(ge=1, le=200)] = 100) -> dict:
+                      room: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9]{6}$")] = None, limit: Annotated[int, Query(ge=1, le=200)] = 100) -> dict:
     room_id = (await member_room(room, user, r.id)).id if room else None
     round_no = r.state.round if scope == "round" else None
     rows = await predictions.leaderboard(r.id, game=game, round_no=round_no, room_id=room_id, limit=limit)
@@ -163,7 +168,7 @@ class AskIn(BaseModel):
 async def ask(r: LiveMatch, body: AskIn, request: Request, user: OptionalUser) -> dict:
     who = user.id if user else client_ip(request)
     await enforce(f"ask:{who}", 20, 60, "That's a lot of questions. Try again in a minute")
-    question = " ".join(body.question.split())
+    question = clean(body.question)
     if not question:
         raise HTTPException(422, "Ask a question about the match")
     presence.touch(r.id)
@@ -173,12 +178,12 @@ async def ask(r: LiveMatch, body: AskIn, request: Request, user: OptionalUser) -
 
 # ---- wicket alerts -----------------------------------------------------------
 class PushKeys(BaseModel):
-    p256dh: str = Field(max_length=200)
-    auth: str = Field(max_length=100)
+    p256dh: str = Field(max_length=200, pattern=r"^[\w\-=]+$")
+    auth: str = Field(max_length=100, pattern=r"^[\w\-=]+$")
 
 
 class PushIn(BaseModel):
-    endpoint: str = Field(max_length=600)
+    endpoint: str = Field(max_length=600, pattern=r"^https://[\x21-\x7e]+$")
     keys: PushKeys
 
 

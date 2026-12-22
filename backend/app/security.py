@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import os
 import re
+import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated
 
 import jwt
@@ -13,15 +18,24 @@ from fastapi import Depends, HTTPException, Request
 from .config import settings
 from .db import Session, User
 
-EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s.]+(\.[^@\s.]+)+$")
+EMAIL = re.compile(r"[^@\s\x00-\x20\x7f]{1,64}@[^@\s.\x00-\x20\x7f]+(\.[^@\s.\x00-\x20\x7f]+)+")
 _hasher = PasswordHasher(time_cost=2, memory_cost=19_456, parallelism=1)  # OWASP minimum for Argon2id
-_slots = asyncio.Semaphore(2)  # hashing is CPU-heavy: never let a sign-up rush starve the live feed
 _DUMMY = _hasher.hash("no such account")
 
 
+def _step_back() -> None:
+    """Hashing is pure CPU, by design. On a small server a rush of sign-ups would hold up the balls, so these
+    threads run at low priority. (Linux sets it per thread; elsewhere this does nothing.)"""
+    if sys.platform == "linux":
+        with contextlib.suppress(OSError):
+            os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 15)
+
+
+_hashing = ThreadPoolExecutor(2, thread_name_prefix="hash", initializer=_step_back)
+
+
 async def hash_password(password: str) -> str:
-    async with _slots:
-        return await asyncio.to_thread(_hasher.hash, password)
+    return await asyncio.get_running_loop().run_in_executor(_hashing, _hasher.hash, password)
 
 
 async def check_password(hashed: str | None, password: str) -> bool:
@@ -31,8 +45,7 @@ async def check_password(hashed: str | None, password: str) -> bool:
             return _hasher.verify(hashed or _DUMMY, password) and hashed is not None
         except (VerifyMismatchError, InvalidHashError):
             return False
-    async with _slots:
-        return await asyncio.to_thread(check)
+    return await asyncio.get_running_loop().run_in_executor(_hashing, check)
 
 
 def make_token(user: User) -> str:

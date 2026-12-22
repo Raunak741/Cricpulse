@@ -1,9 +1,11 @@
 """Sliding-window rate limits, shared through Redis when there is one."""
 from __future__ import annotations
 
+import logging
 import math
 import time
 from collections import defaultdict, deque
+from itertools import islice
 
 from fastapi import HTTPException, Request
 
@@ -11,6 +13,7 @@ from .bus import bus
 from .config import settings
 from .db import new_id
 
+log = logging.getLogger("cricpulse.limits")
 _LUA = """
 redis.call('ZREMRANGEBYSCORE', KEYS[1], 0, ARGV[1] - ARGV[2])
 if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then
@@ -23,34 +26,49 @@ return ''
 _hits: dict[str, deque[float]] = defaultdict(deque)
 
 
-async def retry_after(key: str, limit: int, window: float) -> float:
-    """Record a hit. Returns 0 if allowed, else the seconds until the next slot."""
-    now = time.time()
+async def _hit(key: str, limit: int, window: float) -> tuple[float, tuple[str, float]]:
+    """Record a hit. Returns (0, ticket) if allowed, else (seconds until the next slot, ticket)."""
+    now, ticket = time.time(), new_id()
     if bus.redis and bus.connected:
         try:
-            oldest = await bus.redis.eval(_LUA, 1, f"cricpulse:limit:{key}", now, window, limit, new_id())
-            return max(0.05, float(oldest) + window - now) if oldest else 0
-        except Exception:
-            pass  # fall through to the local window
-    if len(_hits) > 50_000:
-        for k in [k for k, q in _hits.items() if not q or q[-1] < now - 900]:
+            oldest = await bus.redis.eval(_LUA, 1, f"cricpulse:limit:{key}", now, window, limit, ticket)
+            return (max(0.05, float(oldest) + window - now) if oldest else 0), (ticket, now)
+        except Exception as e:
+            log.warning("redis limit failed (%s), using this server's own", type(e).__name__)
+    if len(_hits) > 50_000:  # somebody is making up names: forget the oldest rather than run out of memory
+        for k in list(islice(_hits, 10_000)):
             del _hits[k]
     q = _hits[key]
     while q and q[0] <= now - window:
         q.popleft()
     if len(q) >= limit:
-        return max(0.05, q[0] + window - now)
+        return max(0.05, q[0] + window - now), (ticket, now)
     q.append(now)
-    return 0
+    return 0, (ticket, now)
 
 
-async def enforce(key: str, limit: int, window: float, message: str) -> None:
-    wait = await retry_after(key, limit, window)
+async def enforce(key: str, limit: int, window: float, message: str) -> tuple[str, float]:
+    wait, ticket = await _hit(key, limit, window)
     if wait:
         raise HTTPException(429, message, headers={"Retry-After": str(math.ceil(wait))})
+    return ticket
+
+
+async def forgive(key: str, ticket: tuple[str, float]) -> None:
+    """Take a hit back, so only failures count."""
+    if bus.redis and bus.connected:
+        try:
+            await bus.redis.zrem(f"cricpulse:limit:{key}", ticket[0])
+        except Exception as e:
+            log.warning("redis limit failed (%s)", type(e).__name__)
+    if ticket[1] in (q := _hits.get(key, ())):
+        q.remove(ticket[1])
 
 
 def client_ip(request: Request) -> str:
-    if settings.trust_proxy and (fwd := request.headers.get("x-forwarded-for")):
-        return fwd.split(",")[0].strip()
+    """The visitor's address, from a place the visitor cannot write to."""
+    if settings.client_ip_header and (ip := request.headers.get(settings.client_ip_header)):
+        return ip.strip()
+    if settings.trust_proxy and (chain := request.headers.get("x-forwarded-for")):
+        return chain.rsplit(",", 1)[-1].strip()
     return request.client.host if request.client else "unknown"

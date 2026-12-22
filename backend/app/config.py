@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import secrets
 from pathlib import Path
 
@@ -53,7 +54,10 @@ class Settings(BaseSettings):
     vapid_subject: str = "mailto:admin@example.com"
 
     web_dir: str = str(ROOT / "frontend" / "out")
-    trust_proxy: bool = False                  # take the client address from X-Forwarded-For
+    # Whose address counts for the rate limits. A visitor can write anything into X-Forwarded-For, and
+    # proxies add to its end, so only the last entry, or a header the proxy always overwrites, is true.
+    trust_proxy: bool = False                  # there is a proxy in front: use the last X-Forwarded-For entry
+    client_ip_header: str = "cf-connecting-ip" if os.environ.get("RENDER") else ""  # Render sits behind Cloudflare
 
     @model_validator(mode="after")
     def _check(self) -> "Settings":

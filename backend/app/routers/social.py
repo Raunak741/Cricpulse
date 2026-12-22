@@ -4,7 +4,7 @@ from __future__ import annotations
 import secrets
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Path, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -13,7 +13,8 @@ from ..db import ChatMessage, Room, RoomMember, Session, WriteSession
 from ..limits import enforce
 from ..security import AdminUser, CurrentUser, OptionalUser
 from ..services import moderation
-from ..services.live import runners
+from ..services.live import Runner, runners
+from ..text import clean
 from .auth import Name
 from .matches import LiveMatch, member_room
 
@@ -21,9 +22,12 @@ router = APIRouter(prefix="/api", tags=["chat and rooms"])
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I/L: codes get read aloud
 
 
+Code = Annotated[str, Field(pattern=r"^[A-Za-z0-9]{6}$")]
+
+
 class ChatIn(BaseModel):
     text: str = Field(min_length=1, max_length=300)
-    room: str | None = Field(None, max_length=6)
+    room: Code | None = None
 
 
 def message(m: ChatMessage, room: str | None) -> dict[str, Any]:
@@ -32,7 +36,7 @@ def message(m: ChatMessage, room: str | None) -> dict[str, Any]:
 
 @router.post("/matches/{match_id}/chat", status_code=201)
 async def send(r: LiveMatch, body: ChatIn, user: CurrentUser) -> dict:
-    text = " ".join(body.text.split())
+    text = clean(body.text)
     if not text:
         raise HTTPException(422, "Write a message first")
     await enforce(f"chat:{user.id}", 5, 10, "You can send 5 messages every 10 seconds. Give it a moment")
@@ -50,7 +54,7 @@ async def send(r: LiveMatch, body: ChatIn, user: CurrentUser) -> dict:
 
 
 @router.get("/matches/{match_id}/chat")
-async def history(r: LiveMatch, user: OptionalUser, room: str | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 50) -> dict:
+async def history(r: LiveMatch, user: OptionalUser, room: Code | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 50) -> dict:
     rm = await member_room(room, user, r.id) if room else None
     async with Session() as s:
         rows = (await s.execute(select(ChatMessage).where(ChatMessage.match_id == r.id, ChatMessage.room_id == (rm.id if rm else None), ChatMessage.removed.is_(False))
@@ -60,15 +64,9 @@ async def history(r: LiveMatch, user: OptionalUser, room: str | None = None, lim
 
 
 @router.delete("/matches/{match_id}/chat/{message_id}")
-async def remove(r: LiveMatch, message_id: int, admin: AdminUser) -> dict:
-    async with WriteSession() as s:
-        m = await s.get(ChatMessage, message_id)
-        if not m or m.match_id != r.id:
-            raise HTTPException(404, "No such message")
-        m.removed = True
-        room_id = m.room_id
-        await s.commit()
-    await r.publish({"type": "chat_removed", "id": message_id}, room_id)
+async def remove(r: LiveMatch, message_id: Annotated[int, Path(ge=1, le=2**31 - 1)], admin: AdminUser) -> dict:
+    if not await take_down(r, message_id):
+        raise HTTPException(404, "No such message")
     return {"ok": True}
 
 
@@ -78,7 +76,7 @@ class RoomIn(BaseModel):
 
 
 class JoinIn(BaseModel):
-    code: str = Field(min_length=6, max_length=6)
+    code: Code
 
 
 async def room_view(s, room: Room) -> dict[str, Any]:
@@ -126,7 +124,7 @@ async def my_rooms(user: CurrentUser) -> dict:
 
 
 @router.delete("/rooms/{code}/membership")
-async def leave_room(code: str, user: CurrentUser) -> dict:
+async def leave_room(code: Code, user: CurrentUser) -> dict:
     async with WriteSession() as s:
         room = (await s.execute(select(Room).where(Room.code == code.upper()))).scalar_one_or_none()
         member = room and await s.get(RoomMember, (room.id, user.id))

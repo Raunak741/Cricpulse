@@ -15,10 +15,12 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .bus import bus
 from .config import settings
 from .db import User, WriteSession, create_tables, engine
+from .edge import Edge
 from .hub import hub
 from .routers import auth, matches, real, social, ws
 from .security import hash_password
@@ -83,8 +85,8 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
-@app.exception_handler(HTTPException)
-async def http_error(_: Request, e: HTTPException) -> JSONResponse:
+@app.exception_handler(StarletteHTTPException)  # FastAPI's own, and the router's 404 and 405
+async def http_error(_: Request, e: StarletteHTTPException) -> JSONResponse:
     return JSONResponse({"error": e.detail}, e.status_code, headers=e.headers)
 
 
@@ -122,24 +124,20 @@ def _policy() -> str:
 POLICY = _policy()
 
 
-@app.middleware("http")
-async def headers(request: Request, call_next):
-    res = await call_next(request)
-    res.headers["X-Content-Type-Options"] = "nosniff"
-    res.headers["Referrer-Policy"] = "same-origin"
-    if request.url.path.startswith("/api"):
-        res.headers.setdefault("Cache-Control", "no-store")
-    elif request.url.path.startswith("/_next/static"):
-        res.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-    else:
-        res.headers["Cache-Control"] = "no-cache"
-        res.headers["Content-Security-Policy"] = POLICY
-    return res
+def page_headers(path: str) -> list[tuple[bytes, bytes]]:
+    if path.startswith("/api"):
+        return [(b"cache-control", b"no-store")]
+    if path.startswith("/_next/static"):
+        return [(b"cache-control", b"public, max-age=31536000, immutable")]
+    return [(b"cache-control", b"no-cache"), (b"content-security-policy", POLICY.encode())]
+
+
+app.add_middleware(Edge, page_headers=page_headers)
 
 
 @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
 async def web(path: str):
-    if path.startswith("api/"):
+    if path == "api" or path.startswith("api/"):
         raise HTTPException(404, "No such endpoint")
     target = (WEB / path).resolve()
     if not target.is_relative_to(WEB):
