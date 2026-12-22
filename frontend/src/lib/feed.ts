@@ -68,9 +68,16 @@ export class Feed {
   /** The browser says the network is gone. Say so at once; a dead socket can look alive for a long time. */
   lost() {
     if (this.closed) return;
-    const ws = this.ws;
-    if (ws) { this.dropped(); ws.close(); }
+    this.abandon();
     this.o.onStatus("offline");
+  }
+
+  /** Give this socket up now, without waiting for it to agree, and come back from the last ball we have. */
+  private abandon() {
+    const ws = this.ws;
+    if (!ws) return;
+    this.dropped();
+    ws.close();
   }
 
   /** Try again now, e.g. when the phone comes back online or the tab is reopened. */
@@ -142,6 +149,7 @@ export class Feed {
     }
     // Commentary can follow its ball within a millisecond. The ball has to land first.
     this.flush();
+    if (m.type === "bye") return this.abandon();  // the server is going away, and not every proxy passes the closing on
     if (m.type === "hello") {
       this.failures = 0;
       if (m.lastSeq < this.last || m.firstStoredSeq > this.last + 1) return this.o.onReset();
@@ -185,12 +193,7 @@ export class Feed {
   private heartbeat() {
     if (this.ws?.readyState !== 1) return;
     // A phone that changed networks can hold a dead socket for minutes. Silence means dead.
-    if (Date.now() - this.heard > SILENCE_MS) {
-      const ws = this.ws;
-      this.dropped();
-      ws.close();
-      return;
-    }
+    if (Date.now() - this.heard > SILENCE_MS) return this.abandon();
     if (Date.now() - this.pinged < PING_MS - 200) return;
     this.pinged = Date.now();
     this.send({ type: "ping", t: Date.now() });

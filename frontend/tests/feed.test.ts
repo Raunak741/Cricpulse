@@ -105,6 +105,19 @@ test("a lost network is shown at once, and the missed balls are asked for as soo
   t.feed.stop();
 });
 
+test("when the server says goodbye, the fan is back within a second, even if the socket itself never closes", async () => {
+  const t = setup();
+  t.socket().open({ lastSeq: 2 });
+  [1, 2].forEach((n) => t.socket().say(ball(n)));
+  t.socket().close = () => {};  // Render's proxy: the closing never arrives
+  t.socket().say({ type: "bye" });
+  assert.equal(t.states.at(-1), "reconnecting");
+  await wait(700);
+  assert.equal(FakeSocket.all.length, 2);
+  assert.match(t.socket().url, /since=2$/, "with every ball that came before the goodbye");
+  t.feed.stop();
+});
+
 test("a connection that goes silent is given up within 10 seconds, a quiet one is not", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const f = setup(), s = f.socket(), second = (answer: boolean) => { const n = s.sent.length; t.mock.timers.tick(1000); if (answer) s.sent.slice(n).filter((x) => x.includes("ping")).forEach(() => s.say({ type: "pong", t: Date.now(), serverTime: Date.now() })); };

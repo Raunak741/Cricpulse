@@ -56,6 +56,7 @@ FAMOUS = re.compile(r"\b(kohli|virat|rohit|dhoni|bumrah|sachin|tendulkar|dravid|
                     r"bairstow|williamson|boult|southee|mccullum|babar|afridi|akram|lara|gayle|de villiers|steyn|rabada|malinga|sangakkara|bradman|richards|khan|bose|roy)\b", re.I)
 # Things that happen on a ball. They may only be said if the description says so too.
 EVENTS = re.compile(r"\b(beat|miss|edge|nick|drop|appeal|shout|review|umpire|yorker|bounce|googly|doosra|spin|swing|seam|movement|slower|toss|short|injur|helmet|overthrow|misfield|fumbl|div(?:e|es|ed|ing)\b)", re.I)
+SHOTS = {"block": "block|defend", "defen": "block|defend", "cut": "cut", "driv": "driv", "drove": "driv", "pull": "pull", "sweep": "swept", "swept": "swept", "flick": "flick", "glanc": "glanc", "slog": "slog", "hook": "hook", "scoop": "scoop"}
 ORDINALS = {w: n for n, w in enumerate("first second third fourth fifth sixth seventh eighth ninth tenth".split(), 1)}
 WICKET_WORDS = re.compile(r"\b(out|gone|wicket|dismiss\w*|bowled him|castled|departs|lbw|stumped)\b", re.I)
 
@@ -122,6 +123,8 @@ def invented(low: str, b: Ball) -> bool:
     """True if the line tells of something that did not happen on this ball, or not at this point."""
     what, bat = b["text"].lower().replace("beaten", "beaten missed"), b["batterScore"]
     if any(e[:4] not in what for e in EVENTS.findall(low)):
+        return True
+    if any(not re.search(SHOTS[s], what) for s in re.findall(rf"\b({'|'.join(SHOTS)})", low)):  # another shot than the one that was played
         return True
     opening = bat["runs"] == b["batRuns"] > 0  # the batter's first runs
     for word, noun in re.findall(rf"\b({'|'.join(ORDINALS)}) (\w+)", low):

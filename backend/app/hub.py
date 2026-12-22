@@ -152,11 +152,13 @@ class Hub:
                 c.push(raw)
 
     async def close_all(self) -> None:
-        for clients in self.clients.values():
-            for c in list(clients):
-                if c.ws.application_state == WebSocketState.CONNECTED:
-                    with contextlib.suppress(Exception):  # already gone, or too slow to say goodbye to
-                        await asyncio.wait_for(c.ws.close(1012), 1)  # "service restart": reconnect with your last seq
+        """Send every fan to the next server. Render's proxy does not pass a closing handshake on, and leaves the
+        fan with a silent connection for 20 seconds, so it is also said in a plain message."""
+        async def goodbye(c: Client) -> None:
+            with contextlib.suppress(Exception):  # already gone, or too slow to say goodbye to
+                await asyncio.wait_for(c.ws.send_text('{"type":"bye"}'), 1)
+                await asyncio.wait_for(c.ws.close(1012), 1)  # "service restart": reconnect with your last seq
+        await asyncio.gather(*(goodbye(c) for clients in self.clients.values() for c in list(clients) if c.ws.application_state == WebSocketState.CONNECTED))
 
 
 hub = Hub()

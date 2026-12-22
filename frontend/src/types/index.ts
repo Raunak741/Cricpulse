@@ -52,6 +52,7 @@ export interface Settled { type: "settled"; round: number; innings: number; over
 
 export type ServerEvent =
   | Ball | Settled
+  | { type: "bye" }
   | { type: "hello"; matchId: string; since: number; lastSeq: number; firstStoredSeq: number; serverTime: number }
   | { type: "commentary"; lines: { seq: number; text: string; source: "ai" | "rules" }[] }
   | { type: "chat"; message: ChatMessage } | { type: "chat_removed"; id: number }

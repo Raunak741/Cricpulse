@@ -3,6 +3,7 @@ import asyncio
 import contextlib
 import json
 import random
+import time
 
 import httpx
 import pytest
@@ -156,3 +157,30 @@ def test_silly_clients_are_ignored_or_dropped(busy):
                     await ws.send('{"type": "ping", "t": 1}')
             assert await closed(ws) == 1008, "a flood"
     asyncio.run(go())
+
+
+def test_a_server_that_stops_says_goodbye_in_a_message_too():
+    """Render's proxy keeps the closing handshake to itself, and fans looked at a frozen score until they noticed."""
+    from starlette.websockets import WebSocketState
+
+    from app.hub import Hub
+    said: dict[str, list] = {"quick": [], "stuck": []}
+
+    class Socket:
+        application_state = WebSocketState.CONNECTED
+
+        def __init__(self, name):
+            self.name = name
+
+        async def send_text(self, text):
+            if self.name == "stuck":
+                await asyncio.sleep(30)
+            said[self.name].append(json.loads(text)["type"])
+
+        async def close(self, code):
+            said[self.name].append(code)
+    hub = Hub()
+    hub.clients = {"demo": [type("C", (), {"ws": Socket("stuck")})(), type("C", (), {"ws": Socket("quick")})()]}
+    began = time.monotonic()
+    asyncio.run(hub.close_all())
+    assert said == {"quick": ["bye", 1012], "stuck": []} and time.monotonic() - began < 2, "one stuck fan holds up nobody"
