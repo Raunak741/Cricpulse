@@ -51,7 +51,7 @@ class Server:
         self.url = f"http://127.0.0.1:{self.port}"
         self.log = open(db.with_name(f"{self.port}.log"), "w+")
         self.proc = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(self.port), "--log-level", "warning"], cwd=BACKEND,
+            [sys.executable, "-m", "app", "--port", str(self.port), "--log-level", "warning"], cwd=BACKEND,
             stdout=self.log, stderr=subprocess.STDOUT,
             env={**os.environ, **NO_AI, "DATABASE_URL": database_url(db), "ADMIN_EMAIL": ADMIN[0], "ADMIN_PASSWORD": ADMIN[1],
                  "JWT_SECRET": "tests-only-0123456789abcdef-0123456789", "REDIS_URL": "", **env})

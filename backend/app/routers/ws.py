@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
@@ -13,14 +14,15 @@ from ..services import presence
 from ..services.live import runners
 
 router = APIRouter()
+MAX_MESSAGES, PER_SECONDS = 40, 10  # far more than the app sends; past it the connection is closed
 
 
 @router.websocket("/ws")
 async def live(ws: WebSocket) -> None:
     """?matchId=<id>&since=<seq>. Sends every ball after `since` in order, then live balls.
 
-    Without `since`, only balls from now on. The client may send
-    {"type":"ping"} to measure latency and {"type":"auth","token"} to receive room chat.
+    Without `since`, only balls from now on. `since=0` starts from the previous match. The client may
+    send {"type":"ping"} to measure latency and {"type":"auth","token"} to receive room chat.
     """
     await ws.accept()
     match_id = ws.query_params.get("matchId", "demo")
@@ -35,40 +37,57 @@ async def live(ws: WebSocket) -> None:
         since = runner.log.last
     # A cursor beyond the end belongs to an older database. Start live; `hello.lastSeq` tells the client.
     cursor = min(max(since, 0), runner.log.last)
-    client = Client(ws, runner.log, cursor)
-    hub.add(match_id, client)
-    client.extras.append(json.dumps({"type": "viewers", "count": presence.total(match_id)}))
-    writer = None
+    writer = reader = client = None
     try:
-        await ws.send_json({"type": "hello", "matchId": match_id, "since": cursor, "lastSeq": runner.log.last, "firstStoredSeq": runner.log.first, "serverTime": now_ms()})
-        writer = asyncio.create_task(client.write())
-        reader = asyncio.create_task(_read(ws, client))
-        done, pending = await asyncio.wait({writer, reader}, return_when=asyncio.FIRST_COMPLETED)
-        for t in pending:
-            t.cancel()
+        reached, older = await runner.older(cursor)
+        first = runner.log.first - len(older)
+        await ws.send_json({"type": "hello", "matchId": match_id, "since": cursor, "lastSeq": runner.log.last, "firstStoredSeq": first, "serverTime": now_ms()})
+        while older:
+            for raw in older:
+                await ws.send_text(raw)
+            cursor = reached
+            reached, older = await runner.older(cursor)  # again if a match ended meanwhile and memory moved on
+        client = Client(ws, runner.log, cursor)
+        client.extras.append(json.dumps({"type": "viewers", "count": presence.total(match_id) + 1}))
+        hub.add(match_id, client)
+        writer, reader = asyncio.create_task(client.write()), asyncio.create_task(_read(ws, client))
+        done, _ = await asyncio.wait({writer, reader}, return_when=asyncio.FIRST_COMPLETED)
         for t in done:
             t.exception()  # a vanished client is normal, not an error
-    except (WebSocketDisconnect, RuntimeError):
+    except (WebSocketDisconnect, RuntimeError, OSError):
         pass
     finally:
-        hub.remove(match_id, client)
-        if writer:
-            writer.cancel()
+        if client:
+            hub.remove(match_id, client)
+        for t in (writer, reader):
+            if t:
+                t.cancel()
         try:
             await ws.close()
-        except (RuntimeError, WebSocketDisconnect):
+        except (RuntimeError, WebSocketDisconnect, OSError):
             pass
 
 
 async def _read(ws: WebSocket, client: Client) -> None:
+    started, count = time.monotonic(), 0
     while True:
-        text = await ws.receive_text()
-        if len(text) > 2000:
+        m = await ws.receive()
+        if m["type"] == "websocket.disconnect":
+            return
+        now = time.monotonic()
+        if now - started > PER_SECONDS:
+            started, count = now, 0
+        count += 1
+        if count > MAX_MESSAGES:
+            await ws.close(1008, "Too many messages")
+            return
+        text = m.get("text")
+        if not text or len(text) > 2000:  # binary, empty or oversized: not for us
             continue
         try:
             msg = json.loads(text)
             kind = msg.get("type")
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, RecursionError):
             continue
         if kind == "ping":
             client.push(json.dumps({"type": "pong", "t": msg.get("t") if isinstance(msg.get("t"), (int, float)) else None, "serverTime": now_ms()}))

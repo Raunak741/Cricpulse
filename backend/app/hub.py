@@ -19,9 +19,12 @@ from typing import Any
 
 from starlette.websockets import WebSocket, WebSocketState
 
+from .sockets import REPLAY, Pack
+
 log = logging.getLogger("cricpulse.hub")
 SEND_TIMEOUT = 15
 BATCH = 64
+WORTH_PACKING = 12  # fewer balls than this are sent one by one
 
 
 class MatchLog:
@@ -30,6 +33,7 @@ class MatchLog:
     def __init__(self) -> None:
         self.first = 1
         self.items: list[str] = []
+        self._packs: dict[int, Pack] = {}
 
     @property
     def last(self) -> int:
@@ -41,21 +45,33 @@ class MatchLog:
         elif seq != self.last + 1:
             raise ValueError(f"gap in ball log: have {self.last}, got {seq}")
         self.items.append(raw)
+        self._packs.clear()
 
     def after(self, seq: int, limit: int | None = None) -> tuple[int, list[str]]:
         """Balls after `seq` and the seq of the first one returned."""
         start = max(0, seq + 1 - self.first)
         return self.first + start, self.items[start:None if limit is None else start + limit]
 
+    def pack(self, seq: int) -> Pack:
+        """Every ball after `seq`, ready to send. Fans who join together from the same ball share it."""
+        start = max(0, seq + 1 - self.first)
+        if start not in self._packs:
+            if len(self._packs) >= 8:
+                self._packs.clear()
+            self._packs[start] = Pack(self.items[start:], self.last)
+        return self._packs[start]
+
     def set_commentary(self, seq: int, text: str, source: str) -> None:
         i = seq - self.first
         if 0 <= i < len(self.items):
             self.items[i] = json.dumps({**json.loads(self.items[i]), "commentary": text, "commentarySource": source}, separators=(",", ":"))
+            self._packs.clear()
 
     def drop_before(self, seq: int) -> None:
         cut = max(0, seq - self.first)
         self.items = self.items[cut:]
         self.first += cut
+        self._packs.clear()
 
 
 class Client:
@@ -71,19 +87,24 @@ class Client:
         self.wake.set()
 
     async def write(self) -> None:
+        replay = self.ws.scope.get(REPLAY)
         while True:
             self.wake.clear()
-            first, batch = self.log.after(self.cursor, BATCH)
-            for i, raw in enumerate(batch):
-                await self._send(raw)
-                self.cursor = first + i
-            while self.extras:
-                await self._send(self.extras.popleft())
+            async with asyncio.timeout(SEND_TIMEOUT):
+                if replay and self.log.last - self.cursor >= WORTH_PACKING:
+                    pack = self.log.pack(self.cursor)
+                    if await replay(pack):
+                        self.cursor = pack.last
+                    else:
+                        replay = None
+                first, batch = self.log.after(self.cursor, BATCH)
+                for i, raw in enumerate(batch):
+                    await self.ws.send_text(raw)
+                    self.cursor = first + i
+                while self.extras:
+                    await self.ws.send_text(self.extras.popleft())
             if self.cursor >= self.log.last and not self.extras:
                 await self.wake.wait()
-
-    async def _send(self, raw: str) -> None:
-        await asyncio.wait_for(self.ws.send_text(raw), SEND_TIMEOUT)
 
 
 class Hub:

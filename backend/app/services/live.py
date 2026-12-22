@@ -76,21 +76,39 @@ class Runner:
                                     .order_by(InningsSummary.round.desc(), InningsSummary.innings.desc()).limit(4))).scalars()
             self.summaries = [json.loads(r.payload) for r in rows]
 
+    async def _stored(self, *where: Any) -> list[Ball]:
+        async with Session() as s:
+            rows = (await s.execute(select(BallRow.payload, BallRow.commentary, BallRow.commentary_source)
+                                    .where(BallRow.match_id == self.id, *where).order_by(BallRow.seq))).all()
+        balls = [json.loads(r.payload) for r in rows]
+        for b, r in zip(balls, rows, strict=True):
+            b["commentary"], b["commentarySource"] = (r.commentary, r.commentary_source) if r.commentary else (plain_line(b), "rules")
+        return balls
+
     async def catch_up(self) -> None:
-        """Read every stored ball we do not have yet."""
+        """Read every stored ball we do not have yet. When starting, only the matches kept in memory."""
         async with self._busy:
-            async with Session() as s:
-                rows = (await s.execute(select(BallRow.payload, BallRow.commentary, BallRow.commentary_source)
-                                        .where(BallRow.match_id == self.id, BallRow.seq > self.log.last)
-                                        .order_by(BallRow.seq))).all()
-            for i, r in enumerate(rows):
-                ball = json.loads(r.payload)
-                ball["commentary"], ball["commentarySource"] = (r.commentary, r.commentary_source) if r.commentary else (plain_line(ball), "rules")
+            where = [BallRow.seq > self.log.last]
+            if not self.log.items:
+                async with Session() as s:
+                    newest = (await s.execute(select(func.max(BallRow.round)).where(BallRow.match_id == self.id))).scalar() or 0
+                where.append(BallRow.round > newest - settings.replay_rounds)
+            balls = await self._stored(*where)
+            for i, ball in enumerate(balls):
                 self._take(ball)
                 if i % 100 == 99:
                     await asyncio.sleep(0)
-        if rows:
+        if balls:
             hub.ball_added(self.id)
+
+    async def older(self, since: int) -> tuple[int, list[str]]:
+        """Balls after `since` that have left memory, and the seq of the last one. For a fan who was away a long
+        time. `since` 0 is a newcomer, who starts from what is in memory."""
+        first = self.log.first
+        if not 0 < since < first - 1:
+            return since, []
+        balls = await self._stored(BallRow.seq > since, BallRow.seq < first)
+        return (balls[-1]["seq"] if balls else since), [dumps(b) for b in balls]
 
     def _take(self, ball: Ball, state: MatchState | None = None) -> None:
         """Make `ball` part of this server's view. `state` is given when we bowled it ourselves."""
@@ -100,7 +118,7 @@ class Runner:
             state.replay(ball)
         if ball["round"] not in self.round_starts:
             self.round_starts[ball["round"]] = ball["seq"]
-            stale = [r for r in self.round_starts if r <= ball["round"] - settings.keep_rounds]
+            stale = [r for r in self.round_starts if r <= ball["round"] - settings.replay_rounds]
             for r in stale:
                 del self.round_starts[r]
             if stale:

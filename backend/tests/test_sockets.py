@@ -1,0 +1,156 @@
+"""The transport: whatever a client's settings and wherever it starts, it gets every ball once, in order."""
+import asyncio
+import json
+import random
+
+import httpx
+import pytest
+import websockets
+from websockets.extensions.permessage_deflate import ClientPerMessageDeflateFactory
+from websockets.frames import Opcode
+
+from app.hub import MatchLog
+from app.sockets import Pack
+from conftest import Server
+
+CLIENTS = {
+    "compressed": {},
+    "plain": {"compression": None},
+    "no shared context": {"extensions": [ClientPerMessageDeflateFactory(server_no_context_takeover=True)]},
+    "small window": {"extensions": [ClientPerMessageDeflateFactory(server_max_window_bits=9)]},
+    "large window": {"extensions": [ClientPerMessageDeflateFactory(client_max_window_bits=True)]},
+}
+
+
+def test_a_pack_and_what_follows_it_decode_like_ordinary_messages():
+    from websockets.client import ClientProtocol
+    from websockets.extensions.permessage_deflate import PerMessageDeflate
+    from websockets.frames import Frame
+    from websockets.protocol import State
+    from websockets.uri import parse_uri
+    rng = random.Random(5)
+    for size in (0, 1, 3, 40, 400):
+        texts = [json.dumps({"seq": i, "text": "x" * rng.choice((5, 120, 130, 900, 70_000 if i == 2 else 400)), "name": "Zoë €"}, ensure_ascii=False) for i in range(size)]
+        for compressed in (False, True):
+            c = ClientProtocol(parse_uri("ws://x/"), max_size=None)
+            c.state = State.OPEN
+            ours = PerMessageDeflate(False, False, 12, 12, {"memLevel": 5})
+            if compressed:
+                c.extensions = [PerMessageDeflate(False, False, 12, 12)]
+            feed = lambda f: c.receive_data(f.serialize(mask=False, extensions=[ours] if compressed else []))
+            c.parser = c.parse()
+            next(c.parser)
+            feed(Frame(Opcode.TEXT, b"hello before the pack"))
+            pack = Pack(texts, size)
+            if compressed:
+                data, z = pack.deflated
+                c.receive_data(data) if data else None
+                ours.encoder = z.copy()
+            else:
+                c.receive_data(pack.plain) if texts else None
+            after = [json.dumps({"seq": size + i, "text": "after the pack"}) for i in range(5)]
+            for t in after:
+                feed(Frame(Opcode.TEXT, t.encode()))
+            got = [bytes(e.data).decode() for e in c.events_received()]
+            assert got == ["hello before the pack", *texts, *after]
+
+
+def test_packs_are_shared_and_thrown_away_when_the_log_changes():
+    log = MatchLog()
+    for i in range(1, 31):
+        log.append(i, json.dumps({"seq": i, "commentary": "rules"}))
+    p = log.pack(10)
+    assert p is log.pack(10) and p.last == 30 and len(p.messages) == 20 and len(log.pack(0).messages) == 30
+    log.set_commentary(20, "better", "ai")
+    assert log.pack(10) is not p and "better" in log.pack(10).messages[9]
+    q = log.pack(10)
+    log.append(31, "{}")
+    assert log.pack(10) is not q and log.pack(10).last == 31
+    log.drop_before(15)
+    assert log.pack(0).messages == log.items and len(log.items) == 17
+
+
+@pytest.fixture(scope="module")
+def busy(tmp_path_factory):
+    """A server that has played more than it keeps in memory: one match there, two in the database."""
+    db = tmp_path_factory.mktemp("busy") / "b.db"
+    fast = Server(db, BALL_SPEED="400", REPLAY_ROUNDS="1", KEEP_ROUNDS="2")
+    for _ in range(600):
+        m = httpx.get(fast.url + "/api/matches/demo").json()["match"]
+        if m["round"] == 2 and m["lastSeq"] - m["roundStartSeq"] > 60:
+            break
+    fast.stop()
+    s = Server(db, BALL_SPEED="5", REPLAY_ROUNDS="1", KEEP_ROUNDS="2")
+    yield s
+    s.stop()
+
+
+async def play(url, since, extra, live=2):
+    """Connect, take the whole replay and a few live balls. Returns the hello and the balls."""
+    async with websockets.connect(url.replace("http", "ws") + f"/ws?matchId=demo&since={since}", max_queue=None, **extra) as ws:
+        hello, balls = json.loads(await ws.recv()), []
+        async with asyncio.timeout(25):
+            while not balls or balls[-1]["seq"] < hello["lastSeq"] + live:
+                m = json.loads(await ws.recv())
+                if m["type"] == "ball":
+                    balls.append(m)
+    return hello, balls
+
+
+@pytest.mark.parametrize("kind", CLIENTS)
+def test_every_client_gets_every_ball_from_anywhere(busy, kind):
+    m = httpx.get(busy.url + "/api/matches/demo").json()["match"]
+    assert m["roundStartSeq"] > 100, "the first match has left memory"
+    starts = {"newcomer": 0, "away since the last match": 7, "just before this match": m["roundStartSeq"] - 2, "mid match": m["lastSeq"] - 30, "a moment ago": m["lastSeq"] - 2, "now": m["lastSeq"]}
+
+    async def go():
+        return await asyncio.gather(*(play(busy.url, s, CLIENTS[kind]) for s in starts.values()))
+    for (name, since), (hello, balls) in zip(starts.items(), asyncio.run(go()), strict=True):
+        first = since + 1 if since else m["roundStartSeq"]
+        assert [b["seq"] for b in balls] == list(range(first, first + len(balls))), f"{kind}, {name}"
+        assert hello["firstStoredSeq"] <= first and all(b["commentary"] and b["text"] for b in balls)
+        over_http = httpx.get(busy.url + f"/api/matches/demo/balls?since={since}").json()
+        assert [b["seq"] for b in over_http["balls"]][:len(balls)] == [b["seq"] for b in balls] and [b["text"] for b in over_http["balls"]][:len(balls)] == [b["text"] for b in balls]
+
+
+def test_a_crowd_from_the_first_ball_is_quick_and_complete(busy):
+    async def go():
+        t = asyncio.get_running_loop().time()
+        out = await asyncio.gather(*(play(busy.url, 0, CLIENTS["compressed" if i % 2 else "plain"], live=1) for i in range(60)))
+        return out, asyncio.get_running_loop().time() - t
+    out, took = asyncio.run(go())
+    assert all([b["seq"] for b in balls] == list(range(balls[0]["seq"], balls[0]["seq"] + len(balls))) and len(balls) > 60 for _, balls in out)
+    assert took < 5
+
+
+def test_silly_clients_are_ignored_or_dropped(busy):
+    url = busy.url.replace("http", "ws") + "/ws?matchId=demo"
+
+    async def pong(ws):
+        await ws.send('{"type": "ping", "t": 7}')
+        async with asyncio.timeout(5):
+            while (m := json.loads(await ws.recv()))["type"] != "pong" or m["t"] != 7:
+                pass
+        return True
+
+    async def closed(ws):
+        async with asyncio.timeout(5):
+            try:
+                while True:
+                    await ws.recv()
+            except websockets.ConnectionClosed as e:
+                return e.rcvd.code if e.rcvd else None
+
+    async def go():
+        async with websockets.connect(url) as ws:
+            for junk in (b"\x00\x01", "", "not json", "[1]", '"text"', "null", '{"type": 5}', '{"type": "auth", "token": 5}', '{"type": "auth", "token": "nope"}', '{"type": "ping", "t": {"a": 1}}'):
+                await ws.send(junk)
+            assert await pong(ws), "none of that should end the connection"
+        async with websockets.connect(url) as ws:
+            await ws.send("x" * 20_000)
+            assert await closed(ws) == 1009, "larger than anything a fan has to say"
+        async with websockets.connect(url) as ws:
+            for _ in range(60):
+                await ws.send('{"type": "ping", "t": 1}')
+            assert await closed(ws) == 1008, "a flood"
+    asyncio.run(go())

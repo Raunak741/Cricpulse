@@ -82,8 +82,13 @@ async def get_match(r: LiveMatch) -> dict:
 async def get_balls(r: LiveMatch, since: Annotated[int, Query(ge=0)] = 0) -> Response:
     """Every stored ball after `since`, oldest first. The log is already serialized, so this is a join."""
     presence.touch(r.id)
-    first, items = r.log.after(since)
-    return Response(f'{{"balls":[{",".join(items)}],"lastSeq":{r.log.last},"firstStoredSeq":{r.log.first}}}', media_type="application/json")
+    items: list[str] = []
+    cursor = since
+    while (more := await r.older(cursor))[1]:  # again if a match ended meanwhile and memory moved on
+        cursor = more[0]
+        items += more[1]
+    first, fresh = r.log.after(cursor)
+    return Response(f'{{"balls":[{",".join(items + fresh)}],"lastSeq":{r.log.last},"firstStoredSeq":{first - len(items)}}}', media_type="application/json")
 
 
 @router.get("/{match_id}/scorecard")
