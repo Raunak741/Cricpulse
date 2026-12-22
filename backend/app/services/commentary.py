@@ -33,7 +33,7 @@ SYSTEM = """You are a lively, warm cricket commentator. You get JSON: {"balls": 
 For each ball write one line of at most 22 words, for a fan reading on a phone.
 Use only the facts given for that ball. Do not state any number that is not in them, name anyone not in them, or mention records, careers, milestones, crowds or weather.
 Each line is about its own ball only: nothing about earlier or later balls, spells or form.
-Vary your openings. No emoji, no hashtags. Return JSON only: {"lines": [{"seq": n, "text": "..."}]}."""
+Write every number as digits, exactly as given. Vary your openings. No emoji, no hashtags. Return JSON only: {"lines": [{"seq": n, "text": "..."}]}."""
 
 WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
 BANNED = re.compile(r"\b(records?|career|debut|histor\w*|hat.?trick|century|centuries|hundred|fifty|half.century|maiden|ever|back.to.back|consecutive|in a row|season|tournament|world|captain|crowd|met(re|er)s?|kph|mph|km)\b", re.I)
@@ -53,7 +53,10 @@ def ball_facts(b: Ball) -> dict[str, Any]:
     if s["need"] is not None:
         out["equation"] = f"need {s['need']} from {s['ballsLeft']} balls"
     if b["isWicket"]:
-        out["wicket"] = b["wicket"]["how"]
+        w = b["wicket"]
+        out["wicket"] = f"{w['player']} {w['kind']}, {w['how']}, made {w['runs']} from {w['balls']}"
+        if w.get("fielder"):
+            out["fielder"] = w["fielder"]
     return out
 
 
@@ -69,6 +72,11 @@ def grounded(line: str, b: Ball) -> bool:
     for word, n in WORDS.items():
         if re.search(rf"\b{word}\b", low) and word != "one" and str(n) not in allowed:
             return False
+    # Bigger numbers in words cannot be checked digit by digit, so they are not allowed at all.
+    if re.search(r"\b(thir|four|fif|six|seven|eigh|nine)teen\b|\b(twen|thir|for|fif|six|seven|eigh|nine)ty\b|\bthousand\b", low):
+        return False
+    if "duck" in low and not (b["isWicket"] and b["wicket"]["runs"] == 0 and ("golden" not in low or b["wicket"]["balls"] == 1)):
+        return False
     # "four down" and "six wickets" count wickets; any other four or six is a claim about the shot.
     shots = re.sub(r"\b(four|six) (down|wickets)\b", "", low)
     if re.search(r"\bsix(es)?\b", shots) and not b["isSix"]:

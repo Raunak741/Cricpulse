@@ -10,7 +10,7 @@ import pytest
 
 from app.cricket.engine import MatchState
 from app.cricket.simulator import next_delivery
-from app.cricket.squads import FIXTURES
+from app.cricket.squads import FIXTURES, TEAMS
 from app.services import ask, commentary, facts, moderation
 from app.services.llm import LLM, Endpoint, llm
 
@@ -109,6 +109,18 @@ def test_commentary_filter():
             assert not commentary.grounded(f"{bat} smashes {bowl} for six!", b)
             assert not commentary.grounded(f"{bat} finds the boundary!", b)
     assert seen > 3
+
+
+def test_wicket_lines_may_name_the_fielder_but_not_make_up_the_score():
+    st = MatchState(FIXTURES[0])
+    bowler, fielder = (next(p for p in TEAMS[st.current.bowling].players if p.role == r) for r in ("bowler", "keeper"))
+    _, b = st.play({"bowlerId": bowler.id, "wicket": {"kind": "caught", "playerId": st.current.striker, "fielder": fielder.name}}, at=0)
+    assert commentary.grounded(f"{b['batter']} is caught by {fielder.name} off {b['bowler']} for a golden duck!", b)
+    assert commentary.grounded(f"Out! {b['batter']} departs for 0, caught by {fielder.name}.", b)
+    for wrong in ("departs for seventy", "departs for seventy-two", "is out for nineteen", "is caught by Luke Skywalker"):
+        assert not commentary.grounded(f"{b['batter']} {wrong}.", b), wrong
+    _, dot = st.play({"bowlerId": bowler.id, "batRuns": 0}, at=0)
+    assert not commentary.grounded(f"{dot['batter']} is still on a duck.", dot)
 
 
 @pytest.mark.parametrize("text", ["you idiot", "F U C K you", "f.u.c.k this", "fuuuuck off", "sh1t umpire", "tu chutiya hai", "ch00tiya", "bhenchod kya shot", "BSDK", "मादरचोद",
