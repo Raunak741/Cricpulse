@@ -87,6 +87,7 @@ test("falls back to HTTP when sockets keep failing", { timeout: 12_000 }, async 
 
 test("while the server is down, one fan asks less and less often, and picks up again when it is back", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  t.mock.method(Math, "random", () => 0.5);
   let asks = 0, up = false;
   const got: number[] = [], states: string[] = [];
   class Dead {

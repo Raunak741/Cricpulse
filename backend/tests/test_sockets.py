@@ -1,5 +1,6 @@
 """The transport: whatever a client's settings and wherever it starts, it gets every ball once, in order."""
 import asyncio
+import contextlib
 import json
 import random
 
@@ -150,7 +151,8 @@ def test_silly_clients_are_ignored_or_dropped(busy):
             await ws.send("x" * 20_000)
             assert await closed(ws) == 1009, "larger than anything a fan has to say"
         async with websockets.connect(url) as ws:
-            for _ in range(60):
-                await ws.send('{"type": "ping", "t": 1}')
+            with contextlib.suppress(websockets.ConnectionClosed):  # it may be cut off before we have said it all
+                for _ in range(60):
+                    await ws.send('{"type": "ping", "t": 1}')
             assert await closed(ws) == 1008, "a flood"
     asyncio.run(go())
