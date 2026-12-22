@@ -59,7 +59,7 @@ def test_model_cannot_put_a_number_on_screen(model):
 
 def test_only_invented_ids_becomes_a_refusal(model):
     model["reply"] = {"answerable": True, "facts": ["career_average"]}
-    a = ask_q("What is Kohli's career average?", match_at(100))
+    a = ask_q("What is the career average here?", match_at(100))
     assert not a["answered"] and a["answer"] == ask.REFUSAL
 
 
@@ -118,6 +118,64 @@ def test_a_crowd_asking_the_same_thing_costs_one_call(model):
 def test_rules_stay_silent_on_anything_unknown(q):
     st = match_at(170)
     assert ask.by_rules(q, st, facts.build(st)) == []
+
+
+# On the live site, "how many runs did kohli score" once got another player's runs: true numbers, wrong man.
+@pytest.mark.parametrize("q,name", [
+    ("how many runs did kohli score", "kohli"), ("How many runs did Shubman Gill score?", "Shubman"), ("what did Shreyas Iyer make", "Shreyas Iyer"), ("How many wickets did Jasprit Bumrah take?", "Jasprit Bumrah"),
+    ("kohli ne kitne run banaye", "kohli"), ("कोहली ने कितने रन बनाए?", "कोहली"), ("how is steve smith batting", "steve smith"), ("did rahane get out", "rahane"),
+])
+def test_a_question_about_somebody_else_never_gets_a_players_figures(model, q, name):
+    st = match_at(170)
+    everybody = [k for k in facts.build(st) if k.startswith(("bat:", "bowl:"))]
+    for listed in ([name], [], None, "kohli"):  # a model may also forget to say that it saw a name
+        for pick in everybody:
+            ask._known.clear()
+            model["reply"] = {"names": listed, "answerable": True, "facts": [pick]}
+            a = ask_q(q, st)
+            assert not a["answered"], (listed, a["answer"])
+
+
+@pytest.mark.parametrize("q,name,pick", [("is kohli playing", "kohli", "crease"), ("What is Pakistan's score?", "Pakistan", "score"), ("who won the toss, Kohli or Smith?", "Smith", "toss")])
+def test_a_name_from_outside_the_match_is_refused_and_explained(model, q, name, pick):
+    model["reply"] = {"names": [name], "answerable": True, "facts": [pick]}
+    a = ask_q(q, match_at(170))
+    assert not a["answered"] and "isn't part of this match" in a["answer"] and "India against Australia" in a["answer"] and name not in a["answer"]
+
+
+@pytest.mark.parametrize("q,pick", [
+    ("How many runs did Witmore make?", "bat:aus1"), ("malhotras score", "bat:ind2"), ("how is Kabeer going", "bat:ind3"), ("has gil taken a wicket", "bowl:ind10"), ("मल्होत्रा ने कितने रन बनाए?", "bat:ind2"),
+    ("कबीर अय्यर ने कितने रन बनाए", "bat:ind3"), ("how is captain Rathore doing", "bat:ind1"), ("describe rathore's innings", "bat:ind1"), ("has anyone scored a fifty", "bat:ind2"), ("compare Rathore and Malhotra", "bat:ind2"),
+])
+def test_players_are_recognised_with_typos_titles_and_in_hindi(model, q, pick):
+    model["reply"] = {"names": [], "answerable": True, "facts": [pick]}
+    assert ask_q(q, match_at(170))["facts"][:1] == [pick]
+
+
+def test_the_model_cannot_swap_players_or_overs(model):
+    st = match_at(170)
+    model["reply"] = {"answerable": True, "facts": ["bat:ind2"]}
+    assert ask_q("How many runs has Kabir Iyer scored?", st)["facts"] == ["bat:ind3"], "the rules know whom it is about"
+    model["reply"] = {"answerable": True, "facts": ["over:2:4"]}
+    assert ask_q("what happened in over 3", st)["facts"] == ["over:2:3"]
+    assert not ask_q("what went down in over 19", st)["answered"]
+
+
+def test_no_famous_cricketer_is_mistaken_for_one_of_ours():
+    """Except where the name is the same (a Gill is a Gill, Jasprit is Jaspreet), and then the answer says which one."""
+    real = """kohli virat rohit sharma dhoni mahendra bumrah hardik krunal pandya jadeja ravindra ravichandran ashwin rahul pant rishabh shubman shreyas yadav suryakumar siraj mohammed mohammad shami kuldeep chahal yuzvendra axar patel
+        rahane ajinkya pujara cheteshwar samson sanju kishan ishan jaiswal yashasvi tendulkar sachin sehwag virender dravid ganguly sourav kumble anil laxman yuvraj singh raina suresh gambhir gautam kapil gavaskar sunil harbhajan zaheer khan
+        nehra ashish tilak varma rinku arshdeep varun chakaravarthy sundar washington abhishek nitish kumar umran malik mayank agarwal umesh ishant manish pandey kedar jadhav dinesh karthik ambati rayudu srinath irfan pathan yusuf praveen
+        robin uthappa prasidh krishna bhuvneshwar shardul thakur ruturaj gaikwad mukesh avesh deepak chahar sai sudharsan riyan parag dhruv jurel sarfaraz steve steven smith david warner pat cummins mitchell starc hazlewood glenn maxwell
+        travis head marcus stoinis adam zampa marnus labuschagne alex carey cameron green inglis usman khawaja nathan lyon aaron finch ricky ponting gilchrist matthew hayden mcgrath shane warne brett lee michael clarke mike hussey watson
+        root ben stokes jos buttler jonny bairstow jofra archer brook jimmy anderson stuart broad eoin morgan livingstone curran chris woakes adil rashid moeen ali mark wood phil salt duckett zak crawley ollie pope alastair cook flintoff
+        kevin pietersen kane williamson devon conway trent boult tim southee tom latham santner glenn phillips daryl finn allen lockie ferguson matt henry martin guptill ross taylor brendon mccullum rachin chapman babar azam rizwan shaheen
+        shah afridi shahid haris rauf fakhar zaman imam shadab wasim akram shoaib akhtar waqar younis miandad inzamam kagiso rabada aiden markram heinrich klaasen miller anrich nortje keshav maharaj temba bavuma villiers dale steyn hashim
+        amla kallis jacques brian lara gayle kieron pollard narine andre russell dwayne bravo shimron hetmyer nicholas pooran jason holder shakib mushfiqur litton mustafizur nabi gurbaz zadran sangakkara jayawardene malinga muralitharan
+        hasaranga nissanka mendis mathews smriti mandhana harmanpreet kaur jemimah rodrigues shafali verma deepti ellyse perry alyssa healy beth mooney ashleigh gardner""".split()
+    for fixture in FIXTURES:
+        names = ask.names_in(MatchState(fixture))
+        assert not {w: who for w in real if w not in names and (who := ask.player_named(w, names))}
 
 
 def test_commentary_filter():

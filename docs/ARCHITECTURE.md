@@ -52,7 +52,7 @@ If an over never happens (all out, target reached, match restarted) its predicti
 
 | Feature | What the model may do | What stops it inventing |
 |---|---|---|
-| Ask the match | Return ids of facts | The server prints the facts. Unknown ids are dropped. No ids means a refusal. |
+| Ask the match | Return ids of facts, and say which unknown words of the question are names | The server prints the facts. Unknown ids are dropped. No ids means a refusal. A name that is not in the two squads means a refusal, and a fact about one player is only shown if the question names him, so a true number can not come from the wrong player. |
 | Commentary | Write a line per ball | Every number, name, four, six and wicket is checked against that ball. A bad line is replaced by a rule-written one. |
 | Innings summary | Pick 3 of about 8 highlights, write a headline | Highlights are facts. Headlines with numbers or unknown names are rejected. |
 | Moderation | Say allow or block | Rules run first and always. If the AI is down, chat continues on rules. |

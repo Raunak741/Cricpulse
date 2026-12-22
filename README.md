@@ -38,7 +38,7 @@ sh backend/run_tests.sh                                   # rules, contract, sec
 cd frontend && python tests/make_fixture.py && npm test   # browser scorecard against the server's, reconnect logic
 npm run e2e -- http://127.0.0.1:8000                      # a fan's whole visit in a real browser (BROWSER_CHANNEL=chrome uses yours)
 python scripts/load_test.py http://localhost:8000 --clients 50 --seconds 30            # add --from-start to join from the first ball
-python scripts/ai_check.py https://your-app               # 74 questions, chat and commentary, with the live AI
+python scripts/ai_check.py https://your-app               # 89 questions, chat and commentary, with the live AI
 BASE_URL=https://your-app pytest backend/tests/test_contract.py                        # the contract, against a deployment
 ```
 
@@ -73,7 +73,7 @@ Errors are `{ "error": "..." }`. Send `Authorization: Bearer <token>`. Interacti
 
 **How does a reconnecting fan get missed balls?** Balls have consecutive `seq` numbers and are stored before they are sent. The app reconnects with the last `seq` it has. On the server each connection is just a position in the match's ball log, and one loop sends whatever is past that position, whether it happened a minute ago or now. The last two matches are in memory; a fan who was away longer gets the rest from the database first. The app also refuses any ball that is not exactly the next one and asks again. See `backend/app/hub.py` and `frontend/src/lib/feed.ts`.
 
-**How do you stop the AI inventing stats?** In Ask the match, the model never writes the answer. Code turns the stored balls into short true sentences. The model gets the question and those sentences and returns only the ids that answer it, or none. The server prints the sentences. A wrong model can pick a less useful fact or refuse; it has no way to print a number. Commentary is free text, so each line is checked against its ball and thrown away if it claims anything extra. See `services/ask.py`, `facts.py` and `commentary.py`.
+**How do you stop the AI inventing stats?** In Ask the match, the model never writes the answer. Code turns the stored balls into short true sentences. The model gets the question and those sentences and returns only the ids that answer it, or none. The server prints the sentences. So it has no way to print a number. A true number can still be the wrong man's, so the server also checks every name in the question against the two squads: ask for Kohli's runs and it refuses, whatever the model picked. Commentary is free text, so each line is checked against its ball and thrown away if it claims anything extra. See `services/ask.py`, `facts.py` and `commentary.py`.
 
 **What breaks first at 100,000 fans?** Fan-out on one Python process. BREAKS In the order I would fix things:
 

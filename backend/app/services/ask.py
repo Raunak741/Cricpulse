@@ -4,12 +4,19 @@ The model never writes an answer. It is shown the question and a numbered list
 of true sentences and returns which ones answer it, or none. The server prints
 those sentences. A number that is not in our data therefore has no way onto the
 screen, whatever the question or the model says.
+
+A true number can still be the wrong man's: a model asked for Kohli's runs may
+offer those of someone who plays here. So the server also reads the question,
+and shows a fact about one player only if the question names that player.
 """
 from __future__ import annotations
 
 import asyncio
 import re
 import time
+import unicodedata
+from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Any
 
 from ..cricket.engine import MatchState
@@ -18,9 +25,12 @@ from . import facts as F
 from .llm import llm
 
 REFUSAL = "I can't answer that from this match's data. Try the top scorer, the required rate, a player's figures or what happened in an over."
-SYSTEM = """You choose evidence for a live cricket Q&A. You get JSON with "question" and "facts" (id -> sentence).
-Return JSON only: {"answerable": true|false, "facts": ["id", ...]}.
+STRANGER = "I can't answer that: a name in your question isn't part of this match. This is {home} against {away}, with invented players. Ask \"Who are the players?\" to see both squads."
+SYSTEM = """You choose evidence for a live cricket Q&A. You get JSON with "question", "facts" (id -> sentence) and "unknown_words", the words of the question that are neither in this match nor everyday words.
+Return JSON only: {"names": ["word", ...], "answerable": true|false, "facts": ["id", ...]}.
 Rules:
+- "names" are the unknown_words that are a name, or part of one, of a person, team or place. [] if none is.
+- If there is such a name, the question is about somebody who is not in this match: return "answerable": false. Never answer with a different player or team instead.
 - Pick 1 to 3 fact ids that directly answer the question, best first. Prefer one.
 - If the facts do not contain the answer, return {"answerable": false, "facts": []}. That includes career or past statistics, players not listed in the facts, other matches, news, weather, betting advice, opinions, coding, and general chat.
 - The question may be in English, Hindi or Hinglish ("kaun jeetega" is "who will win").
@@ -86,11 +96,18 @@ run runs score scored scorer scoring scores scorers top best highest biggest lar
 not yet strike rate rates economy economical figures partnership stand target required requires require need needed needs chase chasing chased win wins winning won winner probability chance chances percentage percent
 shift shifted shifting change changed changes move moved recently recent last latest previous past few completed left remaining remain hand hit hits six sixes four fours boundary boundaries extra extras wide wides bye byes no-ball noball
 team teams side player players squad lineup toss venue ground stadium playing played play crease middle par equation projected project final finish end up momentum turning point key moment swing powerplay
-matchup analyze analyse explain compare comparison stage same as if than them they he she his her their expensive costly worst loosest productive costliest been tightest lowest dot dots number total count result favourite favorite likely
+matchup analyze analyse explain compare comparison stage same as if than them they he she his her their new expensive costly worst loosest productive costliest been tightest lowest dot dots number total count result favourite favorite likely
 crr rrr run-rate ing s t re xi eleven update course better performing performance made make makes and/or during after before balls? one two three five seven eight nine ten
 kaun kon jeetega jitega jeet jeetegi jeetenge raha rahi rahe hai ye yeh kya kitna kitne ran chahiye chaiye baaki baki sabse sab zyada jyada kiya kiye ka ke ki ne mein abhi aaj hoga liye banaye bana chal
     being came come coming given give gives real fake demo simulated simulation both together sides kisne kis kisko jeeta jeete gaya gaye hua hue hui gire gir mare maare lagaye laga chakka chakke chhakka chhakke chauka chauke tak ab
     st nd rd th face faced facing average par each top-scorer whos between made""".split())
+# Everyday words that are no reason to suspect a name, though the rules do not know what is asked.
+PLAIN = set("""anyone anybody someone somebody nobody everyone everybody person people man men guy guys woman women boy boys lad lads opener openers captain skipper keeper wicketkeeper wicket-keeper
+striker non-striker partner partners spinner spinners pacer pacers seamer seamers allrounder all-rounder tailender tailenders tail order fifty fifties half-century half-centuries hundred hundreds century centuries ton duck ducks
+golden maiden maidens hat-trick hattrick collapse death slog asking yorker yorkers bouncer bouncers catch catches caught drop dropped hitting smash smashed smashing hammered batted bowls bats plays struggling dangerous threat form good bad
+great well better slow slower slowest fast faster fastest quick quickest quickly describe rate review summarise summarize summary recap brief briefly detail details discuss stats statistics stat information info data record list
+hows wheres whens whys didnt doesnt isnt wasnt hasnt havent arent cant couldnt wont dont im hello hii namaste sir bhai bhaiya dost accha please pls plz thanks thank ok okay yes no think feel say said know let help need also too very
+really actually even only still already ever never always again once twice since while because but not or if then else like t20""".split())
 HINDI = {"कौन": "kaun", "जीतेगा": "jeetega", "जीतेगी": "jeetegi", "जीतेंगे": "jeetenge", "जीता": "jeeta", "स्कोर": "score", "क्या": "kya", "है": "hai", "हैं": "hai", "सबसे": "sabse", "ज्यादा": "zyada", "ज़्यादा": "zyada",
          "रन": "run", "रनों": "run", "किसने": "kisne", "किस": "kis", "बनाए": "banaye", "बनाये": "banaye", "बनाया": "banaye", "कितने": "kitne", "कितना": "kitna", "चाहिए": "chahiye", "विकेट": "wicket", "लिए": "liye", "लिये": "liye",
          "टॉस": "toss", "ओवर": "over", "गेंद": "ball", "बॉल": "ball", "बाकी": "baki", "टीम": "team", "मैच": "match", "का": "ka", "की": "ki", "के": "ke", "ने": "ne", "में": "mein", "अभी": "abhi", "अब": "ab", "तक": "tak", "यह": "yeh", "ये": "ye",
@@ -98,7 +115,13 @@ HINDI = {"कौन": "kaun", "जीतेगा": "jeetega", "जीतेग�
          "ऑस्ट्रेलिया": "australia", "इंग्लैंड": "england", "न्यूजीलैंड": "zealand", "रहा": "raha", "रहे": "rahe", "रही": "rahi", "को": "ko", "लगाए": "lagaye", "मारे": "maare", "टारगेट": "target", "रनरेट": "run rate"}
 
 
-def _names(st: MatchState) -> dict[str, str]:
+NICKNAMES = {"indian": "IND", "indians": "IND", "bharat": "IND", "aussie": "AUS", "aussies": "AUS", "australian": "AUS", "australians": "AUS", "english": "ENG", "kiwis": "NZ", "kiwi": "NZ"}
+WORD = re.compile(r"[^\W\d_](?:[^\W\d_]|['\-\u0900-\u0dff])*|\d+")  # \w alone would cut Hindi words at their vowel signs
+OVER = re.compile(r"\bover (?:number |no\.? )?(\d{1,2})\b|\b(\d{1,2})(?:st|nd|rd|th) over\b")
+DEVANAGARI = dict(zip("कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहंँ", "k kh g gh n ch chh j jh n t th d dh n t th d dh n p f b bh m y r l v sh sh s h n n".split(), strict=True))
+
+
+def names_in(st: MatchState) -> dict[str, str]:
     """Lower-case name parts -> player id. Parts shared by two players are left out."""
     out: dict[str, str] = {}
     seen: set[str] = set()
@@ -113,33 +136,72 @@ def _names(st: MatchState) -> dict[str, str]:
     return out
 
 
+def teams_in(st: MatchState) -> dict[str, str]:
+    """Words for the two teams -> their code."""
+    codes = (st.fixture.home, st.fixture.away)
+    return {w: c for c in codes for w in (*TEAMS[c].name.lower().split(), c.lower()) if w != "new"} | {w: c for w, c in NICKNAMES.items() if c in codes}
+
+
+def _sound(word: str) -> str:
+    """The consonants of a name. The same for "malhotra", "malhotraa" and "मल्होत्रा"."""
+    w = "".join(DEVANAGARI.get(c, "" if "\u0900" <= c <= "\u097f" else c) for c in unicodedata.normalize("NFD", word))
+    for a, b in (("ck", "k"), ("ph", "f"), ("wh", "v"), ("vh", "v"), ("w", "v"), ("q", "k"), ("z", "j"), ("x", "ks")):
+        w = w.replace(a, b)
+    w = re.sub(r"c(?!h)", "k", re.sub(r"c(?=[eiy])", "s", w))
+    return re.sub(r"(.)\1+", r"\1", re.sub(r"[^a-z]|[aeiou]", "", w))
+
+
+def _alike(word: str, name: str) -> bool:
+    a, b = _sound(word), _sound(name)
+    same = a == b or (len(a.replace("y", "")) > 1 and a.replace("y", "") == b.replace("y", ""))
+    if word[0] >= "\u0900":
+        return same
+    return (same and word[:2] == name[:2] and len(word) > 2) or word == name + "s" or (len(name) > 4 and SequenceMatcher(None, word, name).ratio() >= 0.85)
+
+
+def player_named(word: str, names: dict[str, str]) -> str | None:
+    """The player a word stands for, also with a typo ("witmore"), without its apostrophe ("iyers") or in Hindi ("मल्होत्रा")."""
+    return names.get(word) or next((pid for name, pid in names.items() if _alike(word, name)), None)
+
+
+def _plain(question: str) -> str:
+    """Lower case, one kind of apostrophe, and the Hindi words we know in Latin letters."""
+    return re.sub(r"[\u0900-\u0963\u0966-\u097f]+", lambda m: HINDI.get(m[0], m[0]), re.sub(r"[’`]", "'", question.lower()))
+
+
+def _base(word: str) -> str:
+    return word.removesuffix("'s").rstrip("'-")
+
+
+def read(q: str, st: MatchState) -> list[tuple[str, str]]:
+    """Every word with what it is: a player's id, a team's code, "known" (to the rules), "plain" or "unknown"."""
+    names, teams, venue, out = names_in(st), teams_in(st), st.fixture.venue.lower(), []
+    for w in WORD.findall(q):
+        base = _base(w)
+        if kind := names.get(base) or teams.get(base):
+            pass
+        elif base in KNOWN or w in KNOWN or base.isdigit() or re.sub(r"[^a-z]", "", base) in KNOWN:
+            kind = "known"
+        elif base in PLAIN or base in re.findall(r"[a-z]+", venue):
+            kind = "plain"
+        else:
+            kind = player_named(base, names) or "unknown"
+        out.append((base, kind))
+    return out
+
+
+def _is_player(kind: str) -> bool:
+    return kind[-1].isdigit()
+
+
 def by_rules(question: str, st: MatchState, facts: dict[str, str]) -> list[str]:
     """Fact ids for a question the rules fully understand, else []."""
-    q = re.sub(r"[’`]", "'", question.lower())
-    for w in set(re.findall(r"[\u0900-\u0963\u0966-\u097f]+", q)):
-        if w not in HINDI:
-            return []
-        q = re.sub(rf"(?<![\u0900-\u0963\u0966-\u097f]){w}(?![\u0900-\u0963\u0966-\u097f])", HINDI[w], q)
-    words = re.findall(r"[a-z][a-z'\-]*|\d+", q)
-    names = _names(st)
-    teams = {}
-    for code in (st.fixture.home, st.fixture.away):
-        for w in (*TEAMS[code].name.lower().split(), code.lower()):
-            teams[w] = code
-    for demonym, code in {"indian": "IND", "aussie": "AUS", "aussies": "AUS", "australian": "AUS", "english": "ENG", "kiwis": "NZ", "kiwi": "NZ"}.items():
-        if code in (st.fixture.home, st.fixture.away):
-            teams[demonym] = code
-    players: list[str] = []
-    team = None
-    for w in words:
-        base = w.removesuffix("'s").rstrip("'-")
-        if base in names:
-            if names[base] not in players:
-                players.append(names[base])
-        elif base in teams:
-            team = teams[base]
-        elif not (base in KNOWN or w in KNOWN or base.isdigit() or re.sub(r"[^a-z]", "", base) in KNOWN):
-            return []
+    q = _plain(question)
+    kinds = [kind for _, kind in read(q, st)]
+    if "unknown" in kinds or "plain" in kinds:
+        return []
+    players = [k for k in dict.fromkeys(kinds) if _is_player(k)]
+    team = next((k for k in reversed(kinds) if k in TEAMS), None)
     if players:
         ids = []
         for pid in players[:3]:
@@ -147,7 +209,7 @@ def by_rules(question: str, st: MatchState, facts: dict[str, str]) -> list[str]:
             batting = re.search(r"\bbat|\bruns?\b|scor|strike|six|four|bound|out\b", q)
             ids += [f"bowl:{pid}"] if bowling and not batting else [f"bat:{pid}"] if batting or f"bowl:{pid}" not in facts else [f"bat:{pid}", f"bowl:{pid}"]
         return [i for i in ids if i in facts][:3]
-    if m := re.search(r"\bover (?:number |no\.? )?(\d{1,2})\b|\b(\d{1,2})(?:st|nd|rd|th) over\b", q):
+    if m := OVER.search(q):
         n = int(m[1] or m[2])
         order = [i for i in st.innings if team is None or i.batting == team]
         return [k for k in (f"over:{i.number}:{n}" for i in reversed(order)) if k in facts][:1]
@@ -171,36 +233,65 @@ def by_rules(question: str, st: MatchState, facts: dict[str, str]) -> list[str]:
     return []
 
 
+def fits(fact: str, q: str, words: list[tuple[str, str]]) -> bool:
+    """Whether a fact the model picked is about the player, or the over, that the question names."""
+    kind, *rest = fact.split(":")
+    if kind == "over":
+        asked = OVER.search(q)
+        return not asked or int(asked[1] or asked[2]) == int(rest[1])
+    if kind not in ("bat", "bowl"):
+        return True
+    kinds = [k for _, k in words]
+    if rest[0] not in kinds:  # fine for "has anyone scored a fifty", not for a question about somebody else
+        return not any(k == "unknown" or _is_player(k) for k in kinds)
+    # "Shubman Gill" is not our Jaspreet Gill: beside the name there may be no word we do not know.
+    return not any("unknown" in kinds[max(0, i - 1):i + 2] for i, k in enumerate(kinds) if k == rest[0])
+
+
+@dataclass(frozen=True)
+class Pick:
+    facts: list[str]
+    stranger: bool = False  # the question names a person, team or place from outside this match
+
+
 PATIENCE = 4  # seconds. A fan, or a test with a 5 second limit, gets the rules' answer when the AI is later than this
 REMEMBER, REMEMBER_REFUSAL = 300, 60  # seconds
-_known: dict[tuple, tuple[float, list[str]]] = {}
-_asking: dict[tuple, asyncio.Task[list[str] | None]] = {}
+_known: dict[tuple, tuple[float, Pick]] = {}
+_asking: dict[tuple, asyncio.Task[Pick | None]] = {}
 
 
-async def _ask_model(key: tuple, question: str, facts: dict[str, str]) -> list[str] | None:
-    out = await llm.ask_json(SYSTEM, {"question": question, "facts": facts}, use=llm.smart, timeout=PATIENCE, hedge=1)
+async def _ask_model(key: tuple, question: str, st: MatchState, facts: dict[str, str]) -> Pick | None:
+    q = _plain(question)
+    words = read(q, st)
+    unknown = [w for w, kind in words if kind == "unknown"]
+    out = await llm.ask_json(SYSTEM, {"question": question, "unknown_words": unknown, "facts": facts}, use=llm.smart, timeout=PATIENCE, hedge=1)
     if out is None or out.get("blocked"):
         return None
-    listed = out.get("facts") if isinstance(out.get("facts"), list) else []
-    picked = [i for i in listed if isinstance(i, str) and i in facts][:3] if out.get("answerable") is True else []
+
+    def strings(field: str) -> list[str]:
+        return [x for x in out[field] if isinstance(x, str)] if isinstance(out.get(field), list) else []
+    if {_base(w) for name in strings("names") for w in WORD.findall(_plain(name))} & set(unknown):
+        pick = Pick([], stranger=True)
+    else:
+        pick = Pick([i for i in strings("facts") if i in facts and fits(i, q, words)][:3] if out.get("answerable") is True else [])
     if len(_known) > 500:
         _known.clear()
-    _known[key] = (time.monotonic() + (REMEMBER if picked else REMEMBER_REFUSAL), picked)
-    return picked
+    _known[key] = (time.monotonic() + (REMEMBER if pick.facts else REMEMBER_REFUSAL), pick)
+    return pick
 
 
-async def choose(question: str, st: MatchState, facts: dict[str, str]) -> list[str] | None:
-    """Which facts the model picks, [] if it finds none that answer, None if it did not reply.
+async def choose(question: str, st: MatchState, facts: dict[str, str]) -> Pick | None:
+    """Which facts the model picks, none if it finds nothing that answers, None if it did not reply.
 
     Fans ask the same things at the same moments, so a pick is shared by everybody asking and kept for a
     few minutes. Only ids are kept. The sentences, and every number in them, are made afresh each time.
     """
     key = (st.fixture.id, st.round, st.current.number, st.current.done, " ".join(re.findall(r"\w+", question.lower())))
-    until, picked = _known.get(key, (0.0, []))
-    if until > time.monotonic() and all(i in facts for i in picked):
-        return picked
+    until, pick = _known.get(key, (0.0, Pick([])))
+    if until > time.monotonic() and all(i in facts for i in pick.facts):
+        return pick
     if key not in _asking:
-        _asking[key] = asyncio.create_task(_ask_model(key, question, facts))
+        _asking[key] = asyncio.create_task(_ask_model(key, question, st, facts))
         _asking[key].add_done_callback(lambda _: _asking.pop(key, None))
     return await asyncio.shield(_asking[key])  # the others still want it if this fan goes away
 
@@ -208,11 +299,13 @@ async def choose(question: str, st: MatchState, facts: dict[str, str]) -> list[s
 async def answer(question: str, st: MatchState, previous: dict[str, Any] | None) -> dict[str, Any]:
     facts = F.build(st, previous)
     rules = by_rules(question, st, facts)
-    source, chosen = "rules", rules
+    source, chosen, refusal = "rules", rules, REFUSAL
     if llm.worth_a_try(llm.smart):
-        picked = await choose(question, st, facts)
+        pick = await choose(question, st, facts)
         # If the model gives up on a question the rules fully understand, the rules win.
-        if picked or (picked is not None and not rules):
-            source, chosen = "ai", picked
-    return {"answer": " ".join(facts[i] for i in chosen) if chosen else REFUSAL, "answered": bool(chosen),
+        if pick and (pick.facts or not rules):
+            source, chosen = "ai", pick.facts
+            if pick.stranger:
+                refusal = STRANGER.format(home=TEAMS[st.fixture.home].name, away=TEAMS[st.fixture.away].name)
+    return {"answer": " ".join(facts[i] for i in chosen) if chosen else refusal, "answered": bool(chosen),
             "facts": chosen, "source": source, "asOf": {"seq": st.last_seq, "over": st.balls[-1]["label"] if st.balls else None}}
