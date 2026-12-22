@@ -26,7 +26,16 @@ _WORDS = re.compile(r"\b(" + "|".join([
     r"ra+ndi+\w*", r"lau+nd\w?", r"lu+nd", r"lo+d+[ae]", r"lavd\w*", r"kutt[aei]y?a?", r"kamin[aei]y?a?", r"suar", r"saala kutta", r"bsdk", r"tatt[iy]", r"jhaa?tu?", r"m(c|kc)", r"bkl",
 ]) + r")\b", re.I)
 _PHRASES = re.compile(r"\b(kill (your ?self|him|her|them all|you)|(i|we)('| wi)?ll (kill|find|hurt|beat) (you|u|him|her)|go die|hope (you|he|she|they) dies?|rape|"
-                      r"(you|u|ur|you're|you are|he is|she is) (an? )?(\w+ )?(idiot|moron|stupid|trash|garbage|pathetic|loser|dumb|scum|worthless|ugly)|shut up (you|idiot)|mar ja+)\b", re.I)
+                      r"(you|u|ur|you're|you are|he is|she is) (an? )?(\w+ )?(idiot|moron|stupid|trash|garbage|pathetic|loser|dumb|scum|worthless|ugly)|shut up (you|idiot)|mar ja+|"
+                      # threats
+                      r"know where (you|u) live|watch (your|ur) back|(i am|i'm|im|we're|we are) (gonna|going to|coming to) (kill|hurt|beat|find|get) (you|u|him|her)|"
+                      # telling people they do not belong
+                      r"go back to (your|ur) (own )?(country|village|home ?land|state)|go (back )?to pakistan|(your|ur) kind (don'?t|do not|should|are|must)|(your|ur) people (don'?t|do not) belong|"
+                      # insults aimed at a person, in Hinglish
+                      r"(teri|tumhari|apni) aukaa?t|do kaudi|teri (maa?|be?he?n)|ullu k[aei] pat+h[aei]|gadh[ae] (hai|ho)|tu gadh[ae])\b", re.I)
+# Links, and "message me for sure profits". A gripe such as "this match is fixed" is fine.
+_SPAM = re.compile(r"https?://|www\.|\b(t|wa)\.me/|\b(dm|message|whatsapp|telegram|contact|call) (me|us|now|at|on)\b.*\b(tips?|profit|bet(s|ting)?|earn|win|cash|fix(ed|ing))|"
+                   r"\b(guaranteed|sure.?shot|100 ?%) (profit|returns?|winnings?|tips?)\b|\bfix(ed|ing) (tips?|reports?)\b", re.I)
 _HINDI = re.compile(r"(मादरचोद|बहनचोद|भेनचोद|चूतिया|चुतिया|भोसड़ी|गांडू|हरामी|हरामज़ादा|रंडी|कुत्ते|कमीने)")
 _LEET = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i", "|": "i", "*": "", "€": "e"})
 _HARMLESS = re.compile(r"^[\s\d\W_]*$")
@@ -43,15 +52,15 @@ def _variants(text: str) -> list[str]:
 
 
 def blocked_by_rules(text: str) -> bool:
-    return bool(_HINDI.search(text)) or any(_WORDS.search(v) or _PHRASES.search(v) for v in _variants(text))
+    return bool(_HINDI.search(text) or _SPAM.search(text)) or any(_WORDS.search(v) or _PHRASES.search(v) for v in _variants(text))
 
 
 async def check(text: str) -> tuple[bool, str]:
     """(allowed, decided by)."""
     if blocked_by_rules(text):
         return False, "rules"
-    if llm.available and not _HARMLESS.match(text):
-        out = await llm.ask_json(SYSTEM, {"message": text}, fast=True, timeout=1.8)
+    if llm.worth_a_try and not _HARMLESS.match(text):
+        out = await llm.ask_json(SYSTEM, {"message": text}, fast=True, timeout=1.8, hedge=0.7)
         if out is not None and isinstance(out.get("allow"), bool):
             return out["allow"], "ai"
     return True, "rules"

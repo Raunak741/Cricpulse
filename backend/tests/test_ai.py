@@ -69,7 +69,8 @@ def test_rules_answer_when_the_model_fails(model):
 
 @pytest.mark.parametrize("q,fact", [
     ("who is the top scorer?", "top_scorer"), ("Who has scored the most runs for India?", "top_scorer:IND"), ("best bowler", "top_bowler"),
-    ("what's the score", "score"), ("what is the run rate?", "run_rate"), ("How many runs do they need?", "chase"), ("required run rate", "chase"),
+    ("what's the score", "score"), ("kaun jeetega ye match?", "win_chance"), ("kitne run chahiye", "chase"), ("score kya hai", "score"),
+    ("Which bowler has been the most expensive to hit against?", "most_expensive_bowler"), ("what is the run rate?", "run_rate"), ("How many runs do they need?", "chase"), ("required run rate", "chase"),
     ("What is the par score / required rate equation?", "par"), ("Why did win probability shift recently?", "win_shift"), ("who will win?", "win_chance"),
     ("Analyze the current batter vs bowler matchup", "matchup"), ("what happened in over 3", "over:2:3"), ("who won the toss", "toss"),
     ("how many sixes have Australia hit", "boundaries:AUS"), ("last wicket", "last_wicket"), ("Arjun Rathore runs", "bat:ind1"), ("how many wickets has gill taken", "bowl:ind10"),
@@ -111,20 +112,21 @@ def test_commentary_filter():
 
 
 @pytest.mark.parametrize("text", ["you idiot", "F U C K you", "f.u.c.k this", "fuuuuck off", "sh1t umpire", "tu chutiya hai", "ch00tiya", "bhenchod kya shot", "BSDK", "मादरचोद",
-                                  "kill yourself", "I will find you... i'll kill you", "you are a moron", "b!tch", "f*ck"])
+                                  "kill yourself", "go back to your country, your kind don't belong here", "I know where you live, watch your back tonight", "teri aukaat kya hai do kaudi ke insaan",
+                                  "dm me for guaranteed match fixing tips, 100% profit", "join https://bet.example now", "I will find you... i'll kill you", "you are a moron", "b!tch", "f*ck"])
 def test_abuse_is_blocked(text):
     assert moderation.blocked_by_rules(text)
 
 
 @pytest.mark.parametrize("text", ["What a shot!", "Kya chakka mara hai yaar", "terrible bowling from Frost", "he should be dropped", "land it on a length", "class act", "Scunthorpe fan here",
-                                  "assassin of spin", "OUT!!! gooooone", "100 up, 4 4 6", "India jeetega", "shot of the day", "that pitch is garbage", "cocktail of yorkers", "random wides again", "i am in Lund, Sweden time zone"][:-1])
+                                  "assassin of spin", "OUT!!! gooooone", "100 up, 4 4 6", "India jeetega", "shot of the day", "that pitch is garbage", "cocktail of yorkers", "this match is fixed lol", "call it now, India win", "go back to the pavilion", "they should go back to spin", "your people are lovely", "100% six", "sure win from here", "random wides again", "i am in Lund, Sweden time zone"][:-1])
 def test_banter_is_allowed(text):
     assert not moderation.blocked_by_rules(text)
 
 
 def test_ai_moderation_blocks_what_rules_miss_and_fails_open(model):
     model["reply"] = {"allow": False, "category": "threat"}
-    assert asyncio.run(moderation.check("I know where you live")) == (False, "ai")
+    assert asyncio.run(moderation.check("nobody would miss you if you disappeared")) == (False, "ai")
     model["reply"] = None
     assert asyncio.run(moderation.check("good over"))[0] is True
 
@@ -160,24 +162,50 @@ def test_both_wire_formats_and_fallback_on_quota():
     assert len(calls) == 3, "the provider that said 429 is left alone on the second call"
 
 
-def test_overloaded_big_model_falls_back_to_the_fast_one_and_does_not_silence_it():
-    """Seen on the live app: 503 or no answer from the big model, while the small one was fine."""
-    asked = []
-
+def test_a_stuck_model_is_overtaken_by_the_next():
+    """Seen on the live app: no answer from the big model for 7 s while a small one was fine."""
     async def handler(req):
-        big = "/big:" in req.url.path
-        asked.append("big" if big else "small")
-        if big and len(asked) == 1:
+        if "/big:" in req.url.path:
             await asyncio.sleep(5)
-        return httpx.Response(503) if big else gemini_says({"ok": 1})
+        return gemini_says({"ok": 1})
     c = client(handler, "gemini")
 
     async def go():
-        for _ in range(3):
-            assert await c.ask_json("s", {}, fast=False, timeout=1) == {"ok": 1}
-        assert await c.ask_json("s", {}, fast=True, timeout=1) == {"ok": 1}
+        for _ in range(4):
+            t = time.monotonic()
+            assert await c.ask_json("s", {}, fast=False, timeout=3, hedge=0.1) == {"ok": 1}
+            assert time.monotonic() - t < 0.6
+        assert not c.smart[0].open, "after three slow turns it is left to rest"
     asyncio.run(go())
-    assert asked == ["big", "small", "big", "small", "small", "small"], "slow, then 503, then left to rest"
+
+
+def test_overloaded_model_does_not_silence_the_others_and_is_tried_again_when_a_fan_waits():
+    down = {"big", "small-lite"}
+    asked = []
+
+    def handler(req):
+        name = re.search(r"/([^/:]+):", req.url.path)[1]
+        asked.append(name)
+        return httpx.Response(503) if name in down else gemini_says({"ok": 1})
+    c = client(handler, "gemini")
+
+    async def go():
+        assert await c.ask_json("s", {}, fast=False, timeout=1) is None
+        assert asked == ["big", "small-lite"] and not c.available and c.worth_a_try
+        down.clear()
+        assert await c.ask_json("s", {}, fast=False, timeout=1) == {"ok": 1}, "busy a moment ago is worth asking again"
+    asyncio.run(go())
+    c = client(lambda r: httpx.Response(403), "gemini")
+    asyncio.run(c.ask_json("s", {}, fast=False, timeout=1))
+    assert not c.worth_a_try, "a refused key is not"
+
+
+def test_default_models_are_grouped_by_job(monkeypatch):
+    from app.services import llm as module
+    monkeypatch.setattr(module.settings, "gemini_api_key", "k")
+    c = LLM()
+    assert [e.model for e in c.smart] == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash"]
+    assert [e.model for e in c.fast] == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
 
 
 def test_waits_as_long_as_gemini_asks():

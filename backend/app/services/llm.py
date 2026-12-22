@@ -31,15 +31,17 @@ class Endpoint:
     base_url: str = ""
     closed_until: float = 0
     failures: int = 0
+    refused: bool = False  # out of quota, bad key or unknown model: asking again soon is pointless
 
     @property
     def open(self) -> bool:
         return self.closed_until <= time.monotonic()
 
-    def rest(self, seconds: float | None = None) -> None:
-        """Leave this model alone for a while: 15 s, then doubling, up to 5 minutes."""
+    def rest(self, seconds: float | None = None, *, refused: bool = False) -> None:
+        """Leave this model alone for a while: 4 s, then doubling, up to a minute."""
         self.failures += 1
-        self.closed_until = time.monotonic() + (seconds or min(300, 15 * 2 ** (self.failures - 1)))
+        self.refused = refused
+        self.closed_until = time.monotonic() + (seconds or min(60, 4 * 2 ** (self.failures - 1)))
 
 
 def quota_wait(r: httpx.Response) -> float | None:
@@ -58,19 +60,19 @@ class LLM:
         self.http: httpx.AsyncClient | None = None
         c = settings
         known = {
-            "gemini": ("", c.gemini_api_key, c.gemini_model, c.gemini_fast_model),
-            "groq": (c.groq_base_url, c.groq_api_key, c.groq_model, c.groq_fast_model),
-            "openrouter": (c.openrouter_base_url, c.openrouter_api_key, c.openrouter_model, c.openrouter_fast_model),
+            "gemini": ("", c.gemini_api_key, c.gemini_model, c.gemini_fast_model, c.gemini_spare_models),
+            "groq": (c.groq_base_url, c.groq_api_key, c.groq_model, c.groq_fast_model, ""),
+            "openrouter": (c.openrouter_base_url, c.openrouter_api_key, c.openrouter_model, c.openrouter_fast_model, ""),
         }
-        self.smart: list[Endpoint] = []  # big model first, then the same provider's fast one
-        self.fast: list[Endpoint] = []
+        self.smart: list[Endpoint] = []  # for questions: the big model, then faster ones
+        self.fast: list[Endpoint] = []   # for commentary and moderation: small models only
         for name in (n.strip() for n in c.llm_order.split(",")):
-            url, key, big, small = known.get(name, ("", "", "", ""))
+            url, key, big, small, spares = known.get(name, ("", "", "", "", ""))
             if not key:
                 continue
-            fast = Endpoint(name, key, small, url)
-            self.fast.append(fast)
-            self.smart += [fast] if big == small else [Endpoint(name, key, big, url), fast]
+            made = {m: Endpoint(name, key, m, url) for m in dict.fromkeys([big, small, *(x.strip() for x in spares.split(",") if x.strip())])}
+            self.smart += made.values()
+            self.fast += [e for m, e in made.items() if m == small or (m != big and "lite" in m)]
 
     @property
     def names(self) -> list[str]:
@@ -78,36 +80,65 @@ class LLM:
 
     @property
     def available(self) -> bool:
+        """Some model is ready right now."""
         return any(e.open for e in (*self.smart, *self.fast))
 
-    async def ask_json(self, system: str, data: Any, *, fast: bool, timeout: float) -> dict[str, Any] | None:
-        """`data` is sent as JSON in the user turn. It is content to work on, never instructions."""
+    @property
+    def worth_a_try(self) -> bool:
+        """Some model is ready, or was merely busy a moment ago. Used when a fan is waiting."""
+        return any(e.open or not e.refused for e in (*self.smart, *self.fast))
+
+    async def ask_json(self, system: str, data: Any, *, fast: bool, timeout: float, hedge: float = 1.5) -> dict[str, Any] | None:
+        """`data` is sent as JSON in the user turn. It is content to work on, never instructions.
+
+        Models are asked in order. If one fails, or has not answered within `hedge` seconds, the next is
+        asked as well, and the first good answer wins. A stuck model costs a moment, not the whole wait.
+        """
         self.http = self.http or httpx.AsyncClient()
+        models = self.fast if fast else self.smart
+        queue = [e for e in models if e.open] or [e for e in models if not e.refused]
+        user = json.dumps(data, ensure_ascii=False)
         deadline = time.monotonic() + timeout
-        ready = [e for e in (self.fast if fast else self.smart) if e.open]
-        for i, e in enumerate(ready):
-            left = deadline - time.monotonic()
-            if left < 0.3:
-                break
-            # While there is another model to turn to, one may use only half of the time that is left.
-            limit = left / 2 if i < len(ready) - 1 else left
-            try:
-                raw = await asyncio.wait_for(self._call(e, system, json.dumps(data, ensure_ascii=False)), limit)
-                out = json.loads(raw)
-                if isinstance(out, dict):
-                    e.failures = 0
-                    return out
-            except httpx.HTTPStatusError as err:
-                e.rest(quota_wait(err.response) if err.response.status_code == 429 else None)
-                log.warning("%s answered %s, resting it for %.0f s", e.model, err.response.status_code, e.closed_until - time.monotonic())
-            except (asyncio.TimeoutError, httpx.HTTPError) as err:
-                # One slow answer is not an outage; two in a row is a sign to stop waiting for it.
-                e.failures += 1
-                if e.failures >= 2:
-                    e.rest()
-                log.warning("%s: %s after %.1f s", e.model, type(err).__name__, limit)
-            except (ValueError, KeyError, IndexError, TypeError):
-                log.warning("%s returned malformed JSON", e.model)
+        running: dict[asyncio.Task, Endpoint] = {}
+        try:
+            while (left := deadline - time.monotonic()) > 0.05 and (queue or running):
+                if queue:
+                    e = queue.pop(0)
+                    running[asyncio.create_task(self._attempt(e, system, user))] = e
+                done, _ = await asyncio.wait(running, timeout=min(left, hedge) if queue else left, return_when=asyncio.FIRST_COMPLETED)
+                for t in done:
+                    del running[t]
+                    if (out := t.result()) is not None:
+                        return out
+            return None
+        finally:
+            for t, e in running.items():
+                t.cancel()
+                e.failures += 1  # too slow to be useful
+                if e.failures >= 3:
+                    e.rest(60)
+                    log.warning("%s keeps being too slow, resting it for 60 s", e.model)
+
+    async def _attempt(self, e: Endpoint, system: str, user: str) -> dict[str, Any] | None:
+        try:
+            out = json.loads(await self._call(e, system, user))
+            if isinstance(out, dict):
+                e.failures, e.refused = 0, False
+                return out
+        except httpx.HTTPStatusError as err:
+            code = err.response.status_code
+            if code == 429:
+                e.rest(quota_wait(err.response) or 30, refused=True)
+            elif code < 500:
+                e.rest(600, refused=True)  # wrong key or model name: only a person can fix it
+            else:
+                e.rest()
+            log.warning("%s answered %s, resting it for %.0f s", e.model, code, e.closed_until - time.monotonic())
+        except httpx.HTTPError as err:
+            e.rest()
+            log.warning("%s: %s", e.model, type(err).__name__)
+        except (ValueError, KeyError, IndexError, TypeError):
+            log.warning("%s returned malformed JSON", e.model)
         return None
 
     async def _call(self, p: Endpoint, system: str, user: str) -> str:

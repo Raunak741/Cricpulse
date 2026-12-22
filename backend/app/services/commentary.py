@@ -108,7 +108,7 @@ def plain_line(b: Ball) -> str:
     elif b["runs"] == 0:
         body = rng.choice([f"{bowl} wins that one.", f"Nothing doing for {bat}.", "Good, tight bowling.", f"{bat} has to wait. {b['batterScore']['runs']} from {b['batterScore']['balls']} now."])
     else:
-        body = rng.choice([f"{now}, and the scoreboard keeps ticking.", f"{b['overRuns']} off the over so far.", f"{TEAMS[b['battingTeam']].name} move to {s['runs']}/{s['wickets']}.", f"Easy running. {now}."])
+        body = rng.choice([f"{now}, and the scoreboard keeps ticking.", f"{b['overRuns']} off the over so far." if b["overRuns"] > b["runs"] else f"Off the mark for the over. {now}.", f"{TEAMS[b['battingTeam']].name} move to {s['runs']}/{s['wickets']}.", f"Easy running. {now}."])
     if s["need"] and s["ballsLeft"] <= 30 and b["isLegal"]:
         body += f" {s['need']} needed from {s['ballsLeft']}."
     return body
@@ -168,7 +168,7 @@ class Commentator:
 
     async def _improve(self, balls: list[Ball]) -> None:
         try:
-            out = await llm.ask_json(SYSTEM, {"balls": [ball_facts(b) for b in balls]}, fast=True, timeout=9)
+            out = await llm.ask_json(SYSTEM, {"balls": [ball_facts(b) for b in balls]}, fast=True, timeout=9, hedge=3)
             by_seq, rows = {b["seq"]: b for b in balls}, {}
             for row in (out or {}).get("lines") or []:
                 if isinstance(row, dict) and row.get("seq") in by_seq and isinstance(row.get("text"), str):

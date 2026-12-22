@@ -173,6 +173,8 @@ def build(st: MatchState, previous: dict[str, Any] | None = None) -> dict[str, s
     tight = [(x, c) for x, c in attack if x.balls >= 6]
     if tight:
         x, code = min(tight, key=lambda y: run_rate(y[0].runs, y[0].balls))
+        loose, side = max(tight, key=lambda y: run_rate(y[0].runs, y[0].balls))
+        f["most_expensive_bowler"] = f"{loose.name} of {T(side)} has been the most expensive bowler, at {run_rate(loose.runs, loose.balls)} an over ({plural(loose.runs)} in {overs_text(loose.balls)} overs)."
         f["best_economy"] = f"{x.name} of {T(code)} has been the most economical bowler, at {run_rate(x.runs, x.balls)} an over."
     six, code = max(everyone, key=lambda x: x[0].sixes)
     if six.sixes:
