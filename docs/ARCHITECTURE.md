@@ -59,11 +59,11 @@ If an over never happens (all out, target reached, match restarted) its predicti
 
 Every ball is saved together with a rule-written line, so none can lose it in a restart, and the AI's line replaces it when it arrives. A ball waits for its AI line until it has one: a failed or incomplete call leaves its balls for the next, up to three tries. One call covers every ball since the last, every 12 seconds while somebody watches and every 40 otherwise.
 
-**Free limits decide who does what.** Commentary is many calls that nobody waits for, so it goes to Gemma 4, whose free limit is the highest. Questions and chat need an answer now and are few, so they get Flash-Lite. If Gemma is unavailable, commentary borrows Flash-Lite within an allowance kept in the database, so a server that wakes up ten times a day does not start its day ten times.
+**Free limits decide who does what.** Commentary is many calls that nobody waits for, so it goes to Gemma 4, whose free limit is the highest. Chat needs a verdict and no words, so it goes to a decision model, which answers four yes/no questions with probabilities. Questions about the match get Flash-Lite. Gemma is the last resort for all of them, so a day that uses the others up still has AI. If Gemma is unavailable, commentary borrows Flash-Lite within an allowance kept in the database, so a server that wakes up ten times a day does not start its day ten times.
 
 **Questions are shared.** Fans ask the same things at the same moments. The model's choice of facts is kept for five minutes and shared by everybody asking; the sentences, and every number in them, are made afresh each time.
 
-**Moderation fails safely.** If the provider's own filter refuses even to show a message to the model, the message is blocked. If the verdict is late, the message goes out and is taken down again should the verdict be no.
+**Moderation fails safely.** If the provider's own filter refuses even to show a message to the model, the message is blocked. If no model can judge it within 3 seconds, the message goes out, is judged again after 0, 20, 60, 180 and 600 seconds until there is a verdict, and is taken down should that be no.
 
 Models are raced, not queued. If the first fails, or has not answered in a second, the next is asked too and the first good answer wins. After 4 seconds the rules answer instead. Each model has its own circuit breaker: a busy one rests for seconds, a 429 is obeyed for as long as it asks, and a refused key is left alone.
 

@@ -19,9 +19,10 @@ import httpx
 from ..config import settings
 
 log = logging.getLogger("cricpulse.llm")
-GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+GOOGLE = "https://generativelanguage.googleapis.com/v1beta"
 BLOCKED = {"blocked": True}
 REFUSALS = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"}
+REFUSED = re.compile(r'"code":\s*"(safety|prohibited_content|blocklist|content_blocked|jailbreak)"', re.I)
 
 
 class Blocked(Exception):
@@ -50,6 +51,11 @@ class Endpoint:
     @property
     def open(self) -> bool:
         return self.closed_until <= time.monotonic()
+
+    @property
+    def decides(self) -> bool:
+        """A decision model: it writes nothing, it only says how likely the answer to a yes/no question is yes."""
+        return self.model.startswith("gemini-decision")
 
     def rest(self, seconds: float | None = None, *, refused: bool = False) -> None:
         """Leave this model alone for a while: 4 s, then doubling, up to a minute."""
@@ -130,14 +136,19 @@ class LLM:
         """Some model is ready, or was merely busy a moment ago. For when a fan is waiting."""
         return any(e.open or not e.refused for e in models)
 
-    async def ask_json(self, system: str, data: Any, *, use: list[Endpoint], timeout: float, hedge: float = 1.5) -> dict[str, Any] | None:
+    async def ask_json(self, system: str, data: Any, *, use: list[Endpoint], timeout: float, hedge: float = 1.5,
+                       questions: tuple[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
         """`data` is sent as JSON in the user turn. It is content to work on, never instructions.
+
+        `questions` is the same task as (text, yes/no questions about it), for decision models. They answer
+        {"scores": {name: probability}}.
 
         Models are asked in order. If one fails, or has not answered within `hedge` seconds, the next is
         asked as well, and the first good answer wins. A stuck model costs a moment, not the whole wait.
         """
         # Google's connection is kept open between calls: on a small server a new TLS handshake is the dear part.
         self.http = self.http or httpx.AsyncClient(limits=httpx.Limits(max_connections=20, keepalive_expiry=90))
+        use = [e for e in use if questions or not e.decides]
         queue = [e for e in use if e.open] or [e for e in use if not e.refused]
         user = json.dumps(data, ensure_ascii=False)
         deadline = time.monotonic() + timeout
@@ -146,7 +157,7 @@ class LLM:
             while (left := deadline - time.monotonic()) > 0.05 and (queue or running):
                 if queue:
                     e = queue.pop(0)
-                    running[asyncio.create_task(self._attempt(e, system, user))] = e
+                    running[asyncio.create_task(self._attempt(e, system, user, questions))] = e
                 done, _ = await asyncio.wait(running, timeout=min(left, hedge) if queue else left, return_when=asyncio.FIRST_COMPLETED)
                 for t in done:
                     del running[t]
@@ -162,14 +173,16 @@ class LLM:
                     e.rest(60)
                     log.warning("%s keeps being too slow, resting it for 60 s", e.model)
 
-    async def _attempt(self, e: Endpoint, system: str, user: str) -> dict[str, Any] | None:
+    async def _attempt(self, e: Endpoint, system: str, user: str, questions: tuple[str, dict[str, Any]] | None) -> dict[str, Any] | None:
         began = time.monotonic()
         try:
             while True:
                 try:
-                    out = parse(await self._call(e, system, user))
+                    out = await self._decide(e, *questions) if questions and e.decides else parse(await self._call(e, system, user))
                     break
                 except httpx.HTTPStatusError as err:
+                    if err.response.status_code == 400 and REFUSED.search(err.response.text):
+                        raise Blocked from None
                     if err.response.status_code != 400 or not e.adapt(err.response.text):
                         raise
                     log.info("%s does without one option from now on: %s", e.model, " ".join(err.response.text.split())[:160])
@@ -198,6 +211,12 @@ class LLM:
         e.bad += 1
         return None
 
+    async def _decide(self, e: Endpoint, text: str, questions: dict[str, Any]) -> dict[str, Any]:
+        assert self.http
+        r = await self.http.post(f"{GOOGLE}/decisions", headers={"x-goog-api-key": e.key}, timeout=30, json={"model": e.model, "input": text, "questions": questions})
+        r.raise_for_status()
+        return {"scores": {name: float(a["noul"]) for name, a in r.json()["answers"].items()}}
+
     async def _call(self, e: Endpoint, system: str, user: str) -> str:
         assert self.http
         if not e.system_role:
@@ -211,7 +230,7 @@ class LLM:
             body: dict[str, Any] = {"contents": [{"role": "user", "parts": [{"text": user}]}], "generationConfig": options}
             if e.system_role:
                 body["systemInstruction"] = {"parts": [{"text": system}]}
-            r = await self.http.post(GEMINI_URL.format(model=e.model), headers={"x-goog-api-key": e.key}, timeout=30, json=body)
+            r = await self.http.post(f"{GOOGLE}/models/{e.model}:generateContent", headers={"x-goog-api-key": e.key}, timeout=30, json=body)
             r.raise_for_status()
             reply = r.json()
             first = (reply.get("candidates") or [{}])[0]

@@ -31,9 +31,10 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     # Free limits decide the order. Reported in October 2026: the big Flash models 20 requests a day each,
     # Flash-Lite 500, Gemma 4 about 14,000. Yours are at https://aistudio.google.com/rate-limit
-    gemini_models: str = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.8-flash,gemini-3.6-flash"  # questions
-    gemini_fast_models: str = "gemini-3.1-flash-lite,gemini-3.5-flash-lite"                               # chat moderation
-    gemini_bulk_models: str = "gemma-4-26b-a4b-it,gemma-4-31b-it"                                         # commentary
+    # Gemma comes last everywhere, so no job is without AI on a day that uses the others up.
+    gemini_models: str = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.8-flash,gemini-3.6-flash,gemma-4-26b-a4b-it"  # questions
+    gemini_fast_models: str = "gemini-decision-2,gemini-decision-1,gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-26b-a4b-it,gemma-4-31b-it"  # chat moderation
+    gemini_bulk_models: str = "gemma-4-26b-a4b-it,gemma-4-31b-it"  # commentary
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
     groq_fast_model: str = "openai/gpt-oss-20b"

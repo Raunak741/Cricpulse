@@ -186,10 +186,43 @@ def test_a_late_verdict_still_takes_the_message_down(model, monkeypatch):
     async def take_down(r, message_id):
         down.append(message_id)
     monkeypatch.setattr(social, "take_down", take_down)
-    for reply in ({"allow": True}, None, {"allow": False}):
-        model["reply"] = reply
+    monkeypatch.setattr(social, "WAITS", (0, 0, 0))
+    monkeypatch.setattr(social, "_looking", asyncio.Semaphore(2))
+    for replies, taken in (([{"allow": True}], []), ([None, None, None], []), ([None, None, {"allow": False}], [7])):  # it keeps asking until it hears
+        down.clear()
+        model["reply"] = lambda _, it=iter(replies): next(it)
         asyncio.run(social.second_look(None, 7, "words"))
-    assert down == [7]
+        assert down == taken
+
+
+def test_a_decision_model_judges_by_probability_and_its_refusal_means_blocked():
+    asked = []
+
+    def handler(req):
+        body = json.loads(req.content)
+        asked.append(body)
+        assert req.url.path.endswith("/v1beta/decisions") and body["model"] == "gemini-decision-2" and set(body["questions"]) == {"abuse", "threat", "hate", "unwanted"}
+        if "vile" in body["input"]:
+            return httpx.Response(400, json={"error": {"code": "prohibited_content", "message": "Request blocked"}})
+        return httpx.Response(200, json={"answers": {k: {"type": "noul", "noul": 0.93 if k == "threat" and "bat" in body["input"] else 0.04, "confidence": 0.9} for k in body["questions"]}})
+    c = LLM()
+    c.fast = [Endpoint("gemini", "k", "gemini-decision-2")]
+    c.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    async def go():
+        moderation_llm, moderation.llm = moderation.llm, c
+        try:
+            return [await moderation.check(t) for t in ("well played", "someone should teach you a lesson with a bat", "something vile")]
+        finally:
+            moderation.llm = moderation_llm
+    assert asyncio.run(go()) == [(True, "ai"), (False, "ai"), (False, "ai")]
+    assert asked[0]["input"] == "well played" and c.fast[0].open, "a refusal is an answer, not a failure"
+
+
+def test_decision_models_are_not_asked_to_write():
+    c = client(lambda r: gemini_says({"ok": 1}), "gemini")
+    c.fast.insert(0, Endpoint("gemini", "k", "gemini-decision-2"))
+    assert asyncio.run(c.ask_json("s", {}, use=c.fast, timeout=3)) == {"ok": 1} and c.fast[0].good == 0
 
 
 def test_old_messages_are_rechecked_when_chat_is_read(monkeypatch):
@@ -285,10 +318,10 @@ def test_models_are_grouped_by_job_and_shared(monkeypatch):
     from app.services import llm as module
     monkeypatch.setattr(module.settings, "gemini_api_key", " k\n")
     c = LLM()
-    assert [e.model for e in c.smart] == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"], "20 free calls a day are kept for when the others are busy"
-    assert [e.model for e in c.fast] == ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"] and all(e.model.startswith("gemma-4") for e in c.bulk)
-    assert c.fast[1] is c.smart[0], "one breaker per model, whoever asks"
-    assert {e.key for e in c.everyone} == {"k"} and len(c.everyone) == 6
+    assert [e.model for e in c.smart][:2] == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"], "the big ones allow 20 free calls a day, so they come later"
+    assert c.fast[0].decides and all(e.model.startswith("gemma-4") for e in c.bulk)
+    assert c.bulk[0] is c.smart[-1] and c.bulk[0] in c.fast, "one breaker per model, whoever asks, and Gemma as the last resort for every job"
+    assert {e.key for e in c.everyone} == {"k"} and len(c.everyone) == 8
 
 
 def test_a_model_that_lacks_an_option_is_asked_again_without_it():

@@ -1,6 +1,7 @@
 """Fan chat and private rooms."""
 from __future__ import annotations
 
+import asyncio
 import secrets
 from typing import Annotated, Any
 
@@ -69,9 +70,20 @@ async def take_down(r: Runner, message_id: int) -> bool:
     return True
 
 
+WAITS = (0, 20, 60, 180, 600)  # seconds before each try: a limit per minute is over by the third, an outage perhaps by the last
+_looking = asyncio.Semaphore(2)
+
+
 async def second_look(r: Runner, message_id: int, text: str) -> None:
-    if await moderation.judge(text, timeout=30, hedge=6) is False:
-        await take_down(r, message_id)
+    """The AI could not judge this message in time. Ask again, for as long as it is worth reading, and take it down if it must go."""
+    for wait in WAITS:
+        await asyncio.sleep(wait)
+        async with _looking:
+            verdict = await moderation.judge(text, timeout=30, hedge=6)
+        if verdict is not None:
+            if not verdict:
+                await take_down(r, message_id)
+            return
 
 
 @router.get("/matches/{match_id}/chat")
