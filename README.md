@@ -4,7 +4,7 @@ A live cricket match centre for **Krikbuzz Live**: every ball to every fan in we
 
 The `demo` match is simulated with fictional players and never stops.
 
-**Live: https://cricpulse-xfib.onrender.com** (Render's free plan sleeps after 15 quiet minutes, so the first visit can take about a minute)
+**Live: https://cricpulse-9md0.onrender.com** (Render's free plan sleeps after 15 quiet minutes, so the first visit can take about a minute)
 
 ## Run it
 
@@ -44,7 +44,7 @@ The first two rows are one laptop running server and clients together. The last 
 |---|---|---|---|---|
 | 50 | 11 ms | 20 ms | 21 ms | 0 |
 | 500 | 49 ms | 116 ms | 122 ms | 0 |
-| 50, live link | 38 ms | 57 ms | 61 ms | 0 |
+| 50, live link | 27 ms | 45 ms | 49 ms | 0 |
 
 A fifth of the clients disconnect for 6 seconds in each run and are sent everything they missed.
 
