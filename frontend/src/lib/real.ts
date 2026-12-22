@@ -19,6 +19,10 @@ export function ageText(seconds: number): string {
   return h < 24 ? `Updated ${h} h ago` : "Updated more than a day ago";
 }
 
-export const byState = (all: RealMatch[]) => ({
-  live: all.filter((m) => m.state === "live"), upcoming: all.filter((m) => m.state === "upcoming"), finished: all.filter((m) => m.state === "finished"),
+/** Its start has passed and the service still calls it upcoming: most likely it is being played and the score is late. */
+export const isLate = (m: RealMatch, now: number) => m.state === "upcoming" && m.startsAt <= now;
+
+export const byState = (all: RealMatch[], now: number) => ({
+  live: [...all.filter((m) => m.state === "live"), ...all.filter((m) => isLate(m, now))],
+  upcoming: all.filter((m) => m.state === "upcoming" && !isLate(m, now)), finished: all.filter((m) => m.state === "finished"),
 });

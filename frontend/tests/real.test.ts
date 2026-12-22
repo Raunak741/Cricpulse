@@ -18,7 +18,7 @@ test("ages are rounded, and never claim to be fresher than they are", () => {
 });
 
 test("matches are grouped and keep their order", () => {
-  const m = (id: string, state: string) => ({ id, state }) as never;
-  const g = byState([m("a", "live"), m("b", "finished"), m("c", "live"), m("d", "upcoming")]);
-  assert.deepEqual([g.live.map((x) => x.id), g.upcoming.map((x) => x.id), g.finished.map((x) => x.id)], [["a", "c"], ["d"], ["b"]]);
+  const now = at(23, 4), m = (id: string, state: string, startsAt = now - 1) => ({ id, state, startsAt }) as never;
+  const g = byState([m("a", "live"), m("b", "finished"), m("c", "live"), m("d", "upcoming", now + 60_000), m("e", "upcoming", now - 45 * 60_000)], now);
+  assert.deepEqual([g.live.map((x) => x.id), g.upcoming.map((x) => x.id), g.finished.map((x) => x.id)], [["a", "c", "e"], ["d"], ["b"]], "a match that should have started is not called upcoming");
 });
