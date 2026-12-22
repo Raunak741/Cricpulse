@@ -118,6 +118,8 @@ export class Feed {
       if (this.batch.length === 1) this.later(16, () => this.flush());
       return;
     }
+    // Commentary can follow its ball within a millisecond. The ball has to land first.
+    this.flush();
     if (m.type === "hello") {
       this.failures = 0;
       if (m.lastSeq < this.last || m.firstStoredSeq > this.last + 1) return this.o.onReset();
@@ -137,6 +139,7 @@ export class Feed {
 
   private flush() {
     const balls = this.batch;
+    if (!balls.length) return;
     this.batch = [];
     const newest = balls.at(-1);
     this.accept(balls);

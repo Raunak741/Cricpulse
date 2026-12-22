@@ -48,6 +48,19 @@ test("reconnects with the last seq it saw and drops repeats", async () => {
   t.feed.stop();
 });
 
+test("an event never overtakes the ball it is about", () => {
+  FakeSocket.all = [];
+  const order: string[] = [];
+  const feed = new Feed({ since: 0, socketUrl: () => "ws://x", fetchBalls: async () => [], onBalls: (b) => order.push(...b.map((x) => `ball ${x.seq}`)), onEvent: (e) => order.push(e.type), onStatus: () => {}, onReset: () => {}, WebSocketImpl: FakeSocket as unknown as typeof WebSocket });
+  feed.start();
+  const s = FakeSocket.all[0]!;
+  s.open({ lastSeq: 0 });
+  s.say(ball(1));
+  s.say({ type: "commentary", lines: [] });
+  assert.deepEqual(order.slice(-2), ["ball 1", "commentary"]);
+  feed.stop();
+});
+
 test("a hole in the sequence is never shown: it asks again from the last good ball", async () => {
   const t = setup();
   t.socket().open({ lastSeq: 2 });

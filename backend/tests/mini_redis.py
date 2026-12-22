@@ -24,7 +24,8 @@ class MiniRedis:
         self.port, self.data, self.subs = port, fakeredis.FakeRedis(), {}
         self.loop = asyncio.new_event_loop()
         self.ready = threading.Event()
-        threading.Thread(target=self._run, daemon=True).start()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
         self.ready.wait(5)
 
     def _run(self):
@@ -32,9 +33,16 @@ class MiniRedis:
         self.server = self.loop.run_until_complete(asyncio.start_server(self._client, "127.0.0.1", self.port))
         self.ready.set()
         self.loop.run_forever()
+        tasks = asyncio.all_tasks(self.loop)
+        for t in tasks:
+            t.cancel()
+        self.loop.run_until_complete(asyncio.gather(*tasks, return_exceptions=True))
+        self.loop.close()
 
     def stop(self):
+        self.loop.call_soon_threadsafe(self.server.close)
         self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(5)
 
     async def _client(self, r, w):
         try:
