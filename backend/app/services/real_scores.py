@@ -13,7 +13,7 @@ import json
 import logging
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -40,6 +40,7 @@ NATIONS = {"India", "Australia", "England", "New Zealand", "Pakistan", "South Af
 LEAGUES = re.compile(r"indian premier league|women's premier league|big bash|\bsa ?20\b|the hundred|caribbean premier|pakistan super|"
                      r"international league t20|ranji|vijay hazare|syed mushtaq|duleep", re.I)
 STATES = {"live": "live", "fixture": "upcoming", "result": "finished"}
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 FORMATS = {"t20": "T20", "odi": "ODI", "test": "Test", "t10": "T10"}
 
 
@@ -63,11 +64,23 @@ def _team(name: Any, score: Any) -> dict[str, Any] | None:
     return {"name": long, "code": (short or long[:3]).upper()[:8], "score": (s and s[1]) or None, "overs": (s and s[2]) or None}
 
 
-def _starts(v: Any) -> int | None:
+def _starts(field: Any, note: Any) -> int | None:
+    """The time field is sometimes hours out, while "Match starts at Dec 22, 22:00 GMT" beside it is right."""
     try:
-        return int(datetime.fromisoformat(str(v).removesuffix("Z")).replace(tzinfo=timezone.utc).timestamp() * 1000)
+        at = datetime.fromisoformat(str(field).removesuffix("Z")).replace(tzinfo=timezone.utc)
     except ValueError:
         return None
+    m = re.search(r"starts at ([A-Z][a-z]{2}) (\d{1,2}), (\d{1,2}):(\d{2}) GMT", str(note))
+    if m and m[1] in MONTHS:
+        for year in (at.year - 1, at.year, at.year + 1):  # the text has no year
+            try:
+                said = datetime(year, MONTHS.index(m[1]) + 1, int(m[2]), int(m[3]), int(m[4]), tzinfo=timezone.utc)
+            except ValueError:
+                continue
+            if abs(said - at) <= timedelta(hours=36):
+                at = said
+                break
+    return int(at.timestamp() * 1000)
 
 
 def parse(data: Any) -> list[dict[str, Any]]:
@@ -78,7 +91,7 @@ def parse(data: Any) -> list[dict[str, Any]]:
     for x in data:
         if not isinstance(x, dict):
             continue
-        state, starts = STATES.get(str(x.get("ms")).lower()), _starts(x.get("dateTimeGMT"))
+        state, starts = STATES.get(str(x.get("ms")).lower()), _starts(x.get("dateTimeGMT"), x.get("status"))
         home, away = _team(x.get("t1"), x.get("t1s")), _team(x.get("t2"), x.get("t2s"))
         if not (state and starts and home and away and x.get("id")):
             continue

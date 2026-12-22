@@ -2,7 +2,7 @@
 import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { useRealMatches } from "@/hooks/useRealMatches";
-import { ageText, byState, startText } from "@/lib/real";
+import { ageText, byState, dayText, startText } from "@/lib/real";
 import type { RealMatch } from "@/types";
 import { Skeleton } from "./ui";
 
@@ -29,12 +29,13 @@ export function RealMatches({ onDemo }: { onDemo: () => void }) {
         <div className="max-sm:hidden">{back}</div>
       </div>
       {data?.stale && <p role="status" className="rounded-lg border border-amber/40 bg-amber/10 px-4 py-2.5 text-sm">These scores are old: new ones aren't coming through at the moment. Play may have moved on.</p>}
+      {/* Phones read down: now, next, results. Wide screens put the results under what is on now. */}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <Group title={data?.stale ? "On at the last update" : "On now"} loading={!data} empty="No matches are being played right now.">{live.map((m) => <Row key={m.id} m={m} now={now} />)}</Group>
-        <div className="min-w-0 space-y-4">
-          <Group title="Coming up" loading={!data} empty="Nothing is listed for the next three days.">{upcoming.map((m) => <Row key={m.id} m={m} now={now} />)}</Group>
-          <Group title="Finished" loading={!data} empty="No recent results.">{finished.map((m) => <Row key={m.id} m={m} now={now} />)}</Group>
+        <div className="min-w-0 space-y-4 max-lg:contents">
+          <div className="min-w-0 max-lg:order-1"><Group title={data?.stale ? "On at the last update" : "On now"} loading={!data} empty="No matches are being played right now.">{live.map((m) => <Row key={m.id} m={m} now={now} />)}</Group></div>
+          <div className="min-w-0 max-lg:order-3"><Group title="Finished" loading={!data} empty="No recent results.">{finished.map((m) => <Row key={m.id} m={m} now={now} />)}</Group></div>
         </div>
+        <div className="min-w-0 max-lg:order-2"><Group title="Coming up" loading={!data} empty="Nothing is listed for the next three days.">{upcoming.map((m) => <Row key={m.id} m={m} now={now} />)}</Group></div>
       </div>
     </div>
   );
@@ -64,7 +65,7 @@ function Row({ m, now }: { m: RealMatch; now: number }) {
   const late = m.state === "upcoming" && m.startsAt < now;
   return (
     <li className="px-4 py-3.5 lg:px-5">
-      <p className="text-[13px] text-muted">{[m.format, m.series].filter(Boolean).join(", ")}</p>
+      <p className="flex justify-between gap-4 text-[13px] text-muted"><span className="min-w-0">{[m.format, m.series].filter(Boolean).join(", ")}</span>{m.state === "finished" && <span className="shrink-0">{dayText(m.startsAt, now)}</span>}</p>
       <div className={big ? "mt-1.5 space-y-0.5" : "mt-1"}>
         {m.teams.map((t) => (
           <p key={t.name} className="flex items-baseline justify-between gap-4">

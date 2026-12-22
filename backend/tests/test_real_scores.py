@@ -98,6 +98,17 @@ def test_odd_entries_are_skipped_and_odd_scores_survive():
             rs.parse(bad)
 
 
+def test_the_start_time_in_words_beats_a_wrong_time_field():
+    def starts(field, words):
+        ms = rs.parse([entry(ms="fixture", dateTimeGMT=field, status=words)])[0]["startsAt"]
+        return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M")
+    # As sent on 22 December 2026 for New Zealand v Bangladesh Women, which began at 22:00 GMT.
+    assert starts("2026-12-23T02:00:00", "Match starts at Dec 22, 22:00 GMT") == "2026-12-22 22:00"
+    assert starts("2027-01-01T03:00:00", "Match starts at Dec 31, 23:30 GMT") == "2026-12-31 23:30"
+    for useless in ("Match not started", "Match starts at Dec 12, 22:00 GMT", "Match starts at Feb 31, 25:99 GMT", None):
+        assert starts("2026-12-23T02:00:00", useless) == "2026-12-23 02:00"
+
+
 def test_well_known_matches_come_first_and_old_ones_go():
     now = time.time()
     raw = [entry(t1="Club A", t2="Club B", hours=-1), entry(t1="England [ENG]", t2="Pakistan [PAK]", hours=-3), entry(t1="India Women [INDW]", t2="Club C", hours=-4),

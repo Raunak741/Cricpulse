@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ageText, byState, startText } from "../src/lib/real.ts";
+import { ageText, byState, dayText, startText } from "../src/lib/real.ts";
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
 
@@ -8,6 +8,7 @@ test("start times read the way people say them", () => {
   const now = at(23, 14);
   assert.match(startText(at(23, 19, 30), now), /^Today, 7:30\s?pm$/i);
   assert.match(startText(at(24, 0, 5), at(23, 23, 55)), /^Tomorrow, /); // ten minutes away, but tomorrow
+  assert.equal(dayText(at(22, 23, 59), at(23, 0, 1)), "Yesterday");
   assert.match(startText(at(22, 9), now), /^Yesterday, 9:00\s?am$/i);
   assert.match(startText(at(26, 9, 30), now), /^Sat.*26.*Dec.*, 9:30\s?am$/i);
 });
