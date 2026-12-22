@@ -154,12 +154,15 @@ def by_rules(question: str, st: MatchState, facts: dict[str, str]) -> list[str]:
     return []
 
 
+PATIENCE = 4  # seconds. A fan, or a test with a 5 second limit, gets the rules' answer when the AI is later than this
+
+
 async def answer(question: str, st: MatchState, previous: dict[str, Any] | None) -> dict[str, Any]:
     facts = F.build(st, previous)
     rules = by_rules(question, st, facts)
     source, chosen = "rules", rules
     if llm.worth_a_try:
-        out = await llm.ask_json(SYSTEM, {"question": question, "facts": facts}, fast=False, timeout=9)
+        out = await llm.ask_json(SYSTEM, {"question": question, "facts": facts}, fast=False, timeout=PATIENCE, hedge=1)
         if out is not None:
             picked = [i for i in out.get("facts", []) if isinstance(i, str) and i in facts][:3] if out.get("answerable") is True else []
             # If the model gives up on a question the rules fully understand, the rules win.

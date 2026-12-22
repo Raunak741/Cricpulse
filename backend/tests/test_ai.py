@@ -268,3 +268,13 @@ def test_garbage_and_slowness_return_none():
     async def slow(_):
         await asyncio.sleep(5)
     assert asyncio.run(client(slow, "groq").ask_json("s", {}, fast=True, timeout=0.5)) is None
+
+
+def test_a_question_is_answered_within_five_seconds_when_every_model_is_stuck(monkeypatch):
+    async def stuck(_):
+        await asyncio.sleep(20)
+    monkeypatch.setattr(ask, "llm", client(stuck, "gemini"))
+    t = time.monotonic()
+    a = ask_q("who is the top scorer?", match_at(60))
+    assert time.monotonic() - t < 4.6
+    assert a["answered"] and a["source"] == "rules" and a["facts"] == ["top_scorer"]

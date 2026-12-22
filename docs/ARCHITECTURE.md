@@ -51,7 +51,7 @@ If an over never happens (all out, target reached, match restarted) its predicti
 
 Every ball is saved together with a rule-written line, so none can lose it in a restart, and the AI's line replaces it when it arrives. AI commentary is batched (5 calls a minute), pauses when nobody is watching, and has its own daily allowance, so it can never use up the quota that questions and moderation need.
 
-Models are raced, not queued. A question goes to the big model first; if it fails, or has not answered in 1.5 seconds, the next model is asked too and the first good answer wins. Each model has its own circuit breaker: a busy one rests for seconds, a 429 is obeyed for as long as it asks, and a refused key is left alone.
+Models are raced, not queued. A question goes to the big model first; if it fails, or has not answered in a second, the next model is asked too and the first good answer wins. After 4 seconds the rules answer instead. Each model has its own circuit breaker: a busy one rests for seconds, a 429 is obeyed for as long as it asks, and a refused key is left alone.
 
 ## Real matches
 
