@@ -2,7 +2,7 @@
 import { Check, Flame, Lock } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, message } from "@/lib/api";
-import { openOver, pointsFor } from "@/lib/scorecard";
+import { bucketOf, openOver, pointsFor } from "@/lib/scorecard";
 import type { LiveMatch } from "@/hooks/useMatch";
 import { useSession } from "@/hooks/useSession";
 import { useToast } from "@/hooks/useToast";
@@ -10,6 +10,7 @@ import type { Bucket, CallOutcome, Prediction, Session, Standing } from "@/types
 import { plural, Segmented, Skeleton } from "./ui";
 
 const BUCKETS: { id: Bucket; label: string }[] = [{ id: "0-5", label: "0–5" }, { id: "6-10", label: "6–10" }, { id: "11+", label: "11+" }];
+const same = (p: Prediction, o: { round: number; innings: number; over: number }) => p.round === o.round && p.innings === o.innings && p.over === o.over;
 const say = (b: string) => BUCKETS.find((x) => x.id === b)?.label ?? b;
 const CALLS: { id: CallOutcome; label: string; points: number }[] = [
   { id: "dot", label: "Dot", points: 15 }, { id: "runs", label: "Runs", points: 20 }, { id: "boundary", label: "4 or 6", points: 35 }, { id: "wicket", label: "Wicket", points: 60 },
@@ -19,7 +20,7 @@ interface Mine { predictions: Prediction[]; standing: Standing | null; callStand
 export function PredictionCard({ live }: { live: LiveMatch }) {
   const { session, withSession } = useSession();
   const toast = useToast();
-  const { match, last, settled } = live;
+  const { match, last, balls } = live;
   const id = match?.id;
   const [mine, setMine] = useState<Mine | null>(null);
   const [busy, setBusy] = useState<Bucket | null>(null);
@@ -27,25 +28,36 @@ export function PredictionCard({ live }: { live: LiveMatch }) {
   const open = openOver(last);
   const token = session?.token;
 
+  // A reply that set out before our latest pick knows nothing of it, and must not wipe it off the screen.
+  const picks = useRef(0);
   const load = useCallback(async () => {
     if (!id || !token) return setMine(null);
-    try { setMine(await api<Mine>(`/api/matches/${id}/predictions/me`, { token })); } catch { /* the next over refreshes it */ }
+    try {
+      for (let at = -1; at !== picks.current;) {
+        at = picks.current;
+        const fresh = await api<Mine>(`/api/matches/${id}/predictions/me`, { token });
+        if (at === picks.current) setMine(fresh);
+      }
+    } catch { /* the next over refreshes it */ }
   }, [id, token]);
-  useEffect(() => { void load(); }, [load]);
+  const online = live.status === "live" || live.status === "polling";
+  useEffect(() => { if (online) void load(); }, [load, online]);  // again after a reconnect: overs may have ended meanwhile
 
-  // The server tells everyone what the over went for; our own points follow from that.
+  // The balls say what each over went for, also the ones that arrive in a replay. Our points follow from that.
   const mineRef = useRef(mine);
   mineRef.current = mine;
+  const checked = useRef(0);
   useEffect(() => {
-    if (!settled) return;
-    const p = mineRef.current?.predictions.find((x) => x.status === "open" && x.round === settled.round && x.innings === settled.innings && x.over === settled.over);
-    if (!p) return;
-    const points = pointsFor(p.bucket, settled.bucket);
-    toast(`Over ${settled.over} went for ${settled.runs}. You said ${say(p.bucket)}: ${points ? `+${points} points` : "no points this time"}`, points === 10 ? "good" : points ? "plain" : "bad");
-    void load();
-  }, [settled, load, toast]);
+    const ends = balls.filter((b) => b.seq > checked.current && b.overEnd);
+    checked.current = last?.seq ?? 0;
+    const told = ends.flatMap((b) => { const p = mineRef.current?.predictions.find((x) => x.status === "open" && same(x, b)); return p ? [{ p, b }] : []; });
+    for (const { p, b } of told) {
+      const points = pointsFor(p.bucket, bucketOf(b.overRuns));
+      toast(`Over ${b.over} went for ${b.overRuns}. You said ${say(p.bucket)}: ${points ? `+${points} points` : "no points this time"}`, points === 10 ? "good" : points ? "plain" : "bad");
+    }
+    if (told.length) void load();
+  }, [balls, last, load, toast]);
 
-  const same = (p: Prediction, o: { round: number; innings: number; over: number }) => p.round === o.round && p.innings === o.innings && p.over === o.over;
   const chosen = open && mine?.predictions.find((p) => same(p, open));
   const running = last && !last.overEnd ? mine?.predictions.find((p) => same(p, last)) : undefined;
   const done = mine?.predictions.filter((p) => p.status === "settled").slice(0, 6) ?? [];
@@ -55,7 +67,8 @@ export function PredictionCard({ live }: { live: LiveMatch }) {
     setBusy(bucket); setError(null);
     try {
       const { prediction } = await api<{ prediction: Prediction }>(`/api/matches/${id}/predictions`, { token: s.token, body: { innings: open.innings, over: open.over, bucket } });
-      setMine((m) => ({ standing: m?.standing ?? null, callStanding: m?.callStanding ?? null, predictions: [prediction, ...(m?.predictions ?? [])] }));
+      picks.current++;
+      setMine((m) => ({ standing: m?.standing ?? null, callStanding: m?.callStanding ?? null, predictions: [prediction, ...(m?.predictions ?? []).filter((p) => p.id !== prediction.id)] }));
     } catch (e) {
       setError(e instanceof ApiError && e.status === 409 && !e.message.startsWith("You have") ? `Over ${open.over} has started, so it is locked. Predict the next one` : message(e));
       void load();
@@ -77,9 +90,9 @@ export function PredictionCard({ live }: { live: LiveMatch }) {
         {BUCKETS.map((b) => {
           const mineNow = chosen?.bucket === b.id;
           return (
-            <button key={b.id} onClick={() => place(b.id)} disabled={!!chosen || busy !== null} aria-pressed={mineNow} aria-label={`${b.label} runs`}
+            <button key={b.id} onClick={() => place(b.id)} disabled={!!chosen || busy !== null} aria-pressed={mineNow}
               className={`relative flex min-h-[4.5rem] flex-col items-center justify-center rounded-[10px] border transition-colors ${mineNow ? "border-amber bg-amber/15" : chosen ? "border-line opacity-45" : "border-line bg-raised hover:border-amber/70"}`}>
-              <span className="num text-2xl font-bold">{b.label}</span>
+              <span className="num text-2xl font-bold">{b.label}</span>{" "}
               <span className="text-xs text-muted">{busy === b.id ? "Saving" : "runs"}</span>
               {mineNow && <Check aria-hidden className="absolute right-2 top-2 size-4 text-amber" />}
             </button>

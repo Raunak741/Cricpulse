@@ -8,6 +8,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Fired when the server no longer accepts a sign-in this browser still has. */
+export const SIGNED_OUT = "cricpulse:signed-out";
+
 export async function api<T>(path: string, init: { method?: string; body?: unknown; token?: string | null } = {}): Promise<T> {
   let res: Response;
   try {
@@ -21,6 +24,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     throw new ApiError(0, "Can't reach the server. Check your connection and try again");
   }
   const data = await res.json().catch(() => null);
+  if (res.status === 401 && init.token) window.dispatchEvent(new CustomEvent(SIGNED_OUT, { detail: init.token }));
   if (!res.ok) throw new ApiError(res.status, (data as { error?: string } | null)?.error ?? "Something went wrong on the server. Try again");
   return data as T;
 }

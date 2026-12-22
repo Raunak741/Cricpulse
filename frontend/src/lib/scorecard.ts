@@ -90,6 +90,8 @@ function batting(inn: Innings, id: string, name: string): BattingRow {
   return row;
 }
 
+export const bucketOf = (runs: number) => (runs <= 5 ? "0-5" : runs <= 10 ? "6-10" : "11+");
+
 /** Points for an over prediction: 10 for the right range, 3 for the one beside it. */
 export function pointsFor(picked: string, actual: string): number {
   const order = ["0-5", "6-10", "11+"];

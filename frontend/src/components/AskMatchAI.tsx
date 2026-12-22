@@ -55,10 +55,12 @@ export function AskMatchAI({ matchId }: { matchId: string }) {
     const r = new (w.SpeechRecognition ?? w.webkitSpeechRecognition)!();
     mic.current = r;
     r.lang = "en-IN"; r.interimResults = false;
-    r.onresult = (e) => void ask(e.results[0]?.[0]?.transcript ?? "", true);
-    r.onerror = (e) => setNote(e.error === "not-allowed" ? "Allow the microphone in your browser to ask by voice" : "Didn't catch that. Try again");
-    r.onend = () => setListening(false);
-    setNote(null); setListening(true); r.start();
+    let heard = "", failed = false;
+    r.onresult = (e) => { heard = e.results[0]?.[0]?.transcript?.trim() ?? ""; if (heard) void ask(heard, true); };
+    r.onerror = (e) => { failed = true; setNote(e.error === "not-allowed" || e.error === "service-not-allowed" ? "Allow the microphone in your browser to ask by voice" : e.error === "network" ? "Voice needs a connection. Type your question instead" : "Didn't catch that. Try again"); };
+    r.onend = () => { setListening(false); if (!heard && !failed && mic.current === r) setNote("Didn't catch that. Try again"); };
+    setNote(null); setListening(true);
+    try { r.start(); } catch { setListening(false); }
   };
 
   return (
@@ -83,7 +85,7 @@ export function AskMatchAI({ matchId }: { matchId: string }) {
       <div className="mt-3 flex flex-wrap gap-2">{CHIPS.map((c) => <button key={c} disabled={busy} onClick={() => void ask(c)} className="min-h-10 rounded-full border border-line px-3.5 text-left text-[13px] font-medium leading-tight hover:border-indigo disabled:opacity-60">{c}</button>)}</div>
       <form className="mt-3 flex gap-2" onSubmit={(e: FormEvent) => { e.preventDefault(); void ask(q); }}>
         <label className="sr-only" htmlFor="ask-input">Your question</label>
-        <input id="ask-input" className="field" value={q} onChange={(e) => setQ(e.target.value)} maxLength={300} placeholder={listening ? "Listening" : "What happened in over 3?"} autoComplete="off" enterKeyHint="send" />
+        <input id="ask-input" className="field" value={q} onChange={(e) => setQ(e.target.value)} maxLength={300} placeholder={listening ? "Listening" : "Ask your own"} autoComplete="off" enterKeyHint="send" />
         {canListen && <button type="button" onClick={listen} aria-pressed={listening} aria-label={listening ? "Stop listening" : "Ask by voice"} className={`btn btn-quiet w-11 shrink-0 !px-0 ${listening ? "!border-coral text-coral" : ""}`}><Mic className="size-5" /></button>}
         <button className="btn btn-main w-11 shrink-0 !px-0" disabled={busy || !q.trim()} aria-label="Ask"><ArrowUp className="size-5" /></button>
       </form>

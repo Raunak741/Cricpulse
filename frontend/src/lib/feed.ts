@@ -3,7 +3,8 @@
  *
  * It remembers the last seq it has seen and reconnects with it; the server then sends every missed
  * ball, in order, before anything new. Balls are accepted only if they are exactly the next one.
- * If the socket cannot be opened at all, it falls back to asking over HTTP every 3 seconds.
+ * If the socket cannot be opened at all, it falls back to asking over HTTP every 3 seconds, and less
+ * and less often while nothing answers: a server that is down must not come back to a stampede.
  */
 import type { Ball, ServerEvent } from "../types/index.ts";
 
@@ -24,12 +25,15 @@ export interface FeedOptions {
 }
 
 const POLL_MS = 3000;
+const POLL_MAX_MS = 30_000;
 const SILENCE_MS = 12_000;
 
 export class Feed {
   last: number;
   private ws: WebSocket | null = null;
   private failures = 0;
+  private polling = false;
+  private misses = 0;
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private closed = false;
   private offset: number | null = null;
@@ -57,7 +61,7 @@ export class Feed {
   /** Try again now, e.g. when the phone comes back online or the tab is reopened. */
   nudge() {
     if (this.closed || this.ws?.readyState === 1) return;
-    this.failures = 0;
+    this.failures = this.misses = 0;
     this.connect();
   }
 
@@ -94,21 +98,24 @@ export class Feed {
     this.failures++;
     if (typeof navigator !== "undefined" && navigator.onLine === false) this.o.onStatus("offline");
     else this.o.onStatus(this.failures > 3 ? "polling" : "reconnecting");
-    if (this.failures > 3) void this.poll();
+    if (this.failures > 3 && !this.polling) { this.polling = true; void this.poll(); }
     // 0.5s, 1s, 2s ... up to 15s, with jitter so a restarted server is not hit by everyone at once
     const wait = Math.min(15_000, 500 * 2 ** (this.failures - 1));
     this.later(wait / 2 + Math.random() * (wait / 2), () => this.connect());
   }
 
   private async poll(): Promise<void> {
-    if (this.closed || this.ws?.readyState === 1) return;
+    if (this.closed || this.ws?.readyState === 1) { this.polling = false; return; }
     try {
       this.accept(await this.o.fetchBalls(this.last));
+      this.misses = 0;
       if (this.failures > 3) this.o.onStatus("polling");
     } catch {
+      this.misses++;
       this.o.onStatus("offline");
     }
-    this.later(POLL_MS, () => void this.poll());
+    const wait = Math.min(POLL_MAX_MS, POLL_MS * 2 ** Math.max(0, this.misses - 1));
+    this.later(this.misses ? wait * (0.75 + Math.random() / 2) : wait, () => void this.poll());
   }
 
   private receive(m: ServerEvent) {

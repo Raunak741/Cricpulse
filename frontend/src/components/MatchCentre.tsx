@@ -58,6 +58,7 @@ function Centre() {
       <Header live={live} matches={matches} matchId={matchId} onMatch={pick} hasReal={hasReal} real={real} onReal={showReal} />
       {!real && <MiniScore live={live} className={`sticky top-0 z-30 ${section === "score" && !heroGone ? "hidden" : heroGone ? "" : "lg:hidden"}`} />}
       <main id="main" className="mx-auto max-w-[1680px] space-y-4 px-3 pb-28 pt-3 sm:px-4 lg:px-6 lg:pb-10 lg:pt-5">
+        {!real && !live.error && <h1 className="sr-only">{match ? `${match.teams[match.home]?.name} v ${match.teams[match.away]?.name}, demo match` : "CricPulse"}</h1>}
         {real ? <RealMatches onDemo={() => pick(matchId)} /> : live.error ? (
           <div role="alert" className="panel mx-auto mt-10 max-w-md p-8 text-center">
             <h1 className="text-xl font-bold">The match didn't load</h1>
@@ -74,7 +75,7 @@ function Centre() {
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.92fr)]">
               <div className={`min-w-0 space-y-4 ${show("score")}`}><ScorecardTabs live={live} /></div>
               <div className="min-w-0 space-y-4 max-lg:contents">
-                <div className={`max-lg:order-1 ${show("predict")}`}><PredictionCard live={live} /></div>
+                <div className={`max-lg:order-1 ${show("predict")}`}><PredictionCard key={matchId} live={live} /></div>
                 <div className={`max-lg:order-2 ${show("ai")}`}><MatchIntelligence live={live} /></div>
               </div>
               <div className="min-w-0 space-y-4 max-lg:contents">

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, socketUrl } from "@/lib/api";
 import { Feed, type FeedStatus } from "@/lib/feed";
 import { buildInnings, type Innings } from "@/lib/scorecard";
-import type { Ball, ChatMessage, Match, ServerEvent, Settled, Standing } from "@/types";
+import type { Ball, ChatMessage, Match, ServerEvent, Settled } from "@/types";
 
 interface Saved { match: Match; balls: Ball[] }
 const key = (id: string) => `cricpulse:match:${id}`;
@@ -19,7 +19,7 @@ function restore(id: string): Saved | null {
 export interface LiveMatch {
   match: Match | null; balls: Ball[]; innings: Innings[]; last: Ball | undefined; names: Record<string, string>;
   status: FeedStatus; latency: number | null; viewers: number; error: string | null; retry: () => void;
-  chat: { incoming: ChatMessage | null; removed: number | null }; settled: Settled | null; board: Standing[] | null;
+  chat: { incoming: ChatMessage | null; removed: number | null }; settled: Settled | null;
   refreshRooms: () => void;
 }
 
@@ -33,14 +33,13 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
   const [attempt, setAttempt] = useState(0);
   const [chat, setChat] = useState<LiveMatch["chat"]>({ incoming: null, removed: null });
   const [settled, setSettled] = useState<Settled | null>(null);
-  const [board, setBoard] = useState<Standing[] | null>(null);
   const feed = useRef<Feed | null>(null);
   const tokenRef = useRef(token);
   tokenRef.current = token;
 
   useEffect(() => {
-    let gone = false;
-    setMatch(null); setBalls([]); setError(null); setSettled(null); setBoard(null); setLatency(null); setStatus("connecting");
+    let gone = false, tries = 0;
+    setMatch(null); setBalls([]); setError(null); setSettled(null); setLatency(null); setStatus("connecting");
     const saved = restore(matchId);
     if (saved) { setMatch(saved.match); setBalls(saved.balls); }  // something to look at straight away, or offline
 
@@ -50,7 +49,7 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
         m = (await api<{ match: Match }>(`/api/matches/${matchId}`)).match;
       } catch (e) {
         if (gone) return;
-        if (saved) { setStatus("offline"); again = setTimeout(begin, 5000); }
+        if (saved) { setStatus("offline"); again = setTimeout(begin, Math.min(30_000, 3000 * 2 ** tries++) * (0.75 + Math.random() / 2)); }
         else setError(e instanceof Error ? e.message : "Could not load the match");
         return;
       }
@@ -62,7 +61,7 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
         if (e.type === "viewers") setViewers(e.count);
         else if (e.type === "chat") setChat((c) => ({ ...c, incoming: e.message }));
         else if (e.type === "chat_removed") setChat((c) => ({ ...c, removed: e.id }));
-        else if (e.type === "settled") { setSettled(e); setBoard(e.leaderboard); }
+        else if (e.type === "settled") setSettled(e);
         else if (e.type === "summary") setMatch((x) => x && { ...x, summaries: [e.summary, ...x.summaries.filter((s) => s.round !== e.summary.round || s.innings !== e.summary.innings)].slice(0, 4) });
         else if (e.type === "commentary") {
           const lines = new Map(e.lines.map((l) => [l.seq, l]));
@@ -95,7 +94,11 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
     let again: ReturnType<typeof setTimeout> | undefined;
     void begin();
 
-    const nudge = () => { if (document.visibilityState === "visible") feed.current?.nudge(); };
+    const nudge = () => {
+      if (document.visibilityState !== "visible") return;
+      if (feed.current) feed.current.nudge();
+      else if (saved) { clearTimeout(again); tries = 0; void begin(); }  // opened offline: look again now
+    };
     window.addEventListener("online", nudge);
     document.addEventListener("visibilitychange", nudge);
     return () => {
@@ -122,5 +125,5 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
 
   const names = useMemo(() => Object.fromEntries(Object.values(match?.squads ?? {}).flat().map((p) => [p.id, p.name])), [match?.squads]);
   const innings = useMemo(() => buildInnings(balls, names), [balls, names]);
-  return { match, balls, innings, last, names, status, latency, viewers, error, retry: () => setAttempt((n) => n + 1), chat, settled, board, refreshRooms };
+  return { match, balls, innings, last, names, status, latency, viewers, error, retry: () => setAttempt((n) => n + 1), chat, settled, refreshRooms };
 }

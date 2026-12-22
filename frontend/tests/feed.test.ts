@@ -84,3 +84,31 @@ test("falls back to HTTP when sockets keep failing", { timeout: 12_000 }, async 
   assert.ok(t.states.includes("polling"));
   t.feed.stop();
 });
+
+test("while the server is down, one fan asks less and less often, and picks up again when it is back", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  let asks = 0, up = false;
+  const got: number[] = [], states: string[] = [];
+  class Dead {
+    readyState = 0;
+    onclose?: () => void;
+    constructor() { asks++; setTimeout(() => { this.readyState = 3; this.onclose?.(); }, 40); }
+    send() {}
+    close() {}
+  }
+  const feed = new Feed({
+    since: 0, socketUrl: () => "ws://x", onBalls: (b) => got.push(...b.map((x) => x.seq)), onEvent: () => {}, onStatus: (s) => states.push(s), onReset: () => {}, WebSocketImpl: Dead as unknown as typeof WebSocket,
+    fetchBalls: async (since) => { asks++; if (!up) throw new Error("down"); return [ball(since + 1)] as never[]; },
+  });
+  feed.start();
+  const minute = async () => { const before = asks; for (let s = 0; s < 60; s++) { t.mock.timers.tick(1000); await new Promise(setImmediate); } return asks - before; };
+  const perMinute: number[] = [];
+  for (let m = 0; m < 12; m++) perMinute.push(await minute());
+  assert.ok(perMinute[0]! <= 20 && perMinute.slice(3).every((n) => n <= 9), `requests a minute: ${perMinute}`);
+  assert.equal(states.at(-1), "offline");
+  up = true;
+  await minute();
+  await minute();
+  assert.ok(got.length > 10 && got.every((n, i) => n === i + 1) && states.at(-1) === "polling", "asks every 3 seconds again once it answers");
+  feed.stop();
+});

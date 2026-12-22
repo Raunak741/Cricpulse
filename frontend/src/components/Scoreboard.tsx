@@ -42,7 +42,7 @@ export function MiniScore({ live, className = "" }: { live: LiveMatch; className
   if (!last || !match) return null;
   const s = last.score;
   return (
-    <div className={`border-b border-line bg-card/95 px-4 py-2 backdrop-blur ${className}`}>
+    <section aria-label="Score" className={`border-b border-line bg-card/95 px-4 py-2 backdrop-blur ${className}`}>
       <div className="flex items-center justify-between gap-3">
         <p className="flex items-baseline gap-2 whitespace-nowrap">
           {match.simulated && <DemoTag />}<span className="text-sm font-semibold">{last.battingTeam}</span>
@@ -55,7 +55,7 @@ export function MiniScore({ live, className = "" }: { live: LiveMatch; className
         <span className="truncate">{equation(live)}</span>
         <span className="num shrink-0">CRR {s.runRate.toFixed(2)}{s.requiredRate !== null && s.requiredRate > 0 ? `  RRR ${s.requiredRate.toFixed(2)}` : ""}</span>
       </p>
-    </div>
+    </section>
   );
 }
 
@@ -78,7 +78,7 @@ export function Scoreboard({ live }: { live: LiveMatch }) {
       <div className="grid gap-x-10 gap-y-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div>
           <div className="flex items-center justify-between gap-3">
-            <h1 className="text-lg font-bold tracking-tight lg:text-xl">{name(inn.battingTeam)}</h1>
+            <h2 className="text-lg font-bold tracking-tight lg:text-xl">{name(inn.battingTeam)}</h2>
             <span className="lg:hidden"><StatusPill status={live.status} latency={live.latency} /></span>
           </div>
           <p className="mt-1 flex flex-wrap items-baseline gap-x-4">

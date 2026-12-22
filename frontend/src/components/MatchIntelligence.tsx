@@ -123,7 +123,7 @@ function RunsChart({ innings, name, colour }: { innings: Innings[]; name: (c: st
           )}
         </div>
       ) : (
-        <div className="scroll mt-3 max-h-64">
+        <div className="scroll mt-3 max-h-64" role="region" aria-label="Runs by over, every figure" tabIndex={0}>
           <table className="w-full text-sm"><thead className="sticky top-0 bg-card"><tr><th scope="col" className="py-1.5 text-left text-xs font-normal text-muted">Over</th>{series.map((s) => <th key={s.code} scope="col" className="text-right text-xs font-normal text-muted">{name(s.code)}</th>)}</tr></thead>
             <tbody>{Array.from({ length: furthest }, (_, i) => i + 1).map((o) => <tr key={o} className="border-t border-line/60"><th scope="row" className="num py-1.5 text-left font-normal">{o}</th>{series.map((s) => { const p = s.points[o]; return <td key={s.code} className="num text-right">{p ? <><b>{p.runs}</b> <span className="text-muted">+{p.added}{p.wickets ? `, ${p.wickets}w` : ""}</span></> : ""}</td>; })}</tr>)}</tbody></table>
         </div>

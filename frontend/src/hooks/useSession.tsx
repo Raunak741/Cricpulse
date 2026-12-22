@@ -1,7 +1,8 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api, SIGNED_OUT } from "@/lib/api";
 import type { Session } from "@/types";
+import { useToast } from "./useToast";
 
 const KEY = "cricpulse:session";
 
@@ -36,8 +37,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setSession(s);
     api<{ user: Session["user"] }>("/api/auth/me", { token: s.token })
       .then(({ user }) => save({ ...s, user }))
-      .catch((e) => { if (e instanceof ApiError && e.status === 401) save(null); });
+      .catch(() => null);  // a refused sign-in is handled below, no network is fine
   }, [save]);
+
+  // A sign-in can end while the page is open (a week is up, or the account is gone). Say so and ask again.
+  const toast = useToast();
+  const current = useRef(session);
+  current.current = session;
+  useEffect(() => {
+    const ended = (e: Event) => {
+      if (!current.current || (e as CustomEvent<string>).detail !== current.current.token) return;
+      current.current = null;  // several requests may fail at once: say it once
+      save(null);
+      toast("Your sign-in has ended. Join again to keep playing", "bad");
+    };
+    window.addEventListener(SIGNED_OUT, ended);
+    return () => window.removeEventListener(SIGNED_OUT, ended);
+  }, [save, toast]);
 
   const value: SessionApi = {
     session, dialogOpen,
