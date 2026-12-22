@@ -27,7 +27,7 @@ cp .env.example .env
 
 Two servers with Postgres and Redis: set `JWT_SECRET` in `.env`, run `docker compose up --build`, and open ports 8000 and 8001. `scripts/cluster_check.py` shows that a fan on either is equally well served, also when one is taken away.
 
-**Turn the AI on** by putting `GEMINI_API_KEY`, `GROQ_API_KEY` or `OPENROUTER_API_KEY` in `.env`. Without one, rules write the commentary and answer questions. A free Gemini key is enough: each job uses the models whose free limits suit it (Gemma 4 for a line on every ball, Flash-Lite for questions and chat).
+**Turn the AI on** by putting `GEMINI_API_KEY`, `GROQ_API_KEY` or `OPENROUTER_API_KEY` in `.env`. Without one, rules write the commentary and answer questions. A free Gemini key is enough: each job uses the models whose free limits suit it (Gemma 4 for a line on every ball, Flash-Lite for questions, a decision model for chat).
 
 **Turn real scores on** by putting a free [CricketData.org](https://cricketdata.org/) key in `CRICKET_API_KEY`. Without one, the Real matches page is hidden. The free plan allows 100 requests a day for non-commercial use, so the server makes at most 95 and shares each answer with every fan: about every 5 minutes through a T20, less often when nothing is on.
 
@@ -44,7 +44,17 @@ BASE_URL=https://your-app pytest backend/tests/test_contract.py                 
 
 GitHub runs all of it on every push: on SQLite, on real Postgres and Redis, in Chromium, and as two servers in docker compose with one taken away.
 
-RESULTS
+Measured with `scripts/load_test.py` on 23 December 2026: milliseconds from bowling a ball to a client having it. In each run a fifth of the clients drop out for 6 seconds and must then get everything they missed. No client ever had a gap, a repeat or a ball out of order.
+
+| Clients | Where | Median | 99% within | Slowest |
+|---|---|---|---|---|
+| 50 | Live link (Render free, 0.15 CPU) | 37 | 85 | 149 |
+| 50, all joining from the first ball | Live link, slowest of 3 runs | 35 | 376 | 485 |
+| 100 | Live link | 35 | 256 | 267 |
+| 500 | A laptop | 35 | 58 | 59 |
+| 1,000 | A laptop | 73 | 211 | 212 |
+
+On the live link, 30 more people opening the page at the same moment made the slowest ball for the 50 watching 239 ms late.
 
 ## API
 
@@ -75,7 +85,7 @@ Errors are `{ "error": "..." }`. Send `Authorization: Bearer <token>`. Interacti
 
 **How do you stop the AI inventing stats?** In Ask the match, the model never writes the answer. Code turns the stored balls into short true sentences. The model gets the question and those sentences and returns only the ids that answer it, or none. The server prints the sentences. So it has no way to print a number. A true number can still be the wrong man's, so the server also checks every name in the question against the two squads: ask for Kohli's runs and it refuses, whatever the model picked. Commentary is free text, so each line is checked against its ball and thrown away if it claims anything extra. See `services/ask.py`, `facts.py` and `commentary.py`.
 
-**What breaks first at 100,000 fans?** Fan-out on one Python process. BREAKS In the order I would fix things:
+**What breaks first at 100,000 fans?** Fan-out on one Python process: 1,000 clients take it 0.2 s a ball on a laptop, so by that measure one server is out of its 1 second at about 5,000. In the order I would fix things:
 
 1. *Socket fan-out.* Run many servers behind a load balancer. They already share balls through Redis, and only one bowls.
 2. *Everyone reconnecting at once* after a deploy. Clients back off with jitter, and a replay is compressed once and shared by everybody who starts from the same ball, but servers should also drain slowly.
@@ -85,6 +95,6 @@ Errors are `{ "error": "..." }`. Send `Authorization: Bearer <token>`. Interacti
 
 ## Deploy
 
-`render.yaml` sets up the app and Postgres on Render from this repository. On the free plan the app sleeps after 15 minutes without a visitor (an open tab keeps it awake) and the database lasts 30 days. WebSockets need a long-running server, so serverless hosts such as Vercel are not suitable for the API.
+`render.yaml` sets up the app and Postgres on Render from this repository. On the free plan the app sleeps after 15 minutes without a visitor (an open tab keeps it awake) and the database lasts 30 days. `ADMIN_EMAIL` and the generated `ADMIN_PASSWORD`, which `simulate` needs, are on the service's Environment page. WebSockets need a long-running server, so serverless hosts such as Vercel are not suitable for the API.
 
 More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/SPEC.md](docs/SPEC.md).

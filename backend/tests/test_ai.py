@@ -174,8 +174,7 @@ def test_no_famous_cricketer_is_mistaken_for_one_of_ours():
         amla kallis jacques brian lara gayle kieron pollard narine andre russell dwayne bravo shimron hetmyer nicholas pooran jason holder shakib mushfiqur litton mustafizur nabi gurbaz zadran sangakkara jayawardene malinga muralitharan
         hasaranga nissanka mendis mathews smriti mandhana harmanpreet kaur jemimah rodrigues shafali verma deepti ellyse perry alyssa healy beth mooney ashleigh gardner""".split()
     for fixture in FIXTURES:
-        names = ask.names_in(MatchState(fixture))
-        assert not {w: who for w in real if w not in names and (who := ask.player_named(w, names))}
+        assert not {w: who for w in real if w not in ask.names_in(fixture) and (who := ask.player_named(w, fixture))}
 
 
 def test_commentary_filter():

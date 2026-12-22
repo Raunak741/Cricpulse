@@ -17,10 +17,11 @@ import time
 import unicodedata
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from functools import lru_cache
 from typing import Any
 
 from ..cricket.engine import MatchState
-from ..cricket.squads import TEAMS
+from ..cricket.squads import TEAMS, Fixture
 from . import facts as F
 from .llm import llm
 
@@ -121,11 +122,12 @@ OVER = re.compile(r"\bover (?:number |no\.? )?(\d{1,2})\b|\b(\d{1,2})(?:st|nd|rd
 DEVANAGARI = dict(zip("कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहंँ", "k kh g gh n ch chh j jh n t th d dh n t th d dh n p f b bh m y r l v sh sh s h n n".split(), strict=True))
 
 
-def names_in(st: MatchState) -> dict[str, str]:
+@lru_cache
+def names_in(fx: Fixture) -> dict[str, str]:
     """Lower-case name parts -> player id. Parts shared by two players are left out."""
     out: dict[str, str] = {}
     seen: set[str] = set()
-    for code in (st.fixture.home, st.fixture.away):
+    for code in (fx.home, fx.away):
         for p in TEAMS[code].players:
             for part in p.name.lower().split():
                 if part in seen or part in KNOWN:  # a player called Will must not hijack "who will win"
@@ -136,12 +138,14 @@ def names_in(st: MatchState) -> dict[str, str]:
     return out
 
 
-def teams_in(st: MatchState) -> dict[str, str]:
+@lru_cache
+def teams_in(fx: Fixture) -> dict[str, str]:
     """Words for the two teams -> their code."""
-    codes = (st.fixture.home, st.fixture.away)
+    codes = (fx.home, fx.away)
     return {w: c for c in codes for w in (*TEAMS[c].name.lower().split(), c.lower()) if w != "new"} | {w: c for w, c in NICKNAMES.items() if c in codes}
 
 
+@lru_cache(2000)
 def _sound(word: str) -> str:
     """The consonants of a name. The same for "malhotra", "malhotraa" and "मल्होत्रा"."""
     w = "".join(DEVANAGARI.get(c, "" if "\u0900" <= c <= "\u097f" else c) for c in unicodedata.normalize("NFD", word))
@@ -156,11 +160,15 @@ def _alike(word: str, name: str) -> bool:
     same = a == b or (len(a.replace("y", "")) > 1 and a.replace("y", "") == b.replace("y", ""))
     if word[0] >= "\u0900":
         return same
-    return (same and word[:2] == name[:2] and len(word) > 2) or word == name + "s" or (len(name) > 4 and SequenceMatcher(None, word, name).ratio() >= 0.85)
+    if (same and word[:2] == name[:2] and len(word) > 2) or word == name + "s":
+        return True
+    near = len(name) > 4 and abs(len(word) - len(name)) < 3 and len(set(word) & set(name)) > len(set(name)) * 0.6  # cheap, and rules most words out
+    return near and SequenceMatcher(None, word, name).ratio() >= 0.85
 
 
-def player_named(word: str, names: dict[str, str]) -> str | None:
+def player_named(word: str, fx: Fixture) -> str | None:
     """The player a word stands for, also with a typo ("witmore"), without its apostrophe ("iyers") or in Hindi ("मल्होत्रा")."""
+    names = names_in(fx)
     return names.get(word) or next((pid for name, pid in names.items() if _alike(word, name)), None)
 
 
@@ -173,21 +181,23 @@ def _base(word: str) -> str:
     return word.removesuffix("'s").rstrip("'-")
 
 
-def read(q: str, st: MatchState) -> list[tuple[str, str]]:
+@lru_cache(500)
+def read(q: str, fx: Fixture) -> tuple[tuple[str, str], ...]:
     """Every word with what it is: a player's id, a team's code, "known" (to the rules), "plain" or "unknown"."""
-    names, teams, venue, out = names_in(st), teams_in(st), st.fixture.venue.lower(), []
+    names, teams, venue, out, odd = names_in(fx), teams_in(fx), re.findall(r"[a-z]+", fx.venue.lower()), [], 0
     for w in WORD.findall(q):
         base = _base(w)
         if kind := names.get(base) or teams.get(base):
             pass
         elif base in KNOWN or w in KNOWN or base.isdigit() or re.sub(r"[^a-z]", "", base) in KNOWN:
             kind = "known"
-        elif base in PLAIN or base in re.findall(r"[a-z]+", venue):
+        elif base in PLAIN or base in venue:
             kind = "plain"
         else:
-            kind = player_named(base, names) or "unknown"
+            odd += 1  # looking for a typo takes time, and nobody makes a dozen
+            kind = (player_named(base, fx) if odd <= 12 else None) or "unknown"
         out.append((base, kind))
-    return out
+    return tuple(out)
 
 
 def _is_player(kind: str) -> bool:
@@ -197,7 +207,7 @@ def _is_player(kind: str) -> bool:
 def by_rules(question: str, st: MatchState, facts: dict[str, str]) -> list[str]:
     """Fact ids for a question the rules fully understand, else []."""
     q = _plain(question)
-    kinds = [kind for _, kind in read(q, st)]
+    kinds = [kind for _, kind in read(q, st.fixture)]
     if "unknown" in kinds or "plain" in kinds:
         return []
     players = [k for k in dict.fromkeys(kinds) if _is_player(k)]
@@ -233,7 +243,7 @@ def by_rules(question: str, st: MatchState, facts: dict[str, str]) -> list[str]:
     return []
 
 
-def fits(fact: str, q: str, words: list[tuple[str, str]]) -> bool:
+def fits(fact: str, q: str, words: tuple[tuple[str, str], ...]) -> bool:
     """Whether a fact the model picked is about the player, or the over, that the question names."""
     kind, *rest = fact.split(":")
     if kind == "over":
@@ -262,7 +272,7 @@ _asking: dict[tuple, asyncio.Task[Pick | None]] = {}
 
 async def _ask_model(key: tuple, question: str, st: MatchState, facts: dict[str, str]) -> Pick | None:
     q = _plain(question)
-    words = read(q, st)
+    words = read(q, st.fixture)
     unknown = [w for w, kind in words if kind == "unknown"]
     out = await llm.ask_json(SYSTEM, {"question": question, "unknown_words": unknown, "facts": facts}, use=llm.smart, timeout=PATIENCE, hedge=1)
     if out is None or out.get("blocked"):
