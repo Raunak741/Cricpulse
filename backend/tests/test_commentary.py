@@ -66,7 +66,8 @@ def desk(monkeypatch):
 
 
 def fine(_, __, balls):
-    return [{"seq": b["seq"], "text": f"{b['bowler'].split()[-1]} likes the look of that, and {b['batter'].split()[-1]} has some thinking to do."} for b in balls]
+    names = {b["seq"]: b["what"].split(",")[0].split(" to ") for b in balls}  # "Gill to Nash, 1 run, ..."
+    return [{"seq": n, "text": f"{bowler} likes the look of that, and {batter} has some thinking to do."} for n, (bowler, batter) in names.items()]
 
 
 def test_every_ball_of_a_match_gets_an_ai_line(desk):

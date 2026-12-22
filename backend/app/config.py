@@ -33,8 +33,9 @@ class Settings(BaseSettings):
     # Flash-Lite 500, Gemma 4 about 14,000. Yours are at https://aistudio.google.com/rate-limit
     # Questions send a whole match along, too much for Gemma's limit of words a minute; the rules stand in for them.
     gemini_models: str = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.8-flash,gemini-3.6-flash"  # questions
-    gemini_fast_models: str = "gemini-decision-2,gemini-decision-1,gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-26b-a4b-it,gemma-4-31b-it"  # chat moderation
-    gemini_bulk_models: str = "gemma-4-26b-a4b-it,gemma-4-31b-it"  # commentary
+    gemini_fast_models: str = "gemini-decision-2,gemini-decision-1,gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-26b-a4b-it"  # chat moderation
+    # Not gemma-4-31b-it as well: on a busy evening it answered none of 30 calls in time, and each held up the line for 25 seconds.
+    gemini_bulk_models: str = "gemma-4-26b-a4b-it"  # commentary
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
     groq_fast_model: str = "openai/gpt-oss-20b"

@@ -82,6 +82,8 @@ def ball_facts(b: Ball) -> dict[str, Any]:
     return out
 
 
+# What the model is told of a ball. Its free limit counts words, so not everything the checks know.
+TOLD = ("seq", "what", "batter_now", "over", "score", "chase", "left", "wicket", "result")
 DULL = """a an the to for of off on in at by from with and as is are was be it its that this his he him they no not so but run runs ball over single dot delivery
 bowler batter pick picks up take takes collect collects get gets six four 0 1 2 3 4 5 6"""
 
@@ -300,9 +302,9 @@ class Commentator:
                 return
         self.next_call = now + pause
         simple = {b["seq"] for b in batch if self.tries.get(b["seq"], 0) >= self.LIVELY}
-        out = await llm.ask_json(SYSTEM, {"balls": [ball_facts(b) | ({"tone": "simple"} if b["seq"] in simple else {}) for b in batch]}, use=use, timeout=25, hedge=12)
+        out = await llm.ask_json(SYSTEM, {"balls": [{k: v for k, v in ball_facts(b).items() if k in TOLD} | ({"tone": "simple"} if b["seq"] in simple else {}) for b in batch]}, use=use, timeout=25, hedge=12)
         if out is None:
-            self.next_call = time.monotonic() + (self.AGAIN if watching else 3 * self.AGAIN)
+            self.next_call = time.monotonic() + (self.AGAIN if watching else 2 * self.AGAIN)  # busy is over in seconds as often as not
             return
         by_seq, rows = {b["seq"]: b for b in batch}, {}
         dull = 0
