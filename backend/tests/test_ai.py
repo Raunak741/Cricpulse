@@ -173,6 +173,13 @@ def test_players_are_recognised_with_typos_titles_and_in_hindi(model, q, pick):
     assert ask_q(q, match_at(170))["facts"][:1] == [pick]
 
 
+def test_the_same_answer_is_not_given_twice(model):
+    for picks, shown in ((["top_bowler:AUS", "top_bowler"], ["top_bowler:AUS"]), (["top_scorer", "top_scorer:IND"], ["top_scorer"]), (["top_scorer:IND", "top_scorer:AUS"], ["top_scorer:IND", "top_scorer:AUS"])):
+        ask._known.clear()
+        model["reply"] = {"answerable": True, "facts": picks}
+        assert ask_q("who has looked best out there", match_at(170))["facts"] == shown
+
+
 def test_the_model_cannot_swap_players_or_overs(model):
     st = match_at(170)
     model["reply"] = {"answerable": True, "facts": ["bat:ind2"]}
@@ -233,7 +240,7 @@ def test_wicket_lines_may_name_the_fielder_but_not_make_up_the_score():
 
 def chase_ball(**over):
     """Australia need 53 from 26 with 9 off this over; the batter has 20 from 13."""
-    b = {"seq": 9, "label": "15.4", "over": 16, "ball": 4, "text": "Gill to Nash, 1 run, nudged to square leg", "batter": "Cooper Nash", "bowler": "Jaspreet Gill", "runs": 1, "isFour": False, "isSix": False, "isWicket": False, "wicket": None,
+    b = {"seq": 9, "label": "15.4", "over": 16, "ball": 4, "text": "Gill to Nash, 1 run, nudged to square leg", "batter": "Cooper Nash", "batterId": "aus7", "next": {"strikerId": "aus8", "nonStrikerId": "aus7"}, "bowler": "Jaspreet Gill", "runs": 1, "batRuns": 1, "isFour": False, "isSix": False, "isWicket": False, "wicket": None,
          "batterScore": {"runs": 20, "balls": 13}, "battingTeam": "AUS", "bowlingTeam": "IND", "overRuns": 9, "overEnd": False, "win": {"AUS": 19, "IND": 81},
          "score": {"runs": 143, "wickets": 7, "overs": "15.4", "runRate": 9.13, "target": 196, "need": 53, "ballsLeft": 26, "requiredRate": 12.23}}
     return b | over
@@ -260,6 +267,11 @@ def test_a_true_number_in_a_false_sentence_is_refused(line):
     ("Denham misses the big shot.", {}, False), ("Dropped! What a let-off for Nash.", {}, False), ("A yorker, and Nash digs it out.", {}, False), ("Off the edge, but it brings a run.", {}, False),
     ("Beaten! Nash had no answer to that.", {"text": "Gill to Nash, no run, beaten outside off stump", "runs": 0}, True), ("Beaten! Nash had no answer to that.", {}, False),
     ("Gill starts with a tidy one.", {}, False), ("Gill starts with a tidy one.", {"ball": 1}, True), ("A single to end the over.", {}, False), ("A single to end the over.", {"overEnd": True}, True),
+    ("Nash gets off the mark.", {}, False), ("Nash gets off the mark.", {"batterScore": {"runs": 1, "balls": 4}}, True), ("His first run, and he looks relieved.", {"batterScore": {"runs": 1, "balls": 4}}, True), ("His first boundary of the day.", {}, False),
+    ("A watchful start: he starts on 0 from 1 ball.", {"text": "Gill to Nash, no run, pushed to mid-off", "runs": 0, "batRuns": 0, "batterScore": {"runs": 0, "balls": 1}}, True), ("Tidy work in the sixteenth.", {}, True),
+    ("Nash keeps the strike.", {}, False), ("Nash keeps the strike moving.", {}, True), ("Big shout, but nothing doing.", {}, False), ("Gill is finding some movement.", {}, False), ("A nice end to the first over.", {"overEnd": True}, False), ("A nice end to the first over.", {"overEnd": True, "over": 1}, True),
+    ("A quick single, and off they go.", {"text": "Gill to Nash, 1 leg bye", "batRuns": 0}, False), ("A single leg bye, and off they go.", {"text": "Gill to Nash, 1 leg bye", "batRuns": 0}, True), ("Not a single run in it for Nash.", {"text": "Gill to Nash, no run, defended to cover", "runs": 0, "batRuns": 0}, True),
+    ("Deadly stuff, he missed it completely.", {"text": "Gill to Nash, no run, beaten outside off stump", "runs": 0, "batRuns": 0}, True),
     ("Four byes, and the keeper can only watch.", {"text": "Gill to Nash, 4 byes", "runs": 4}, True), ("A hard 2 runs to get the scoreboard moving.", {"text": "Gill to Nash, 2 runs, driven wide of long-on", "runs": 2}, True),
 ])
 def test_commentary_does_not_make_up_what_happened(line, over, true):

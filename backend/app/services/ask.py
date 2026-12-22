@@ -323,7 +323,9 @@ async def _ask_model(key: tuple, question: str, st: MatchState, facts: dict[str,
     if {_base(w) for name in strings("names") for w in WORD.findall(_plain(name))} & set(unknown):
         pick = Pick([], stranger=True)
     else:
-        pick = Pick([i for i in strings("facts") if i in facts and fits(i, q, words)][:3] if out.get("answerable") is True else [])
+        picked = [i for i in strings("facts") if i in facts and fits(i, q, words)] if out.get("answerable") is True else []
+        # The best bowler of the match and the best of his side are the same sentence twice.
+        pick = Pick([i for n, i in enumerate(picked) if not any(i.split(":")[0] == j.split(":")[0] and (":" in i) != (":" in j) for j in picked[:n])][:3])
     if len(_known) > 500:
         _known.clear()
     _known[key] = (time.monotonic() + (REMEMBER if pick.facts else REMEMBER_REFUSAL), pick)

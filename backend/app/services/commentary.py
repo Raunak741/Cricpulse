@@ -35,7 +35,8 @@ SYSTEM = """You are the cricket commentator fans in India love: warm, quick and 
 The fan has just read "what" on a phone. For each ball write the one line that goes right under it, 6 to 20 words.
 - Never repeat or reword "what". The fan knows who bowled to whom and where the ball went. Say what it means for the batter, the bowler, the over or the chase, with feeling.
 - Use only that ball's own facts. No other names or numbers, and nothing about earlier or later balls, spells, form, records, careers, milestones, crowds or weather. So never "again", "another" or "first".
-- At most two numbers, as digits, exactly as given and for the same thing.
+- At most two numbers, as digits, exactly as given and for the same thing. The batter's score in only a few of the lines.
+- A ball with "tone": "simple" needs just one plain, true sentence in your own words.
 - Do not invent what happened: no misses, edges, drops, yorkers or spin unless "what" says so.
 - Vary the openings and the rhythm. No emoji, no hashtags.
 Examples, with some of the facts and then the line:
@@ -47,14 +48,15 @@ Return JSON only: {"lines": [{"seq": n, "text": "..."}]}."""
 
 WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
 BANNED = re.compile(r"\b(records?|career|debut|histor\w*|hat.?trick|century|centuries|hundred|fifty|half.century|maiden|ever|back.to.back|consecutive|in a row|season|tournament|world|captain|crowd|met(re|er)s?|kph|mph|km|"
-                    r"again|another|once more|(first|second|third|fourth|fifth)(?! (man|slip))|all (day|night|evening|innings))\b", re.I)
+                    r"again|another|once more|all (day|night|evening|innings))\b", re.I)
 # Our players are fictional, so a stray name from the model is nearly always a famous one. Names inside
 # a sentence are caught by their capital letter; this catches them at the start of one.
 FAMOUS = re.compile(r"\b(kohli|virat|rohit|dhoni|bumrah|sachin|tendulkar|dravid|sehwag|gavaskar|kapil|yuvraj|jadeja|ashwin|pant|rahul|hardik|pandya|shami|siraj|"
                     r"gambhir|ganguly|laxman|kumble|smith|warner|cummins|starc|maxwell|ponting|warne|mcgrath|hazlewood|labuschagne|stokes|buttler|archer|anderson|"
                     r"bairstow|williamson|boult|southee|mccullum|babar|afridi|akram|lara|gayle|de villiers|steyn|rabada|malinga|sangakkara|bradman|richards|khan|bose|roy)\b", re.I)
 # Things that happen on a ball. They may only be said if the description says so too.
-EVENTS = re.compile(r"\b(beat|miss|edge|nick|drop|appeal|review|umpire|yorker|bounce|googly|doosra|spin|swing|seam|slower|toss|short|injur|helmet|overthrow|misfield|fumbl|div(?:e|es|ed|ing)\b)", re.I)
+EVENTS = re.compile(r"\b(beat|miss|edge|nick|drop|appeal|shout|review|umpire|yorker|bounce|googly|doosra|spin|swing|seam|movement|slower|toss|short|injur|helmet|overthrow|misfield|fumbl|div(?:e|es|ed|ing)\b)", re.I)
+ORDINALS = {w: n for n, w in enumerate("first second third fourth fifth sixth seventh eighth ninth tenth".split(), 1)}
 WICKET_WORDS = re.compile(r"\b(out|gone|wicket|dismiss\w*|bowled him|castled|departs|lbw|stumped)\b", re.I)
 
 
@@ -116,6 +118,26 @@ def misused(line: str, b: Ball) -> bool:
     return any(int(p) not in (named if len(named) == 1 else b["win"].values()) for p in re.findall(r"(\d+) ?(?:%|per ?cent)", low))
 
 
+def invented(low: str, b: Ball) -> bool:
+    """True if the line tells of something that did not happen on this ball, or not at this point."""
+    what, bat = b["text"].lower().replace("beaten", "beaten missed"), b["batterScore"]
+    if any(e[:4] not in what for e in EVENTS.findall(low)):
+        return True
+    opening = bat["runs"] == b["batRuns"] > 0  # the batter's first runs
+    for word, noun in re.findall(rf"\b({'|'.join(ORDINALS)}) (\w+)", low):
+        if noun not in ("man", "slip") and not (noun == "over" and ORDINALS[word] == b["over"]) and not (noun == "ball" and ORDINALS[word] in (b["ball"], bat["balls"])) and not (noun in ("run", "runs") and word == "first" and opening):
+            return True
+    if "off the mark" in low and not opening:
+        return True
+    if re.search(r"\b(starts?|started|begins?|began|opens|opened)\b", low) and b["ball"] != 1 and bat["balls"] != 1:
+        return True
+    if re.search(r"\b(end|finish|clos|complet|wrap)\w*\b.{0,20}\bover\b", low) and not b["overEnd"]:
+        return True
+    if re.search(r"(?<!not a )(?<!every )\bsingle\b", low) and b["batRuns"] != 1 and not (b["runs"] == 1 and re.search(r"bye|wide|no.?ball", low)):
+        return True
+    return bool(re.search(r"\b(keeps?|retains?|holds?) (on to )?(the )?strike\b(?! (moving|rotating|ticking|turning))", low)) and b["next"]["strikerId"] != b["batterId"]
+
+
 def grounded(line: str, b: Ball) -> bool:
     """True if the line claims nothing the ball does not show."""
     if not line or len(line) > 180 or BANNED.search(line) or FAMOUS.search(line) or re.search(r"https?:|[<>{}]", line):
@@ -141,11 +163,7 @@ def grounded(line: str, b: Ball) -> bool:
         return False
     if b["isWicket"] != bool(WICKET_WORDS.search(re.sub(r"\b(not out|out (?:to|of|wide)|outside|without)\b", "", low))) and not b["isWicket"]:
         return False
-    if any(e.lower()[:4] not in b["text"].lower() for e in EVENTS.findall(line)):
-        return False
-    if re.search(r"\b(starts?|started|begins?|began|opens|opened)\b", low) and b["ball"] != 1:
-        return False
-    if re.search(r"\b(end|finish|clos|complet|wrap)\w*\b.{0,20}\bover\b", low) and not b["overEnd"]:
+    if invented(low, b):
         return False
     # Any capitalised word inside a sentence must come from the facts.
     known = {w.lower() for w in re.findall(r"[A-Za-z]+", facts)} | {"i", "that", "what", "no", "free", "hit"}
@@ -220,7 +238,7 @@ class Commentator:
     A ball waits here until it has its AI line. A call that fails or comes back incomplete leaves its
     balls waiting for the next one, so coverage does not depend on any single call going well.
     """
-    KEEP, BATCH, TRIES = 48, 16, 3
+    KEEP, BATCH, TRIES, LIVELY = 48, 16, 5, 2  # after two lively tries that failed, a plain true sentence will do
     AGAIN, OVERDUE = 5, 40  # seconds: until the next try after a failure, and how long an audience is kept waiting for one model
 
     def __init__(self, runner: Runner) -> None:
@@ -278,7 +296,8 @@ class Commentator:
                 self.next_call = now + self.AGAIN
                 return
         self.next_call = now + pause
-        out = await llm.ask_json(SYSTEM, {"balls": [ball_facts(b) for b in batch]}, use=use, timeout=25, hedge=12)
+        simple = {b["seq"] for b in batch if self.tries.get(b["seq"], 0) >= self.LIVELY}
+        out = await llm.ask_json(SYSTEM, {"balls": [ball_facts(b) | ({"tone": "simple"} if b["seq"] in simple else {}) for b in batch]}, use=use, timeout=25, hedge=12)
         if out is None:
             self.next_call = time.monotonic() + (self.AGAIN if watching else 3 * self.AGAIN)
             return
@@ -289,8 +308,8 @@ class Commentator:
                 text, ball = clean(row["text"]), by_seq[row["seq"]]
                 if not grounded(text, ball):
                     log.info("rejected ungrounded line: %s", text[:200])
-                elif echoes(text, ball) and self.tries.get(ball["seq"], 0) + 1 < self.TRIES:
-                    dull += 1  # ask for a better one, but take it in the end: a dull AI line is still an AI line
+                elif echoes(text, ball) and ball["seq"] not in simple:
+                    dull += 1  # ask for a better one. A dull AI line is still an AI line, so it is taken in the end
                 else:
                     rows[ball["seq"]] = {"seq": ball["seq"], "text": text, "source": "ai"}
         if dull:

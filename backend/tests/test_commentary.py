@@ -93,14 +93,18 @@ def test_made_up_lines_are_tried_again_and_then_left_plain(desk):
         return [{"seq": b["seq"], "text": "Kohli smashes it 110 metres!"} for b in balls]
     desk.run(liar)
     assert desk.stored == {}
-    assert sum(n for *_, n in desk.asked) < 900, "three tries a ball, not for ever"
+    assert sum(n for *_, n in desk.asked) < 1300, "five tries a ball, not for ever"
 
 
 def test_a_line_that_only_repeats_the_ball_gets_two_more_chances(desk):
+    simple = []
+
     def dull(n, _, balls):
+        simple.extend(b["seq"] for b in balls if b.get("tone") == "simple")
         return [{"seq": b["seq"], "text": b["what"] + "."} for b in balls]
     seqs = desk.run(dull)
-    assert sum(n for *_, n in desk.asked) > 2 * len(seqs), "a better line is asked for"
+    assert sum(n for *_, n in desk.asked) > 2 * len(seqs), "a better line is asked for, twice"
+    assert len(simple) == len(set(simple)) > 200, "then a plain one, and that is taken"
     assert sum(s in desk.stored for s in seqs[:-20]) / len(seqs[:-20]) > 0.95, "but a dull AI line is still an AI line"
 
 
