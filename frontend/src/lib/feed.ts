@@ -1,0 +1,171 @@
+/**
+ * The live connection. No React in here, so it can be tested on its own.
+ *
+ * It remembers the last seq it has seen and reconnects with it; the server then sends every missed
+ * ball, in order, before anything new. Balls are accepted only if they are exactly the next one.
+ * If the socket cannot be opened at all, it falls back to asking over HTTP every 3 seconds.
+ */
+import type { Ball, ServerEvent } from "../types/index.ts";
+
+export type FeedStatus = "connecting" | "live" | "reconnecting" | "polling" | "offline";
+
+export interface FeedOptions {
+  socketUrl: (since: number) => string;
+  fetchBalls: (since: number) => Promise<Ball[]>;
+  since: number;
+  onBalls: (balls: Ball[]) => void;
+  onEvent: (e: Exclude<ServerEvent, Ball>) => void;
+  onStatus: (s: FeedStatus) => void;
+  onLatency?: (ms: number) => void;
+  /** The server's history does not reach back to us, or is a different database: start again. */
+  onReset: () => void;
+  onOpen?: (send: (data: unknown) => void) => void;
+  WebSocketImpl?: typeof WebSocket;
+}
+
+const POLL_MS = 3000;
+const SILENCE_MS = 12_000;
+
+export class Feed {
+  last: number;
+  private ws: WebSocket | null = null;
+  private failures = 0;
+  private timers = new Set<ReturnType<typeof setTimeout>>();
+  private closed = false;
+  private offset: number | null = null;
+  private bestTrip = Infinity;
+  private heard = 0;
+  private batch: Ball[] = [];
+  private o: FeedOptions;
+
+  constructor(options: FeedOptions) {
+    this.o = options;
+    this.last = options.since;
+  }
+
+  start() {
+    this.connect();
+    this.every(4000, () => this.heartbeat());
+  }
+
+  stop() {
+    this.closed = true;
+    this.timers.forEach(clearTimeout);
+    this.ws?.close();
+  }
+
+  /** Try again now, e.g. when the phone comes back online or the tab is reopened. */
+  nudge() {
+    if (this.closed || this.ws?.readyState === 1) return;
+    this.failures = 0;
+    this.connect();
+  }
+
+  send(data: unknown) {
+    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(data));
+  }
+
+  private later(ms: number, f: () => void) {
+    const t = setTimeout(() => { this.timers.delete(t); if (!this.closed) f(); }, ms);
+    this.timers.add(t);
+  }
+
+  private every(ms: number, f: () => void) {
+    this.later(ms, () => { f(); this.every(ms, f); });
+  }
+
+  private connect() {
+    if (this.closed || (this.ws && this.ws.readyState <= 1)) return;
+    const WS = this.o.WebSocketImpl ?? WebSocket;
+    const ws = (this.ws = new WS(this.o.socketUrl(this.last)));
+    ws.onopen = () => {
+      if (ws !== this.ws) return;
+      this.heard = Date.now();
+      this.send({ type: "ping", t: Date.now() });
+      this.o.onOpen?.((d) => this.send(d));
+    };
+    ws.onmessage = (e) => { if (ws === this.ws) this.receive(JSON.parse(String(e.data)) as ServerEvent); };
+    ws.onclose = () => { if (ws === this.ws) this.dropped(); };
+  }
+
+  private dropped() {
+    this.ws = null;
+    if (this.closed) return;
+    this.failures++;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) this.o.onStatus("offline");
+    else this.o.onStatus(this.failures > 3 ? "polling" : "reconnecting");
+    if (this.failures > 3) void this.poll();
+    // 0.5s, 1s, 2s ... up to 15s, with jitter so a restarted server is not hit by everyone at once
+    const wait = Math.min(15_000, 500 * 2 ** (this.failures - 1));
+    this.later(wait / 2 + Math.random() * (wait / 2), () => this.connect());
+  }
+
+  private async poll(): Promise<void> {
+    if (this.closed || this.ws?.readyState === 1) return;
+    try {
+      this.accept(await this.o.fetchBalls(this.last));
+      if (this.failures > 3) this.o.onStatus("polling");
+    } catch {
+      this.o.onStatus("offline");
+    }
+    this.later(POLL_MS, () => void this.poll());
+  }
+
+  private receive(m: ServerEvent) {
+    this.heard = Date.now();
+    if (m.type === "ball") {
+      this.batch.push(m);
+      if (this.batch.length === 1) this.later(16, () => this.flush());
+      return;
+    }
+    if (m.type === "hello") {
+      this.failures = 0;
+      if (m.lastSeq < this.last || m.firstStoredSeq > this.last + 1) return this.o.onReset();
+      this.o.onStatus("live");
+      this.offset ??= m.serverTime - Date.now();
+    }
+    if (m.type === "pong" && m.t !== null) {
+      const trip = Date.now() - m.t;
+      if (trip <= this.bestTrip + 5) {  // the fastest round trip gives the best clock estimate
+        this.bestTrip = Math.min(trip, this.bestTrip);
+        this.offset = m.serverTime - (m.t + trip / 2);
+      }
+      return;
+    }
+    this.o.onEvent(m);
+  }
+
+  private flush() {
+    const balls = this.batch;
+    this.batch = [];
+    const newest = balls.at(-1);
+    this.accept(balls);
+    if (newest && balls.length === 1 && this.offset !== null) this.o.onLatency?.(Math.max(0, Date.now() + this.offset - newest.at));
+  }
+
+  private accept(balls: Ball[]) {
+    const fresh: Ball[] = [];
+    for (const b of balls) {
+      if (b.seq <= this.last) continue;          // seen it
+      if (b.seq !== this.last + 1) {             // a hole: reconnect from what we have
+        this.ws?.close();
+        break;
+      }
+      this.last = b.seq;
+      fresh.push(b);
+    }
+    if (fresh.length) this.o.onBalls(fresh);
+  }
+
+  private heartbeat() {
+    if (this.ws?.readyState !== 1) return;
+    // A phone that changed networks can hold a dead socket for minutes. Silence means dead.
+    if (Date.now() - this.heard > SILENCE_MS) {
+      const ws = this.ws;
+      this.dropped();
+      ws.close();
+      return;
+    }
+    this.send({ type: "ping", t: Date.now() });
+  }
+}

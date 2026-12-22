@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Feed } from "../src/lib/feed.ts";
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const ball = (seq: number) => ({ type: "ball", seq, at: Date.now() });
+
+class FakeSocket {
+  static all: FakeSocket[] = [];
+  readyState = 0;
+  sent: string[] = [];
+  onopen?: () => void; onmessage?: (e: { data: string }) => void; onclose?: () => void;
+  url: string;
+  constructor(url: string) { this.url = url; FakeSocket.all.push(this); }
+  open(hello: object) { this.readyState = 1; this.onopen?.(); this.say({ type: "hello", serverTime: Date.now(), firstStoredSeq: 1, ...hello }); }
+  say(m: object) { this.onmessage?.({ data: JSON.stringify(m) }); }
+  send(s: string) { this.sent.push(s); }
+  close() { if (this.readyState === 3) return; this.readyState = 3; this.onclose?.(); }
+}
+
+function setup(since = 0, fetchBalls: (since: number) => Promise<never[]> = async () => []) {
+  FakeSocket.all = [];
+  const got: number[] = [], states: string[] = [];
+  let resets = 0;
+  const feed = new Feed({
+    since, socketUrl: (s) => `ws://x/ws?since=${s}`, fetchBalls, onBalls: (b) => got.push(...b.map((x) => x.seq)), onEvent: () => {},
+    onStatus: (s) => states.push(s), onReset: () => { resets++; }, WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+  });
+  feed.start();
+  return { feed, got, states, resets: () => resets, socket: () => FakeSocket.all.at(-1)! };
+}
+
+test("reconnects with the last seq it saw and drops repeats", async () => {
+  const t = setup();
+  t.socket().open({ lastSeq: 3 });
+  [1, 2, 3].forEach((n) => t.socket().say(ball(n)));
+  await wait(40);
+  t.socket().close();
+  assert.equal(t.states.at(-1), "reconnecting");
+  await wait(700);
+  assert.equal(FakeSocket.all.length, 2);
+  assert.match(t.socket().url, /since=3$/);
+  t.socket().open({ lastSeq: 6 });
+  [3, 4, 5, 6].forEach((n) => t.socket().say(ball(n)));
+  await wait(40);
+  assert.deepEqual(t.got, [1, 2, 3, 4, 5, 6]);
+  assert.equal(t.states.at(-1), "live");
+  t.feed.stop();
+});
+
+test("a hole in the sequence is never shown: it asks again from the last good ball", async () => {
+  const t = setup();
+  t.socket().open({ lastSeq: 2 });
+  [1, 2, 4].forEach((n) => t.socket().say(ball(n)));
+  await wait(700);
+  assert.deepEqual(t.got, [1, 2]);
+  assert.match(t.socket().url, /since=2$/);
+  t.feed.stop();
+});
+
+test("starts again when the server's history cannot join up with ours", () => {
+  const a = setup(500); a.socket().open({ lastSeq: 20 }); assert.equal(a.resets(), 1); a.feed.stop();
+  const b = setup(5); b.socket().open({ lastSeq: 900, firstStoredSeq: 400 }); assert.equal(b.resets(), 1); b.feed.stop();
+});
+
+test("falls back to HTTP when sockets keep failing", { timeout: 12_000 }, async () => {
+  let n = 0;
+  const t = setup(0, async (since) => [ball(since + 1)] as never[]);
+  while (!t.got.length && n++ < 100) { FakeSocket.all.at(-1)!.close(); await wait(100); }
+  assert.equal(t.got[0], 1);
+  assert.ok(t.states.includes("polling"));
+  t.feed.stop();
+});

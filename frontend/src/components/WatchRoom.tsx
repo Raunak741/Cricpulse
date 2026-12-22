@@ -1,0 +1,163 @@
+"use client";
+import { Copy, LogOut, SendHorizontal, Trash2, Users } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { api, message } from "@/lib/api";
+import type { LiveMatch } from "@/hooks/useMatch";
+import { useSession } from "@/hooks/useSession";
+import { useToast } from "@/hooks/useToast";
+import type { ChatMessage, Room } from "@/types";
+import { Leaderboard } from "./PredictionCard";
+import { plural, Segmented, Skeleton } from "./ui";
+
+export function WatchRoom({ live }: { live: LiveMatch }) {
+  const { session, withSession } = useSession();
+  const toast = useToast();
+  const id = live.match?.id;
+  const token = session?.token;
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [where, setWhere] = useState("all");
+  const [panel, setPanel] = useState<"chat" | "table">("chat");
+  const room = rooms.find((r) => r.code === where && r.matchId === id);
+  const { refreshRooms } = live;
+
+  const load = useCallback(async () => {
+    if (!token) return setRooms([]);
+    try { setRooms((await api<{ rooms: Room[] }>("/api/rooms", { token })).rooms); } catch { /* keep what we have */ }
+  }, [token]);
+  useEffect(() => { void load(); }, [load]);
+
+  // A shared link (?room=CODE) joins once the fan has a name.
+  const invited = useRef(false);
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get("room");
+    if (invited.current || !code || !id) return;
+    invited.current = true;
+    withSession((s) => join(code, s.token));
+  });
+
+  const entered = (r: Room) => { setRooms((x) => [...x.filter((y) => y.code !== r.code), r]); setWhere(r.code); setPanel("chat"); refreshRooms(); };
+  const join = async (code: string, t: string) => {
+    try { const { room: r } = await api<{ room: Room }>("/api/rooms/join", { token: t, body: { code } }); entered(r); toast(`You're in ${r.name}`, "good"); } catch (e) { toast(message(e), "bad"); }
+  };
+  const create = async (name: string, t: string) => {
+    try { entered((await api<{ room: Room }>("/api/rooms", { token: t, body: { name, matchId: id } })).room); } catch (e) { toast(message(e), "bad"); }
+  };
+  const leave = async () => {
+    if (!room || !token) return;
+    await api(`/api/rooms/${room.code}/membership`, { method: "DELETE", token }).catch(() => null);
+    setWhere("all"); refreshRooms(); void load();
+  };
+  const share = async () => {
+    const url = `${window.location.origin}/?match=${id}&room=${room!.code}`;
+    try {
+      if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ title: room!.name, text: `Watch with us. Room code ${room!.code}`, url });
+      else { await navigator.clipboard.writeText(url); toast("Invite link copied", "good"); }
+    } catch { /* closed the share sheet */ }
+  };
+  const here = rooms.filter((r) => r.matchId === id);
+
+  return (
+    <section aria-labelledby="room-title" className="panel flex flex-col overflow-clip">
+      <div className="flex items-center justify-between gap-3 px-4 pt-3">
+        <h2 id="room-title" className="panel-title">{room?.name ?? "Fan chat"}</h2>
+        <span className="flex items-center gap-1.5 text-[13px] text-muted"><Users aria-hidden className="size-4" />{room ? plural(room.members, "member") : <><span className="num">{live.viewers}</span> watching</>}</span>
+      </div>
+      {here.length > 0 && (
+        <div className="scroll flex gap-1.5 overflow-x-auto px-4 pt-2">
+          {[{ code: "all", name: "Everyone" }, ...here].map((r) => <button key={r.code} aria-pressed={where === r.code} onClick={() => { setWhere(r.code); setPanel("chat"); }} className={`min-h-9 shrink-0 rounded-full border px-3 text-[13px] font-semibold ${where === r.code ? "border-ink" : "border-line text-muted hover:text-ink"}`}>{r.name}</button>)}
+        </div>
+      )}
+      {room && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-y border-line bg-raised/50 px-4 py-2">
+          <button onClick={share} className="flex min-h-10 items-center gap-2 text-sm font-semibold"><span className="num tracking-[0.12em] text-amber">{room.code}</span><Copy aria-hidden className="size-4 text-muted" /><span className="sr-only">Share the invite</span></button>
+          <span className="flex-1" />
+          <Segmented label="Room view" value={panel} onChange={setPanel} options={[{ id: "chat", label: "Chat" }, { id: "table", label: "Table" }]} />
+          <button onClick={leave} aria-label={`Leave ${room.name}`} className="flex size-10 items-center justify-center rounded-lg text-muted hover:text-coral"><LogOut className="size-4" /></button>
+        </div>
+      )}
+      {room && panel === "table" ? <Leaderboard live={live} room={room.code} /> : <Chat live={live} room={room?.code ?? null} />}
+      {!room && <RoomForms onCreate={(n) => withSession((s) => create(n, s.token))} onJoin={(c) => withSession((s) => join(c, s.token))} />}
+    </section>
+  );
+}
+
+function RoomForms({ onCreate, onJoin }: { onCreate: (name: string) => void; onJoin: (code: string) => void }) {
+  const [name, setName] = useState(""), [code, setCode] = useState("");
+  return (
+    <details className="border-t border-line px-4 py-1">
+      <summary className="flex min-h-11 items-center text-sm font-semibold">Watch with friends in a private room</summary>
+      <div className="grid gap-3 pb-4 pt-1 sm:grid-cols-2">
+        <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) { onCreate(name.trim()); setName(""); } }}>
+          <label htmlFor="room-name" className="mb-1 block text-[13px] text-muted">New room</label>
+          <input id="room-name" className="field" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Room name" />
+          <button className="btn btn-quiet mt-2 w-full" disabled={!name.trim()}>Create room</button>
+        </form>
+        <form onSubmit={(e) => { e.preventDefault(); if (code.length === 6) { onJoin(code); setCode(""); } }}>
+          <label htmlFor="room-code" className="mb-1 block text-[13px] text-muted">Have a code?</label>
+          <input id="room-code" className="field num uppercase" value={code} onChange={(e) => setCode(e.target.value.replace(/[^a-z0-9]/gi, "").toUpperCase())} maxLength={6} placeholder="6 characters" autoComplete="off" />
+          <button className="btn btn-quiet mt-2 w-full" disabled={code.length !== 6}>Join room</button>
+        </form>
+      </div>
+    </details>
+  );
+}
+
+function Chat({ live, room }: { live: LiveMatch; room: string | null }) {
+  const { session, withSession } = useSession();
+  const [items, setItems] = useState<ChatMessage[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const id = live.match?.id, token = session?.token;
+  const add = (m: ChatMessage) => setItems((x) => (x?.some((y) => y.id === m.id) ? x : [...(x ?? []), m].slice(-150)));
+
+  const load = useCallback(async () => {
+    if (!id) return;
+    setFailed(false);
+    try { setItems((await api<{ messages: ChatMessage[] }>(`/api/matches/${id}/chat${room ? `?room=${room}` : ""}`, { token })).messages); } catch { setFailed(true); }
+  }, [id, room, token]);
+  useEffect(() => { setItems(null); setError(null); void load(); }, [load, live.status === "live"]); // eslint-disable-line -- also refetch after a reconnect
+  useEffect(() => { const m = live.chat.incoming; if (m && m.room === room) add(m); }, [live.chat.incoming, room]);
+  useEffect(() => { const gone = live.chat.removed; if (gone) setItems((x) => x?.filter((m) => m.id !== gone) ?? x); }, [live.chat.removed]);
+  useEffect(() => { if (stick.current) list.current?.scrollTo({ top: list.current.scrollHeight }); }, [items]);
+
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    const body = text.trim();
+    if (!body || busy) return;
+    withSession(async (s) => {
+      setBusy(true); setError(null);
+      try {
+        const r = await api<{ message: ChatMessage }>(`/api/matches/${id}/chat`, { token: s.token, body: { text: body, room } });
+        stick.current = true; add(r.message); setText("");
+      } catch (err) { setError(message(err)); } finally { setBusy(false); }
+    });
+  };
+
+  return (
+    <>
+      <div ref={list} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }} className="scroll h-80 px-4 py-3" role="log" aria-label="Messages" tabIndex={0}>
+        {failed ? <p className="pt-24 text-center text-sm text-muted">Chat didn't load. <button className="font-semibold text-ink underline" onClick={() => void load()}>Try again</button></p>
+        : !items ? <div className="space-y-3">{[40, 60, 50].map((w) => <Skeleton key={w} className="h-9" />)}</div>
+        : items.length === 0 ? <p className="pt-24 text-center text-sm text-muted">{room ? "Just you so far. Share the code above to bring people in." : "Quiet in here. Say something about that last ball."}</p>
+        : <ul className="space-y-2.5">{items.map((m) => (
+            <li key={m.id} className="group flex gap-2 text-sm leading-snug">
+              <p className="min-w-0 flex-1 break-words"><b className={m.userId === session?.user.id ? "text-sky" : "text-muted"}>{m.name}</b> <span className="ml-1">{m.text}</span></p>
+              {session?.user.role === "admin" && <button aria-label={`Remove message from ${m.name}`} className="text-muted hover:text-coral" onClick={() => void api(`/api/matches/${id}/chat/${m.id}`, { method: "DELETE", token }).catch(() => null)}><Trash2 className="size-4" /></button>}
+            </li>
+          ))}</ul>}
+      </div>
+      <form onSubmit={send} className="border-t border-line p-3">
+        <div className="flex gap-2">
+          <label htmlFor="chat-input" className="sr-only">Message</label>
+          <input id="chat-input" className="field" value={text} onChange={(e) => { setText(e.target.value); setError(null); }} maxLength={300} placeholder={room ? "Message the room" : "Message everyone"} autoComplete="off" enterKeyHint="send" />
+          <button className="btn btn-main w-11 shrink-0 !px-0" disabled={busy || !text.trim()} aria-label="Send"><SendHorizontal className="size-5" /></button>
+        </div>
+        {error && <p role="alert" className="mt-2 text-sm text-coral">{error}</p>}
+      </form>
+    </>
+  );
+}

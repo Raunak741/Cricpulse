@@ -11,3 +11,4 @@ frontend/out/
 *.tsbuildinfo
 next-env.d.ts
 .claude/
+frontend/tests/fixture.json
