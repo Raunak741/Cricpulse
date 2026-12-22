@@ -168,8 +168,8 @@ class AskIn(BaseModel):
 
 @router.post("/{match_id}/ask")
 async def ask(r: LiveMatch, body: AskIn, request: Request, user: OptionalUser) -> dict:
-    who = user.id if user else client_ip(request)
-    await enforce(f"ask:{who}", 20, 60, "That's a lot of questions. Try again in a minute")
+    # An address without a name may be a whole classroom, so it gets more. Repeated questions cost next to nothing.
+    await enforce(f"ask:{user.id if user else client_ip(request)}", 20 if user else 60, 60, "That's a lot of questions. Try again in a minute")
     question = clean(body.question)
     if not question:
         raise HTTPException(422, "Ask a question about the match")

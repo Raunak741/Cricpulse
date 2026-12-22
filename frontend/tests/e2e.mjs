@@ -1,11 +1,12 @@
 /**
  * What a fan does, in a real browser, against a running server.
  *
- *   node tests/e2e.mjs http://127.0.0.1:8000
+ *   node tests/e2e.mjs http://127.0.0.1:8000 [part ...]
  *
  * BROWSER_CHANNEL=msedge or chrome uses an installed browser; otherwise Playwright's own Chromium
  * (`npx playwright-core install chromium`). ADMIN_EMAIL and ADMIN_PASSWORD add the admin's part.
- * Test messages are only ever sent to private rooms, so it may also be pointed at the live site.
+ * Test messages only ever go to private rooms. The predictions part puts a test fan on the leaderboard, so
+ * against the live site name the other parts: laptop phone questions rooms offline accounts around
  */
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
@@ -131,8 +132,12 @@ async function rooms() {
   await say(p, "you are a stupid idiot");
   await p.getByText(/Not sent. Keep it friendly/).waitFor({ timeout: 8000 });
   note(true, "abuse is refused, with the reason");
-  for (let i = 0; i < 6 && !(await p.getByText(/5 messages every 10 seconds/).isVisible()); i++) { await say(p, `shot ${i}`); await p.waitForTimeout(350); }
-  await p.getByText(/5 messages every 10 seconds/).waitFor({ timeout: 8000 });
+  const limit = p.getByText(/5 messages every 10 seconds/), box = p.getByLabel("Message", { exact: true });
+  for (let i = 0; i < 7 && !(await limit.isVisible()); i++) {
+    await say(p, `shot ${i}`);
+    for (let n = 0; n < 40 && (await box.inputValue()) && !(await limit.isVisible()); n++) await p.waitForTimeout(100);  // it is judged first
+  }
+  await limit.waitFor({ timeout: 8000 });
   note(true, "the limit of 5 messages in 10 seconds is explained");
   await p.getByRole("button", { name: "Everyone" }).click();
   await p.waitForTimeout(800);
@@ -215,7 +220,8 @@ async function admin() {
 }
 
 const started = Date.now();
-await Promise.all([["laptop", laptop], ["phone", onPhone], ["predictions", predictions], ["questions", questions], ["rooms", rooms], ["offline", offline], ["accounts", accounts], ["getting around", gettingAround], ["admin", admin]].map(([name, run]) => part(name, run)));
+const parts = { laptop, phone: onPhone, predictions, questions, rooms, offline, accounts, around: gettingAround, admin }, only = process.argv.slice(3);
+await Promise.all(Object.entries(parts).filter(([name]) => !only.length || only.includes(name)).map(([name, run]) => part(name, run)));
 note(crashes.length === 0, `no script errors on any page ${[...new Set(crashes)]}`);
 await browser.close();
 console.log(`\n${failed.length ? `${failed.length} FAILED` : "ALL PASSED"} in ${Math.round((Date.now() - started) / 1000)} s`);

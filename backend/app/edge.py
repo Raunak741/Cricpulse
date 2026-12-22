@@ -43,7 +43,8 @@ class Edge:
                 extra = [*ALWAYS, *self.page_headers(scope["path"])]
                 if headers.get(b"x-forwarded-proto") == b"https" or scope["scheme"] == "https":
                     extra.append((b"strict-transport-security", b"max-age=31536000"))
-                m = {**m, "headers": [*m["headers"], *((k, v) for k, v in extra if k not in have)]}
+                own = [h for h in m["headers"] if h != (b"content-encoding", b"identity")]  # "do not gzip this", said to our own middleware
+                m = {**m, "headers": [*own, *((k, v) for k, v in extra if k not in have)]}
             await send(m)
 
         async def refuse(status: int, text: str) -> None:

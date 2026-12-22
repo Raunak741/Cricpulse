@@ -2,17 +2,19 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import gzip
 import hashlib
 import logging
+import mimetypes
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -126,6 +128,8 @@ def _policy() -> str:
 
 
 POLICY = _policy()
+mimetypes.add_type("text/javascript", ".js")  # Windows may think otherwise
+mimetypes.add_type("font/woff2", ".woff2")
 
 
 def page_headers(path: str) -> list[tuple[bytes, bytes]]:
@@ -139,28 +143,48 @@ def page_headers(path: str) -> list[tuple[bytes, bytes]]:
 app.add_middleware(Edge, page_headers=page_headers)
 
 
-def _files() -> dict[str, Path]:
+class Asset:
+    """One file of the web app, read and compressed once and then served from memory. Gzipping half a megabyte
+    of scripts again for every visitor would hold up the balls on a small server."""
+
+    def __init__(self, file: Path) -> None:
+        self.body = file.read_bytes()
+        self.kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+        self.etag = f'"{hashlib.sha256(self.body).hexdigest()[:20]}"'
+        small = gzip.compress(self.body, 9) if len(self.body) > 500 and not self.kind.startswith(("image/png", "font/")) else self.body
+        self.zipped = small if len(small) < len(self.body) * 0.9 else None
+
+    def answer(self, request: Request, status: int = 200) -> Response:
+        headers = {"ETag": self.etag, "Vary": "Accept-Encoding"}
+        if status == 200 and self.etag in request.headers.get("if-none-match", ""):
+            return Response(status_code=304, headers=headers)
+        if self.zipped and "gzip" in request.headers.get("accept-encoding", ""):
+            return Response(self.zipped, status, {**headers, "Content-Encoding": "gzip"}, self.kind)
+        return Response(self.body, status, {**headers, "Content-Encoding": "identity"}, self.kind)
+
+
+def _assets() -> dict[str, Asset]:
     """Every page and asset by its address. A request is looked up here and never becomes a file name, so there
     is no address, however odd, long or full of dots, that reaches the disk."""
-    found: dict[str, Path] = {}
+    found: dict[str, Asset] = {}
     for file in WEB.rglob("*") if WEB.is_dir() else ():
         if file.is_file():
             name = file.relative_to(WEB).as_posix()
-            found[name] = file
+            found[name] = asset = Asset(file)
             if name.endswith(".html"):
-                found[name.removesuffix(".html").removesuffix("index").rstrip("/")] = file
+                found[name.removesuffix(".html").removesuffix("index").rstrip("/")] = asset
     return found
 
 
-FILES = _files()
+ASSETS = _assets()
 
 
 @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
-async def web(path: str):
+async def web(path: str, request: Request) -> Response:
     if path == "api" or path.startswith("api/"):
         raise HTTPException(404, "No such endpoint")
-    if file := FILES.get(path.strip("/")):
-        return FileResponse(file)
-    if "404" in FILES:
-        return FileResponse(FILES["404"], 404)
-    raise HTTPException(404, "Not found" if FILES else "The web app has not been built yet. Run `npm run build` in frontend/")
+    if asset := ASSETS.get(path.strip("/")):
+        return asset.answer(request)
+    if "404" in ASSETS:
+        return ASSETS["404"].answer(request, 404)
+    raise HTTPException(404, "Not found" if ASSETS else "The web app has not been built yet. Run `npm run build` in frontend/")

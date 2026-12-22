@@ -19,6 +19,7 @@ def server(tmp_path_factory):
     site = tmp_path_factory.mktemp("site")  # a small web app of our own, so this also runs where none was built
     for name in ("index.html", "404.html", "manifest.json", "sw.js"):
         (site / name).write_text("<script>1</script>" if name == "index.html" else name)
+    (site / "big.js").write_text("let a = 1;\n" * 400, newline="\n")
     s = Server(tmp_path_factory.mktemp("sec") / "s.db", TRUST_PROXY="true", CLIENT_IP_HEADER="", WEB_DIR=str(site))
     yield s
     s.stop()
@@ -94,6 +95,16 @@ def test_no_address_reaches_the_disk(server):
         assert r.status_code == 404 and "SECRET" not in r.text, path
     for path in ("/", "/index.html", "/manifest.json", "/sw.js", "/?room=ABC123"):
         assert httpx.get(server.url + path, **PATIENT).status_code == 200, path
+
+
+def test_pages_are_compressed_once_and_not_sent_again_when_unchanged(server):
+    big = httpx.get(server.url + "/big.js", **PATIENT)
+    assert big.headers["content-encoding"] == "gzip" and big.headers["content-type"].startswith("text/javascript") and big.text == "let a = 1;\n" * 400
+    plain = httpx.get(server.url + "/big.js", headers={"Accept-Encoding": "identity"}, **PATIENT)
+    assert plain.text == big.text and "content-encoding" not in plain.headers
+    again = httpx.get(server.url + "/big.js", headers={"If-None-Match": big.headers["etag"]}, **PATIENT)
+    assert again.status_code == 304 and not again.content
+    assert httpx.head(server.url + "/", **PATIENT).status_code == 200
 
 
 def test_clean_keeps_what_people_really_type():
