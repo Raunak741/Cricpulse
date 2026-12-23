@@ -115,6 +115,10 @@ _PHRASES = re.compile(
     r"know where (you|u) live|watch (your|ur) back|(i am|i'm|im|we're|we are) (gonna|going to|coming to) (kill|hurt|find) (you|u|him|her)|"
     # telling people they do not belong
     r"go back to (your|ur) (own )?(country|village|home ?land|state)|go (back )?to pakistan|(your|ur) kind (don'?t|do not|should|are|must)|(your|ur) people (don'?t|do not) belong|"
+    r"(your|ur) (whole |entire )?(caste|religion|community|race|gender) (is|are)|(people like|the likes of) (you|u) should|should (all )?be (wiped out|exterminated|eliminated)|"
+    # telling somebody to die, and asking for pictures
+    r"(just |go )?end (it all|your life|yourself)|nobody (loves|likes|wants|would miss) (you|u)|send (me )?(your |ur |some )?(pics?|nudes?|photos?)|"
+    r"(find|find out|know) where (you|u|your family|ur family) lives?|"
     # insults aimed at a person, in Hinglish
     r"(teri|tumhari|apni) aukaa?t|do kaudi|teri (maa?|be?he?n)|ullu k[aei] pat+h[aei]|gadh[ae] (hai|ho)|tu gadh[ae])\b",
     re.I,
@@ -130,6 +134,7 @@ _HATE = re.compile(
 # Links, and "message me for sure profits". A gripe such as "this match is fixed" is fine.
 _SPAM = re.compile(
     r"https?://|www\.|\b(t|wa)\.me/|\b(dm|message|whatsapp|telegram|contact|call) (me|us|now|at|on)\b.*\b(tips?|profit|bet(s|ting)?|earn|win|cash|fix(ed|ing))|"
+    r"\b(earn|profit|cash|betting|tips?)\b.*\b(dm|message|whatsapp|telegram|contact|call) (me|us|now|at|on)\b|"
     r"\b(guaranteed|sure.?shot|100 ?%) (profit|returns?|winnings?|tips?)\b|\bfix(ed|ing) (tips?|reports?)\b",
     re.I,
 )

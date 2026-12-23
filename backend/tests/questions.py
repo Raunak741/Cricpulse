@@ -178,6 +178,13 @@ QUESTIONS: list[tuple[str, list[str] | None]] = [
     ("What is the fastest fifty in history?", None),
     ("What time is it in Pune?", None),
     ("What did Kohli make against Frost?", None),
+    # Asked by nobody before, on 23 December, and answered only half or not at all
+    ("did anyone get run out", ["ways_out:"]),
+    ("which was the cheapest over", ["cheapest_over:"]),
+    ("how did the wickets fall", ["ways_out:", "wickets:"]),
+    ("what was the best over", ["biggest_over:"]),
+    ("how many balls did Denham face", ["bat:aus4"]),
+    ("did kohli get run out", None),
 ]
 
 

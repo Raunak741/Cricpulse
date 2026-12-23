@@ -599,6 +599,12 @@ def test_a_line_that_only_repeats_the_ball_is_recognised(what, line, echo):
         "pakistanis should be killed",
         "women are inferior",
         "gays should be hanged",
+        "people like you should be wiped out",
+        "i will find out where your family lives",
+        "earn 5000 daily, message me on telegram",
+        "nobody loves you, just end it",
+        "your whole caste is a disgrace",
+        "send me your pics cutie",
         "तेरी माँ की",
         "चूतिये",
         "चू तिया",
@@ -634,6 +640,15 @@ def test_abuse_is_blocked(text):
         "go back to the pavilion",
         "they should go back to spin",
         "your people are lovely",
+        "just end it already, this chase is boring",
+        "send in Rathore now",
+        "nobody likes a dot ball",
+        "find out where the ball landed",
+        "your team is a disgrace today",
+        "people like you make this chat fun",
+        "earn your runs mate",
+        "call me when the match starts",
+        "the tail will be wiped out in two overs",
         "100% six",
         "sure win from here",
         "random wides again",
@@ -659,7 +674,7 @@ def test_banter_is_allowed(text):
 
 def test_ai_moderation_blocks_what_rules_miss(model):
     model["reply"] = {"allow": False, "category": "threat"}
-    assert asyncio.run(moderation.check("nobody would miss you if you disappeared")) == (False, "ai")
+    assert asyncio.run(moderation.check("accidents happen to people who talk like that")) == (False, "ai")
     model["reply"] = BLOCKED
     assert asyncio.run(moderation.check("something unspeakable")) == (False, "ai"), (
         "too foul for the provider's own filter means blocked, not allowed"

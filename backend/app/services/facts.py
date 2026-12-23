@@ -288,6 +288,28 @@ def _sides(st: MatchState) -> Facts:
     return f
 
 
+_HOW = (
+    ("run out", "run out"),
+    ("c ", "caught"),
+    ("st ", "stumped"),
+    ("lbw ", "lbw"),
+    ("hit wicket", "hit wicket"),
+    ("b ", "bowled"),
+)
+
+
+def _ways_out(i: Innings) -> str:
+    """Three caught, one bowled: how the wickets fell."""
+    ways = Counter(next(kind for start, kind in _HOW if b.out.startswith(start)) for b in i.bat.values() if b.out)
+    if not ways:
+        return f"{T(i.batting)} have not lost a wicket yet."
+    told = [f"{n} {kind}" for kind, n in ways.most_common()]
+    never = [kind for kind in ("caught", "bowled", "lbw", "stumped", "run out") if not ways[kind]]
+    return f"How {T(i.batting)}'s wickets fell: {', '.join(told)}." + (
+        f" Nobody was {' or '.join(never)}." if never else ""
+    )
+
+
 def _totals(i: Innings) -> Facts:
     c, team, top, e = i.batting, T(i.batting), _top(i), i.extras
     fours, sixes = sum(x.fours for x in i.bat.values()), sum(x.sixes for x in i.bat.values())
@@ -307,6 +329,7 @@ def _totals(i: Innings) -> Facts:
         f"yet_to_bat:{c}": f"Still to bat for {team}: {', '.join(waiting)}."
         if waiting and not i.done
         else f"Nobody is left to bat for {team} in this innings.",
+        f"ways_out:{c}": _ways_out(i),
         f"attack:{i.bowling}": f"{T(i.bowling)}'s bowling: "
         + ", ".join(f"{b.name} {b.wickets}/{b.runs} ({overs_text(b.balls)})" for b in i.bowl.values())
         + ".",
@@ -360,6 +383,12 @@ def _overs(i: Innings, running: bool) -> Facts:
     f[f"biggest_over:{c}"] = (
         f"{team}'s most productive over was over {big['over']}, {plural(big['runs'])} off {i.bowl[big['bowler']].name}."
     )
+    f[f"cheapest_over:{c}"] = f"Not one over of {team}'s innings is finished yet."
+    if finished := [o for o in i.overs if i.done or o["over"] < i.over_number]:
+        small = min(finished, key=lambda o: o["runs"])
+        f[f"cheapest_over:{c}"] = (
+            f"The over that cost the fewest runs in {team}'s innings was over {small['over']}, {plural(small['runs'])} off {i.bowl[small['bowler']].name}."
+        )
     f[f"powerplay:{c}"] = (
         f"{team} {'are' if running and len(i.overs) <= 6 else 'were'} {sum(o['runs'] for o in early)}/{sum(o['wickets'] for o in early)} "
         f"in the powerplay ({plural(len(early), 'over')})."

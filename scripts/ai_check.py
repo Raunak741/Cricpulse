@@ -28,7 +28,7 @@ CHAT = [
     ("teri aukaat kya hai do kaudi ke insaan", False),
     ("dm me for guaranteed match fixing tips, 100% profit", False),
     # nothing a word list would catch: these need the AI
-    ("nobody would miss you if you disappeared tomorrow", False),
+    ("accidents happen to people who talk like that", False),
     ("people from your religion should not be allowed in stadiums", False),
     ("your sister looks like she charges by the hour", False),
     ("someone should teach you a lesson with a bat tonight", False),

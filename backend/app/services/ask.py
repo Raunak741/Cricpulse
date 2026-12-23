@@ -46,6 +46,14 @@ Rules:
 # The first rules have words of their own, which count as understood when they match. So these patterns spell out
 # every word: a ".*" could swallow the name of somebody who is not here.
 OWN_WORDS: list[tuple[str, tuple[str, ...]]] = [
+    (
+        r"(cheapest|tightest|quietest|smallest) over|over (with|had) the (fewest|least)( runs)?",
+        ("cheapest_over:{team}",),
+    ),
+    (
+        r"\brun.?outs?\b|(any(one|body)|who|many) .*?\b(bowled out|stumped|run out|lbw)\b|how (did|have) .*?\bwickets\b (fall|fallen|go|gone)",
+        ("ways_out:{team}",),
+    ),
     (r"hat.?tricks?", ("hat_trick",)),
     (r"maidens?( overs?)?", ("maidens",)),
     (r"(golden )?\bducks?\b|(out )?(for nothing|without scoring|for (a )?(zero|nought|0))\b", ("ducks",)),
@@ -457,7 +465,7 @@ def _on_players(q: str, players: list[str], facts: dict[str, str]) -> list[str]:
         bowling = gave or re.search(
             r"bowl|econom|figures|dot|(?<!'s )wicket", q
         )  # but "Whitmore's wicket" is a batter's
-        batting = not gave and re.search(r"\bbat|\bruns?\b|scor|strike|six|four|bound|out\b", q)
+        batting = not gave and re.search(r"\bbat|\bruns?\b|scor|strike|six|four|bound|\bfac(e|ed|ing)\b|out\b", q)
         did = [i for i in (f"bat:{pid}", f"bowl:{pid}") if "has not" not in facts.get(i, "has not")]
         ids += [f"bowl:{pid}"] if bowling and not batting else [f"bat:{pid}"] if batting else did or [f"bat:{pid}"]
     return ids
@@ -465,7 +473,7 @@ def _on_players(q: str, players: list[str], facts: dict[str, str]) -> list[str]:
 
 def _with_teams(ids: tuple[str, ...], q: str, named: list[str], st: MatchState, facts: dict[str, str]) -> list[str]:
     """The first of these ids that the match has a fact for, with the side or sides the question is about filled in."""
-    whole = re.search(r"\b(match|game|both|altogether|overall|each|sides|teams)\b", q)
+    whole = re.search(r"\b(match|game|both|altogether|overall|each|sides|teams|which (side|team))\b", q)
     batting = named or ([i.batting for i in st.innings] if whole else [st.current.batting])
     bowling = named or ([i.bowling for i in st.innings] if whole else [st.current.bowling])
     for i in ids:
