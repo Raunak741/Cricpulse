@@ -208,6 +208,9 @@ CLAIMS: tuple[tuple[re.Pattern[str], Test, str], ...] = (
         lambda b: b["overRuns"] >= 9,
         "the over was not that bad",
     ),
+    (_any("strik(?:es|ing) early"), lambda b: b["isWicket"], "nobody struck"),
+    (_any("keep(?:s|ing)? (?:up )?the pressure"), _fair, "that let the pressure off"),
+    (_any(r"\d+ (?:runs? )?(?:in total|in all)"), lambda b: b["overEnd"], "the over is not finished"),
     # where in the innings
     (_any("power.?play"), _overs(1, 6), "the powerplay is over"),
     (_any("middle overs"), _overs(7, 15), "these are not the middle overs"),

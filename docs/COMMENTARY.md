@@ -66,7 +66,7 @@ The next 70 again had 2 false ones: a ball to midwicket was said to have gone to
 
 Then 300 lines, all of them read: about 9 false ones, 3 in 100, and again of kinds nobody had thought of, such as "a brace of runs" for a single. Reading only finds the mistakes that were made already. So the next step went the other way: 157 false lines, written to get past the checks, for fifteen kinds of ball. 87 got through. Now `commentary_claims.py` holds a table with one row for each kind of claim: the words, the test of the ball, and the reason for the log. None of the 157 gets through any more, and of the 300 real lines it refuses the 20 that are wrong or garbled, and no good one. The same was done for the headline of an innings: 60 false ones, 10 of which got through before.
 
-The 79 lines after that: 1 false ("stuck on 0", he had 7), 2 debatable, 1 with broken grammar. All four are tests now. A few in a hundred will still be wrong, because a table only knows the claims somebody has thought of.
+The 79 lines after that: 1 false ("stuck on 0", he had 7), 2 debatable, 1 with broken grammar. And the 120 after those: none clearly false, 2 debatable, about 7 clumsy, on a free server with free models. All of them are tests now. Some will still be wrong, because a table only knows the claims somebody has thought of.
 
 The lines in `backend/tests/commentary_lines.jsonl` are real, more than 400 of them, sorted by hand into good, false and broken, and every one is a test. All 814 templates pass the same checks. `python scripts/commentary_check.py https://your-app` does the same for a running app and prints lines to read, because checks only find the mistakes that somebody has thought of.
 

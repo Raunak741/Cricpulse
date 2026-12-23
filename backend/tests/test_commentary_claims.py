@@ -1,6 +1,6 @@
 """False lines, made up to get past the checks, and true ones that look like them.
 
-On 23 December the checks let through 87 of these 157, although hundreds of real lines had been read to write them:
+On 23 December the checks let through 87 of the first 157, although hundreds of real lines had been read to write them:
 reading only finds the mistakes that somebody has made already. So this is the other way round. For each kind of ball,
 what might a careless commentator say that is not true?
 """
@@ -70,6 +70,8 @@ FALSE = {
         Gill has his wicket at last.
         Nash brings up his fifty with a single.
         Nash slashes hard and gets one.
+        Nash strikes early to leave Australia on course.
+        A lovely drive from Nash, and the over cost 9 runs in total.
     """,
     "dot": """
         Nash finds the fence with that push.
@@ -158,6 +160,7 @@ FALSE = {
         Down the leg side from Gill.
         Nash adds one.
         Gill finds his line.
+        A wide from Gill to keep the pressure on.
     """,
     "bye": """
         Nash nudges it for one.
