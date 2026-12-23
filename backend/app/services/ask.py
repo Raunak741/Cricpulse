@@ -21,7 +21,7 @@ from difflib import SequenceMatcher
 from functools import lru_cache
 from typing import Any
 
-from ..cricket.engine import MatchState
+from ..cricket.engine import Innings, MatchState
 from ..cricket.squads import TEAMS, Fixture
 from . import facts as F
 from .llm import llm
@@ -55,7 +55,7 @@ OWN_WORDS: list[tuple[str, tuple[str, ...]]] = [
     (
         r"\brun.?outs?\b|(any(one|body)|who|how many)( of them| batters| batsmen| players)? (was|were|got|get|gets|(has |have )?been) "
         r"(caught|bowled( out)?|stumped|lbw)\b|how (did|have) (the |their |all the )?wickets (fall|fallen|go|gone)",
-        ("ways_out:{team}",),
+        ("ways_out:{both}",),
     ),
     (
         r"\bfirst wicket\b(?! (stand|partnership|pair))|\bfirst (batter|batsman|man|player|one) (to (go|get out|fall|be (out|dismissed))|out)|"
@@ -66,7 +66,8 @@ OWN_WORDS: list[tuple[str, tuple[str, ...]]] = [
         r"\b(second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(st|nd|rd|th)) wicket\b(?! (stand|partnership|pair))",
         ("wickets:{team}",),
     ),
-    (r"\bfirst (four|six|boundary)\b", ("first_boundary",)),
+    (r"\bfirst (6|six) overs?\b", ("powerplay:{both}",)),
+    (r"\bfirst (four|six|boundary)\b(?! overs?)", ("first_boundary",)),
     (r"\b(death|middle|slog) overs\b|\bat the death\b|part by part|phase by phase", ("phases:{both}",)),
     (
         r"\b(reach(ed|es)?|cross(ed|es)?|get to|gets to|got to|bring up|brought up|complete[ds]?)( the| their| its)?( team)? (50|100|150|200|250|300|fifty|(a |one )?hundred)\b",
@@ -161,7 +162,8 @@ RULES: list[tuple[str, tuple[str, ...]]] = [
     (r"who won( the)? (match|game)|result", ("result", "win_chance", "previous_match")),
     (r"toss|\b(bat(s|ted|ting)?|bowl(s|ed|ing)?) (first|second)\b|first to (bat|bowl)", ("toss",)),
     (r"venue|ground|stadium|where", ("teams",)),
-    (r"match ?-?up|batter (vs|versus|against|v) (the )?bowler|current batter", ("matchup",)),
+    (r"match ?-?up|batter (vs|versus|against|v) (the )?bowler|current batter.*bowler", ("matchup",)),
+    (r"(current|this) (batter|batsman)", ("crease",)),
     (r"(highest|best|biggest|top|largest) (partnership|stand)", ("best_partnership{:team}",)),
     (r"partnership|stand", ("partnership",)),
     (r"(best|highest|top) strike ?rate", ("best_strike_rate",)),
@@ -204,10 +206,10 @@ RULES: list[tuple[str, tuple[str, ...]]] = [
     (r"run.?rate|\bcrr\b|scoring rate", ("run_rate",)),
     (r"project|predicted score|final score|on course|finish (on|with)|end up", ("projected",)),
     (r"compar.*(innings|team|side)|same stage|this stage", ("comparison", "first_innings", "score")),
-    (r"first innings", ("first_innings", "score")),
     (r"(overs?|balls?|wickets?).*(left|remain|in hand)|how (long|much).*(left|to go)", ("overs_left",)),
     (r"how many overs", ("score",)),
     (r"fall of wickets|how many wickets|wickets", ("wickets:{team}",)),
+    (r"first innings", ("first_innings", "score")),
     (r"who('s| is| are)?.*(bowling|the bowler)|current bowler|whose over", ("current_bowler",)),
     (r"who('s| is| are)?.*(batting|crease|strike|in the middle|facing)|not out", ("crease",)),
     (
@@ -298,6 +300,12 @@ HINDI = {
     "चौके": "chauke",
     "चौका": "chauka",
     "आखिरी": "last",
+    "अगला": "next",
+    "अगले": "next",
+    "बल्लेबाज": "batsman",
+    "बल्लेबाज़": "batsman",
+    "गेंदबाज": "bowler",
+    "गेंदबाज़": "bowler",
     "आख़िरी": "last",
     "पिछले": "last",
     "पिछला": "last",
@@ -339,10 +347,6 @@ HINDI = {
     "बड़ी": "badi",
     "पहला": "pehla",
     "साझेदारी": "partnership",
-    "बल्लेबाज": "batsman",
-    "बल्लेबाज़": "batsman",
-    "गेंदबाज": "bowler",
-    "गेंदबाज़": "bowler",
 }
 HINDI = {unicodedata.normalize("NFC", k): v for k, v in HINDI.items()}  # some letters can be typed in two ways
 
@@ -480,8 +484,8 @@ def _sound(word: str) -> str:
 def _alike(word: str, name: str) -> bool:
     a, b = _sound(word), _sound(name)
     same = a == b or (len(a.replace("y", "")) > 1 and a.replace("y", "") == b.replace("y", ""))
-    if word[0] >= "\u0900":
-        return same
+    if word[0] >= "\u0900":  # and "अगला" (next) is not Gill, although it has his consonants
+        return same and (word[0] in DEVANAGARI) == (name[0] not in "aeiou")
     if (same and word[:2] == name[:2] and len(word) > 2) or word == name + "s":
         return True
     near = (
@@ -598,31 +602,57 @@ def _on_players(q: str, players: list[str], facts: dict[str, str]) -> list[str]:
         if f"held:{pid}" in facts:
             ids.append(f"held:{pid}")
             continue
-        if re.search(r"\bovers?\b.*\b(left|remain\w*|more)\b|\b(left|remaining|more) overs?\b", q):
+        if re.search(r"\bovers?\b.*\b(left|remain\w*|more|still)\b|\b(left|remaining|more) overs?\b", q):
             ids.append(f"quota:{pid}" if f"quota:{pid}" in facts else f"bowl:{pid}")
             continue
-        gave = re.search(r"\b(given?|gave|conceded?|leaked)\b", q)  # "runs given" are a bowler's
+        # "runs given", "runs off Frost" and "Frost's bowling" are a bowler's
+        gave = re.search(
+            r"\b(given?|gave|conceded?|leaked|bowling|expensive|economical|costly)\b|\boff\b(?! (the mark|strike|side|stump|\d))",
+            q,
+        )
         bowling = gave or re.search(
             r"bowl|econom|figures|dot|(?<!'s )wicket", q
         )  # but "Whitmore's wicket" is a batter's
-        batting = not gave and re.search(r"\bbat|\bruns?\b|scor|strike|six|four|bound|\bfac(e|ed|ing)\b|out\b", q)
+        batting = not gave and re.search(r"\bbat|\bruns?\b|scor|strike|six|four|bound|\bfac(e|ed|ing)\b|\bout\b", q)
         did = [i for i in (f"bat:{pid}", f"bowl:{pid}") if "has not" not in facts.get(i, "has not")]
         ids += [f"bowl:{pid}"] if bowling and not batting else [f"bat:{pid}"] if batting else did or [f"bat:{pid}"]
     return ids
 
 
+def _innings_named(q: str, st: MatchState) -> Innings | None:
+    m = re.search(r"\b(first|1st|second|2nd|this|current) innings?\b", q)
+    if not m:
+        return None
+    n = 0 if m[1] in ("first", "1st") else len(st.innings) - 1 if m[1] in ("this", "current") else 1
+    return st.innings[n] if n < len(st.innings) else None
+
+
+# What is only known of the side batting now, and what says the same of an innings that is over.
+WHEN_OVER = {
+    **dict.fromkeys(("score", "run_rate", "summary", "projected", "overs_left", "par", "crease"), "first_innings"),
+    "last_wicket": "wickets:{team}",
+    "partnership": "best_partnership:{team}",
+}
+
+
 def _with_teams(ids: tuple[str, ...], q: str, named: list[str], st: MatchState, facts: dict[str, str]) -> list[str]:
     """The first of these ids that the match has a fact for, with the side or sides the question is about filled in."""
+    if inn := None if named else _innings_named(q, st):
+        ids = tuple(i.replace("top_bowler{:team}", f"top_bowler:{inn.bowling}") for i in ids)
+        ids = tuple(i.replace("{bowl}", inn.bowling).replace("{side}", inn.bowling) for i in ids)
+        named = [inn.batting]
     whole = re.search(r"\b(match|game|both|altogether|overall|each|sides|teams|which (side|team))\b", q)
     batting = named or ([i.batting for i in st.innings] if whole else [st.current.batting])
     bowling = named or ([i.bowling for i in st.innings] if whole else [st.current.bowling])
-    here = re.search(r"\binnings?\b", q) and not whole  # "in this innings"
-    every = named or [i.batting for i in reversed(st.innings) if i is st.current or not here]
+    every = named or [i.batting for i in reversed(st.innings)]
     for i in ids:
         if i.startswith("squad:"):
             return [f"squad:{c}" for c in named or (st.fixture.home, st.fixture.away)]
         if named and st.current.batting not in named:  # about the side that is in the field
-            i = {"score": "first_innings", "par": "first_innings" if len(st.innings) > 1 else "win_chance"}.get(i, i)
+            if len(st.innings) > 1:
+                i = WHEN_OVER.get(i, i)
+            elif i in WHEN_OVER:
+                i = {"score": "first_innings", "par": "win_chance"}.get(i, "top_scorer:{team}")  # "have not batted yet"
         ways = (
             [i.replace("{:team}", f":{c}") for c in named] or [i.replace("{:team}", "")]
             if "{:team}" in i
@@ -702,6 +732,29 @@ def shortlist(facts: dict[str, str], q: str, words: tuple[tuple[str, str], ...])
     }
 
 
+COUNTED = (
+    "dots",
+    "extras",
+    "gave",
+    "boundaries",
+    "powerplay",
+    "phases",
+    "ways_out",
+)  # for each side, never for the match
+
+
+def _of_both_sides(picked: list[str], q: str, words: tuple[tuple[str, str], ...], st: MatchState) -> list[str]:
+    """Asked how many wides there were in the match, a model likes to stop at one side."""
+    if len(st.innings) < 2 or any(k in TEAMS for _, k in words) or re.search(r"\b(innings?|side|team|they|now)\b", q):
+        return picked
+    out = []
+    for fact in picked:
+        kind, _, code = fact.partition(":")
+        other = next((c for c in (st.fixture.home, st.fixture.away) if c != code), "")
+        out += [fact, f"{kind}:{other}"] if kind in COUNTED else [fact]
+    return list(dict.fromkeys(out))
+
+
 async def _ask_model(key: tuple, question: str, st: MatchState, facts: dict[str, str]) -> Pick | None:
     q = _plain(question)
     words = read(q, st.fixture)
@@ -725,6 +778,7 @@ async def _ask_model(key: tuple, question: str, st: MatchState, facts: dict[str,
         picked = (
             [i for i in strings("facts") if i in facts and fits(i, q, words)] if out.get("answerable") is True else []
         )
+        picked = _of_both_sides(picked, q, words, st)
         # The best bowler of the match and the best of his side are the same sentence twice.
         pick = Pick(
             [
@@ -776,12 +830,20 @@ def _made_for(q: str, st: MatchState) -> dict[str, str]:
     return (F.between(st, *two) if len(two) == 2 else {}) | (F.not_bowled(st, over, side) if over else {}) | catches
 
 
+# The simulator knows no distance and no speed, and "the longest six" is not "the most sixes", whatever a model thinks.
+NOT_MEASURED = re.compile(
+    r"\b(longest|farthest|furthest|biggest|lambi|lamba|lambe) (six|sixes|four|hit|shot|chh?akk[ae])\b|"
+    r"\b(fastest|quickest|slowest) (ball|delivery|deliveries)\b|\b(speed of|(ball|bowling) speed|km/?h|kmph|kph|mph|met(re|er)s?|distance)\b"
+)
+
+
 async def answer(question: str, st: MatchState, previous: dict[str, Any] | None) -> dict[str, Any]:
-    facts = F.build(st, previous)
-    facts |= _made_for(_plain(question), st)
-    rules = by_rules(question, st, facts)
+    q = _plain(question)
+    facts = F.build(st, previous) | _made_for(q, st)
+    known = not NOT_MEASURED.search(q)
+    rules = by_rules(question, st, facts) if known else []
     source, chosen, refusal = "rules", rules, REFUSAL
-    if llm.worth_a_try(llm.smart) or (not rules and llm.bulk):
+    if known and (llm.worth_a_try(llm.smart) or (not rules and llm.bulk)):
         pick = await choose(question, st, facts)
         # If the model gives up on a question the rules fully understand, the rules win.
         if pick and (pick.facts or not rules):

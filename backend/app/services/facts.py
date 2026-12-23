@@ -273,6 +273,14 @@ def _finished(i: Innings) -> list[dict[str, Any]]:
     return [o for o in i.overs if o["over"] <= i.balls // BALLS_PER_OVER]
 
 
+def _last_of_the_first(st: MatchState) -> str:
+    i = st.innings[0]
+    if i is st.current or not i.fow:
+        return ""
+    w = i.fow[-1]
+    return f" {T(i.batting)}'s last one was {w['player']}, {i.bat[w['playerId']].out}, at {w['runs']}/{w['wicket']} in over {w['over']}."
+
+
 def _lately(st: MatchState) -> Facts:
     inn, last, now = st.current, st.balls[-1], st.current.overs[-1]
     recent = [b for b in st.balls[-12:] if b["innings"] == last["innings"]]  # the other side's balls are another story
@@ -281,7 +289,7 @@ def _lately(st: MatchState) -> Facts:
         "this_over": f"Over {last['over']} so far: {', '.join(now['balls'])} ({plural(now['runs'])}), bowled by {last['bowler']}.",
         "last_12_balls": f"{_last(len(recent)).capitalize()} brought {plural(sum(x['runs'] for x in recent))} and {plural(sum(x['isWicket'] for x in recent), 'wicket')}.",
         "last_over": f"The first over of {T(inn.batting)}'s innings is still being bowled.",
-        "last_wicket": f"{T(inn.batting)} have not lost a wicket yet in this innings.",
+        "last_wicket": f"{T(inn.batting)} have not lost a wicket yet in this innings." + _last_of_the_first(st),
     }
     if finished := _finished(inn):
         o, rate = finished[-1], run_rate(inn.runs, inn.balls)

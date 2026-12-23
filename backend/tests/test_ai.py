@@ -113,6 +113,64 @@ def test_rules_route_common_questions(q, fact):
     assert ask.by_rules(q, st, f)[:1] == [fact.replace("{bat}", st.current.batting)]
 
 
+@pytest.mark.parametrize(
+    "q,want",
+    [
+        ("what was the run rate of the first innings", ["first_innings"]),
+        ("What is India's run rate?", ["first_innings"]),
+        ("what is Australia's run rate", ["run_rate"]),
+        ("Summarise the first innings", ["first_innings"]),
+        ("how many sixes in the first innings", ["boundaries:IND"]),
+        ("top scorer of the first innings", ["top_scorer:IND"]),
+        ("best bowler of the first innings", ["top_bowler:AUS"]),
+        ("who has the best figures in the second innings", ["top_bowler:IND"]),
+        ("highest partnership of the second innings", ["best_partnership:AUS"]),
+        ("how many wickets fell in the first innings", ["wickets:IND"]),
+        ("when did the last wicket of the first innings fall", ["wickets:IND"]),
+        ("अगला बल्लेबाज कौन है?", ["yet_to_bat:AUS"]),
+        ("गिल ने कितने विकेट लिए", ["bowl:ind10"]),
+        ("how many runs in the first 10 overs", ["over:2:10"]),
+    ],
+)
+def test_the_innings_a_question_names(q, want):
+    st = match_at(200)  # Australia are chasing
+    assert ask.by_rules(q, st, facts.build(st)) == want
+
+
+def test_a_side_that_has_not_batted_has_no_run_rate():
+    st = match_at(60)
+    f = facts.build(st)
+    assert [f[i] for i in ask.by_rules("What is Australia's run rate?", st, f)] == [
+        "Australia have not batted yet in this match."
+    ]
+
+
+def test_the_last_wicket_may_have_been_the_other_sides():
+    st = match_at(130)
+    assert st.current.number == 2 and not st.current.fow
+    said = facts.build(st)["last_wicket"]
+    assert said.startswith(
+        "Australia have not lost a wicket yet in this innings. India's last one was Vikram Solanki, c "
+    )
+
+
+def test_the_model_forgets_one_of_two_sides(model):
+    """Asked for the leg byes of the match, it picked one innings of two."""
+    st = match_at(170)
+    model["reply"] = {"answerable": True, "facts": ["gave:IND"]}
+    both = ask_q("How many leg byes so far?", st)
+    assert both["facts"] == ["gave:IND", "gave:AUS"]
+    assert ask_q("How many leg byes did India give away?", st)["facts"] == ["gave:IND"]
+    assert ask_q("How many leg byes in this innings?", st)["facts"] == ["gave:IND"]
+
+
+def test_what_nobody_measures_is_refused_whatever_the_model_picks(model):
+    model["reply"] = {"answerable": True, "facts": ["most_sixes"]}
+    for q in ("Who hit the longest six?", "sabse lamba six kisne mara", "How many metres was that six?"):
+        a = ask_q(q, match_at(170))
+        assert not a["answered"], q
+
+
 def test_a_question_that_names_no_side_is_about_both():
     """In the chase a fan was told of the best stand of the side batting, 81, although the other side had one of 89."""
     st = match_at(170)
@@ -125,7 +183,7 @@ def test_a_question_that_names_no_side_is_about_both():
         ("what was the powerplay score", "powerplay"),
     ):
         assert ask.by_rules(q, st, f) == [f"{kind}:AUS", f"{kind}:IND"], q
-        assert ask.by_rules(q + " in this innings", st, f) == [f"{kind}:AUS"], q
+        assert ask.by_rules(q + " in this innings", st, f) in ([f"{kind}:AUS"], ["gave:IND"]), q
         assert ask.by_rules(q + " for India", st, f)[0] in (f"{kind}:IND", "gave:IND"), q
     st = match_at(60)
     assert ask.by_rules("How many dot balls have there been?", st, facts.build(st)) == ["dots:IND"]
