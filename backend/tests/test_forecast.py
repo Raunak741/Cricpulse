@@ -94,9 +94,11 @@ def test_the_chances_of_an_over_add_up_and_move_the_right_way():
 
 def test_the_models_pick_is_fixed_when_the_over_opens():
     """Whoever predicts on the last ball before an over faces the same pick as whoever did on the first."""
-    rng, st, seen = random.Random(4), MatchState(FIXTURES[0]), {}
+    rng, st, seen, ended = random.Random(4), MatchState(FIXTURES[0]), {}, 0
     while not st.finished:
         st, b = st.play(next_delivery(st, rng), at=0)
+        ended += b["overEnd"] or b["inningsEnd"]
+        assert st.model_record()["played"] == ended, "an over that is still being bowled does not count yet"
         round_no, innings, over = st.open_over()
         if round_no == st.round:
             seen.setdefault((innings, over), set()).add(st.model_pick(innings, over))

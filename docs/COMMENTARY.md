@@ -86,7 +86,7 @@ ball["commentary"], ball["commentarySource"] = engine.generate(ball, nxt.balls).
 | `key` | Only balls with `requires_ai_insight`, about 1 in 20 |
 | `off` | Nothing |
 
-## What checks it (`tests/test_commentary_engine.py`)
+## What checks the templates (`tests/test_commentary_engine.py`, `test_commentary_truth.py`)
 
 * Whole simulated matches, where **every template that fits a ball**, not only the one picked, goes through the same checks as the AI's lines.
 * Fifties, stands, spells and maidens are compared with the scorecard, which counts them separately.

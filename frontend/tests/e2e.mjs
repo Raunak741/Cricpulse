@@ -648,11 +648,31 @@ async function admin() {
       Object.defineProperty(document, "visibilityState", { configurable: true, get: () => s });
       document.dispatchEvent(new Event("visibilitychange"));
     }, state);
+  // And a third fan loses the network for as long. Everything reaches them slowly, one message after the other, as from
+  // the small live server: then the missed balls do not come in one go.
+  const tunnel = await context(),
+    r = await tunnel.newPage();
+  let last = Promise.resolve();
+  await r.routeWebSocket(/\/ws\?/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((m) => (last = last.then(() => new Promise((next) => setTimeout(() => next(ws.send(m)), 45)))));
+  });
+  await r.goto(U);
+  await board(r).waitFor({ timeout: 8000 });
+
   await q.waitForTimeout(1500);
   await look("hidden");
+  await tunnel.setOffline(true);
   await p.getByRole("button", { name: "4x" }).click();
   await q.waitForTimeout(10_000);
   await look("visible");
+  await tunnel.setOffline(false);
+  const alsoTold = r.getByRole("status", { name: "While you were away" });
+  await alsoTold.waitFor({ timeout: 9000 });
+  note(
+    /You missed \d+ balls|A new match has begun/.test(await alsoTold.innerText()),
+    "so does whoever had no network, also when the missed balls trickle in",
+  );
   const card = q.getByRole("status", { name: "While you were away" });
   await card.waitFor({ timeout: 5000 });
   note(

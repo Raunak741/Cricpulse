@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { afterEach } from "node:test";
 import { Feed } from "../src/lib/feed.ts";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ball = (seq: number) => ({ type: "ball", seq, at: Date.now() });
+
+// A test that fails must not leave its feed running: its timers would keep the whole run from ending.
+const running: Feed[] = [];
+afterEach(() => running.splice(0).forEach((f) => f.stop()));
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -52,6 +56,7 @@ function setup(since = 0, fetchBalls: (since: number) => Promise<never[]> = asyn
     },
     WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
   });
+  running.push(feed);
   feed.start();
   return { feed, got, states, resets: () => resets, socket: () => FakeSocket.all.at(-1)! };
 }
@@ -71,6 +76,27 @@ test("reconnects with the last seq it saw and drops repeats", async () => {
   await wait(40);
   assert.deepEqual(t.got, [1, 2, 3, 4, 5, 6]);
   assert.equal(t.states.at(-1), "live");
+  t.feed.stop();
+});
+
+test("live is whoever has the newest ball, also when the missed ones trickle in", async () => {
+  // From a small server the replay arrives in pieces. The page said "live" at the greeting, saw five small steps
+  // instead of one gap of 13 balls, and never told the fan what had happened in the meantime.
+  const t = setup(20);
+  t.socket().open({ lastSeq: 20 });
+  assert.equal(t.states.at(-1), "live", "nothing was missed");
+  t.socket().close();
+  await wait(700);
+  t.socket().open({ lastSeq: 33 });
+  for (let seq = 21; seq <= 33; seq++) {
+    assert.equal(t.states.at(-1), "reconnecting", `still catching up at ${seq}`);
+    t.socket().say(ball(seq));
+    if (seq % 3 === 0) await wait(25);
+  }
+  await wait(25);
+  assert.equal(t.states.at(-1), "live");
+  assert.equal(t.states.filter((s) => s === "live").length, 2);
+  assert.equal(t.got.at(-1), 33);
   t.feed.stop();
 });
 
@@ -152,6 +178,8 @@ test("a lost network is shown at once, and the missed balls are asked for as soo
   t.feed.nudge(); // the browser says the network is back
   assert.match(t.socket().url, /since=2$/);
   t.socket().open({ lastSeq: 5 });
+  [3, 4, 5].forEach((n) => t.socket().say(ball(n)));
+  await wait(40);
   assert.equal(t.states.at(-1), "live");
   t.feed.stop();
 });

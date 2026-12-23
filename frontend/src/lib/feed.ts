@@ -43,6 +43,8 @@ export class Feed {
   private pinged = 0;
   private looking = true;
   private batch: Ball[] = [];
+  /** The newest ball there was when the server let us in, until we have it. */
+  private behind: number | null = null;
   private o: FeedOptions;
 
   constructor(options: FeedOptions) {
@@ -138,6 +140,7 @@ export class Feed {
 
   private dropped() {
     this.ws = null;
+    this.behind = null;
     if (this.closed) return;
     this.failures++;
     if (typeof navigator !== "undefined" && navigator.onLine === false) this.o.onStatus("offline");
@@ -181,8 +184,9 @@ export class Feed {
     if (m.type === "hello") {
       this.failures = 0;
       if (m.lastSeq < this.last || m.firstStoredSeq > this.last + 1) return this.o.onReset();
-      this.o.onStatus("live");
       this.offset ??= m.serverTime - Date.now();
+      this.behind = m.lastSeq;
+      this.caughtUp();
     }
     if (m.type === "pong" && m.t !== null) {
       const trip = Date.now() - m.t;
@@ -219,6 +223,14 @@ export class Feed {
       fresh.push(b);
     }
     if (fresh.length) this.o.onBalls(fresh);
+    this.caughtUp();
+  }
+
+  /** Live is whoever has the newest ball. The missed ones may come in one go, or trickle in from a slow server. */
+  private caughtUp() {
+    if (this.behind === null || this.last < this.behind) return;
+    this.behind = null;
+    this.o.onStatus("live");
   }
 
   private heartbeat() {

@@ -133,6 +133,48 @@ def test_open_over_moves_when_the_over_starts():
     assert st.open_over() == (1, 1, 3)
 
 
+def test_the_open_over_crosses_into_the_next_innings_and_the_next_match():
+    seen = set()
+    for seed in range(12):
+        rng, st = random.Random(seed), MatchState(DEMO, 4)
+        while not st.finished:
+            st, b = st.play(next_delivery(st, rng), at=0)
+            if b["inningsEnd"] and not b["result"]:
+                assert st.open_over() == (4, 2, 1), "the first innings is over"
+                seen.add("innings")
+            elif b["over"] == 20 and not b["inningsEnd"]:
+                assert st.open_over() == ((4, 2, 1) if b["innings"] == 1 else (5, 1, 1)), "no over 21"
+                seen.add(("last over", b["innings"]))
+        assert st.open_over() == (5, 1, 1), "the match is over"
+    assert len(seen) == 3
+
+
+@pytest.mark.parametrize(
+    "delivery,said",
+    [
+        ({"batRuns": 0}, "no run"),
+        ({"batRuns": 0, "shot": "defended to", "zone": "cover"}, "no run, defended to cover"),
+        ({"batRuns": 1}, "1 run"),
+        ({"batRuns": 3}, "3 runs"),
+        ({"batRuns": 4, "shot": "cut behind", "zone": "point"}, "four, cut behind point"),
+        ({"batRuns": 6}, "six"),
+        ({"extraType": "wide", "extras": 1}, "wide"),
+        ({"extraType": "wide", "extras": 2}, "wide, 2 runs"),
+        ({"extraType": "bye", "extras": 1}, "1 bye"),
+        ({"extraType": "bye", "extras": 4}, "4 byes"),
+        ({"extraType": "legbye", "extras": 1}, "1 leg bye"),
+        ({"extraType": "legbye", "extras": 2}, "2 leg byes"),
+        ({"extraType": "noball", "extras": 1}, "no-ball. Free hit next"),
+        ({"extraType": "noball", "extras": 1, "batRuns": 1}, "no-ball and 1 run off the bat. Free hit next"),
+        ({"extraType": "noball", "extras": 1, "batRuns": 4}, "no-ball and 4 runs off the bat. Free hit next"),
+    ],
+)
+def test_every_kind_of_ball_is_described_as_what_it_was(delivery, said):
+    _, [b] = play([delivery])
+    assert b["text"] == f"{b['bowler'].split()[-1]} to {b['batter'].split()[-1]}, {said}"
+    assert (b["isFour"], b["isSix"]) == (delivery.get("batRuns") == 4, delivery.get("batRuns") == 6)
+
+
 def test_whole_matches_hold_every_invariant():
     rng, seen_open = random.Random(11), 0
     for n in range(60):
