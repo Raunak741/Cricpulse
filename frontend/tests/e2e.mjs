@@ -578,6 +578,34 @@ async function gettingAround() {
     (await q.goto(`${U}/nope`)).status() === 404 && (await q.getByText("There's no page here").isVisible()),
     "wrong links explain themselves and lead back",
   );
+
+  // A deploy while the page is open: the next server serves another build.
+  const r = await (await context()).newPage();
+  let build = "yesterday",
+    hangUp = () => {};
+  await r.routeWebSocket(/\/ws\?/, (ws) => {
+    const server = ws.connectToServer();
+    hangUp = () => ws.close();
+    server.onMessage((m) => ws.send(m.includes('"type":"hello"') ? JSON.stringify({ ...JSON.parse(m), build }) : m));
+  });
+  await r.goto(U);
+  await board(r).waitFor({ timeout: 8000 });
+  await r.waitForTimeout(800);
+  const look = (state) =>
+    r.evaluate((s) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => s });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+  await r.evaluate(() => (window.same = true));
+  build = "today";
+  hangUp();
+  await r.waitForTimeout(2500);
+  const patient = await r.evaluate(() => window.same === true);
+  await Promise.all([r.waitForEvent("load", { timeout: 8000 }), look("hidden")]);
+  note(
+    patient && !(await r.evaluate(() => window.same)),
+    "after a deploy, an open page reloads itself once nobody is looking",
+  );
 }
 
 async function admin() {

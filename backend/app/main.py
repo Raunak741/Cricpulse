@@ -121,7 +121,7 @@ then goes on live. Without `since` it starts with the next ball, and `since=0` i
 
 | From the server | |
 |---|---|
-| `hello` | The first message: `since`, `lastSeq`, `firstStoredSeq`, `serverTime` |
+| `hello` | The first message: `since`, `lastSeq`, `firstStoredSeq`, `serverTime`, and the `build` of the web app |
 | `ball` | The schema `Ball` below |
 | `commentary` | `lines`: `seq`, `text` and `source`. The AI's line replaces the one its ball came with |
 | `settled` | An over has ended: `runs`, `bucket`, and the new `leaderboard` |
@@ -135,7 +135,7 @@ then goes on live. Without `since` it starts with the next ball, and `since=0` i
 |---|---|
 | `{"type": "ping", "t": 123}` | To measure the delay |
 | `{"type": "auth", "token": "..."}` | To hear the chat of your private rooms |
-| `{"type": "look", "on": false}` | This tab went to the background |
+| `{"type": "look", "on": false}` | Nobody is looking at this tab. It then gets every ball, but no quick AI |
 """
 app = FastAPI(
     title="CricPulse API",

@@ -1,8 +1,10 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, socketUrl } from "@/lib/api";
+import { audience } from "@/lib/audience";
 import { Feed, type FeedStatus } from "@/lib/feed";
 import { buildInnings, type Innings } from "@/lib/scorecard";
+import { Version } from "@/lib/version";
 import type { Ball, ChatMessage, Match, ServerEvent, Settled } from "@/types";
 
 interface Saved {
@@ -49,13 +51,20 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
   const [chat, setChat] = useState<LiveMatch["chat"]>({ incoming: null, removed: null });
   const [settled, setSettled] = useState<Settled | null>(null);
   const feed = useRef<Feed | null>(null);
+  const version = useRef(new Version());
   const tokenRef = useRef(token);
   tokenRef.current = token;
 
   useEffect(() => {
     let gone = false,
       tries = 0,
-      asking = false;
+      asking = false,
+      looking = true;
+    const nobody = audience((on) => {
+      looking = on;
+      feed.current?.look(on);
+      version.current.audience(on);
+    });
     const since = Date.now();
     setMatch(null);
     setBalls([]);
@@ -107,7 +116,8 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
       setViewers(m.viewers);
 
       const onEvent = (e: Exclude<ServerEvent, Ball>) => {
-        if (e.type === "viewers") setViewers(e.count);
+        if (e.type === "hello") version.current.serves(e.build);
+        else if (e.type === "viewers") setViewers(e.count);
         else if (e.type === "chat") setChat((c) => ({ ...c, incoming: e.message }));
         else if (e.type === "chat_removed") setChat((c) => ({ ...c, removed: e.id }));
         else if (e.type === "settled") setSettled(e);
@@ -178,14 +188,13 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
           if (tokenRef.current) send({ type: "auth", token: tokenRef.current });
         },
       }));
-      f.look(document.visibilityState === "visible");
+      f.look(looking);
       void f.start(m.lastSeq - f.last);
     };
     let again: ReturnType<typeof setTimeout> | undefined;
     void begin();
 
     const nudge = () => {
-      feed.current?.look(document.visibilityState === "visible");
       if (document.visibilityState !== "visible") return;
       if (feed.current) feed.current.nudge();
       else if (saved) {
@@ -200,6 +209,7 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
     document.addEventListener("visibilitychange", nudge);
     return () => {
       gone = true;
+      nobody();
       clearTimeout(again);
       feed.current?.stop();
       feed.current = null;

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import secrets
@@ -96,3 +97,12 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def web_build() -> str:
+    """Which build of the web app this server serves. A page that is still open from before notices, and reloads."""
+    page = Path(settings.web_dir) / "index.html"
+    return hashlib.sha256(page.read_bytes()).hexdigest()[:12] if page.is_file() else ""
+
+
+WEB_BUILD = web_build()

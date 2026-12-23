@@ -156,6 +156,19 @@ def test_socket_replays_missed_balls_then_goes_live(server):
     asyncio.run(go())
 
 
+def test_the_first_message_says_which_web_app_this_is(server):
+    """So that a page from before a deploy can notice, and reload."""
+
+    async def hello():
+        async with websockets.connect(ws_url(server, matchId="demo")) as ws:
+            return json.loads(await ws.recv())
+
+    first = asyncio.run(hello())
+    assert (
+        first["type"] == "hello" and isinstance(first["build"], str) and first["build"] == asyncio.run(hello())["build"]
+    )
+
+
 def test_socket_without_since_starts_live(server):
     async def go():
         head = httpx.get(server.url + "/api/matches/demo").json()["match"]["lastSeq"]

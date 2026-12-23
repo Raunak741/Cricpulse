@@ -7,6 +7,7 @@ import time
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 
+from ..config import WEB_BUILD
 from ..db import RoomMember, Session, now_ms
 from ..hub import Client, hub
 from ..security import user_from_token
@@ -50,6 +51,7 @@ async def live(ws: WebSocket) -> None:
                 "lastSeq": runner.log.last,
                 "firstStoredSeq": first,
                 "serverTime": now_ms(),
+                "build": WEB_BUILD,
             }
         )
         while older:
