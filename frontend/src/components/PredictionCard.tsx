@@ -3,6 +3,7 @@ import { BrainCircuit, Check, Flame, Lock } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, message } from "@/lib/api";
 import { bucketOf, openOver, pointsFor } from "@/lib/scorecard";
+import { board } from "@/lib/standings";
 import type { LiveMatch } from "@/hooks/useMatch";
 import { useNewest } from "@/hooks/useNewest";
 import { useSession } from "@/hooks/useSession";
@@ -344,7 +345,7 @@ export function Leaderboard({ live, room }: { live: LiveMatch; room?: string }) 
     return () => clearTimeout(t);
   }, [live.settled, game, room, token, load]);
 
-  const mineShown = me && rows?.some((r) => r.userId === me.userId);
+  const { top, mine } = board(rows ?? [], me);
   return (
     <section aria-label="Leaderboard" className={room ? "" : "panel overflow-clip"}>
       <div className="flex items-center justify-between gap-3 px-4 pb-2 pt-3">
@@ -379,13 +380,13 @@ export function Leaderboard({ live, room }: { live: LiveMatch; room?: string }) 
         </p>
       ) : (
         <ol className="pb-2">
-          {rows.slice(0, 10).map((r) => (
+          {top.map((r) => (
             <Row key={r.userId} r={r} me={r.userId === session?.user.id} />
           ))}
-          {me && !mineShown && (
+          {mine && (
             <>
               <li aria-hidden className="mx-4 border-t border-dashed border-line" />
-              <Row r={me} me />
+              <Row r={mine} me />
             </>
           )}
         </ol>

@@ -22,7 +22,10 @@ const failed = [],
 
 const note = (ok, what) => {
   console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
-  if (!ok) failed.push(what);
+  if (ok) return;
+  failed.push(what);
+  // On GitHub, put it on the summary page, where it can be read without digging through the log.
+  if (process.env.GITHUB_ACTIONS) console.log(`::error title=Browser test::${String(what).replaceAll("\n", "%0A")}`);
 };
 const part = async (name, run) => {
   try {
@@ -242,10 +245,9 @@ async function questions() {
   await panel.getByRole("button", { name: "Ask by voice" }).click();
   await panel.getByText("Didn't catch that").waitFor({ timeout: 4000 });
   await panel.getByRole("button", { name: "Ask by voice" }).click();
-  note(
-    /won the toss/.test(await reply(2)) && (await p.evaluate(() => globalThis.spoken)).some((t) => /toss/.test(t)),
-    "a spoken question is answered on screen and out loud, and silence is explained",
-  );
+  const written = await reply(2);
+  await p.waitForFunction(() => globalThis.spoken.some((x) => /toss/.test(x)), null, { timeout: 4000 }); // it speaks a moment later
+  note(/won the toss/.test(written), "a spoken question is answered on screen and out loud, and silence is explained");
 }
 
 async function rooms() {
@@ -525,12 +527,21 @@ async function accounts() {
   );
   await other.reload();
   await other.getByRole("button", { name: /your account/ }).waitFor({ timeout: 8000 });
+  // The other device hears of it at its next request. That is the reload, or an over that ends just before it.
+  const told = other
+    .getByText(/Your sign-in has ended/)
+    .waitFor({ timeout: 25_000 })
+    .then(
+      () => true,
+      () => false,
+    );
   await myAccount(p, "Sign out on all other devices");
   await p.getByText("Every other device is signed out").waitFor({ timeout: 8000 });
   await other.reload();
-  await other.getByText(/Your sign-in has ended/).waitFor({ timeout: 8000 });
   note(
-    (await other.getByRole("button", { name: "Join" }).isVisible()) && (await named("Test Five").isVisible()),
+    (await told) &&
+      (await other.getByRole("button", { name: "Join" }).isVisible()) &&
+      (await named("Test Five").isVisible()),
     "signing out everywhere else leads the other device back to joining, and not this one",
   );
 
@@ -622,12 +633,13 @@ async function admin() {
   const seq = async () => (await (await fetch(`${U}/api/matches/demo`)).json()).match.lastSeq;
   const before = await seq();
   await p.getByRole("button", { name: "Bowl six" }).click();
-  await p.waitForTimeout(700);
-  const { balls } = await (await fetch(`${U}/api/matches/demo/balls?since=${before}`)).json();
-  note(
-    balls.some((b) => b.isSix),
-    "the admin can bowl a six",
-  );
+  let six = false;
+  for (let i = 0; i < 25 && !six; i++) {
+    await p.waitForTimeout(200);
+    const { balls } = await (await fetch(`${U}/api/matches/demo/balls?since=${before}`)).json();
+    six = balls.some((b) => b.isSix);
+  }
+  note(six, "the admin can bowl a six");
 
   // At four times the speed, two overs are gone in eight seconds. Somebody else looks away for that long.
   const q = await open(await context());

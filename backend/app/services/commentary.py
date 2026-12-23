@@ -151,10 +151,8 @@ class Commentator:
 
     # Balls that may wait (more than an innings), in one call, and in a call that should be back soon.
     KEEP, BATCH, FEW = 160, 16, 8
-    CROWD, LARGE = (
-        24,
-        24,
-    )  # so many balls waiting mean that most calls fail. Then more go into one call, and plain lines will do
+    # So many balls waiting mean that most calls fail. Then more of them go into one call, and plain lines will do.
+    CROWD, LARGE = 24, 24
     TRIES, LIVELY = 5, 2  # in all, and of those the ones for a lively line; then a plain true sentence will do
     FRESH = 12  # balls before a turn of speech may come back
     # Seconds between quick calls, sooner than that for a wicket or a six, and until the next try after a failure.
