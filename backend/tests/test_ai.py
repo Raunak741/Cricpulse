@@ -91,10 +91,12 @@ def test_rules_route_common_questions(q, fact):
 @pytest.mark.parametrize("balls", [1, 2, 8, 40, 125, 170, 220, 400])
 def test_rules_alone_do_well_on_the_whole_question_list(balls):
     st = match_at(balls)
-    f = facts.build(st)
-    wrong = [(q, got) for q, want in QUESTIONS if not right(want, got := ask.by_rules(q, st, f))]
-    assert len(wrong) <= 1, wrong
-    assert not [q for q, want in QUESTIONS if want is None and ask.by_rules(q, st, f)], "never an answer to what the data cannot say"
+    f, wrong, silent = facts.build(st), [], []
+    for q, want in QUESTIONS:
+        if not right(want, got := ask.by_rules(q, st, f | ask._made_for(ask._plain(q), st))):
+            (wrong if got else silent).append((q, got))
+    assert not wrong, "the rules are for when they are sure"
+    assert len(silent) <= 3, silent  # these need the AI: "is anyone batting like a maniac?"
 
 
 def test_a_crowd_asking_the_same_thing_costs_one_call(model):
@@ -517,7 +519,7 @@ def test_the_second_to_be_asked_is_another_company(monkeypatch):
     assert [e.provider for e in c.smart[:4]] == [e.provider for e in c.fast[:4]] == ["gemini", "groq", "gemini", "openrouter"]
     assert [e.provider for e in c.story] == ["gemini", "groq", "gemini", "openrouter", "gemini"] and c.story[0].model == "gemini-3.8-flash"
     assert {e.provider for e in c.bulk} == {"gemini"}, "a line for every ball is too much for 100 requests a day"
-    assert [e.model for e in c.loan] == ["openai/gpt-oss-120b", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "openrouter/free"], "never the small Groq model: it took the bowler for the batter"
+    assert [e.model for e in c.loan] == ["gemini-3.1-flash-lite", "openai/gpt-oss-120b", "gemini-3.5-flash-lite", "openrouter/free"], "not the one questions start with, and never the small Groq model: it took the bowler for the batter"
     assert c.fast[0].decides, "the model with 10,000 free requests a day goes first for chat, not the one with 100"
     assert all(e.model == "openrouter/free" for e in c.everyone if e.provider == "openrouter"), "a free key cannot pay for any other"
 

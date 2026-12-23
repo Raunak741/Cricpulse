@@ -2,14 +2,13 @@
 
     python scripts/ai_check.py https://your-app [--all]
 
-A third of the question list, or with --all every question, which takes four minutes: the free models
-allow 15 calls a minute each. "ai" means the model decided; "rules" means it was off, late or over quota.
+A third of the question list, or with --all every question, which takes seven minutes: the free models
+allow 15 calls a minute each. It makes guest accounts and private rooms, and writes nothing where fans can see it. "ai" means the model decided; "rules" means it was off, late or over quota.
 """
 import asyncio
 import json
 import sys
 import time
-import uuid
 from pathlib import Path
 
 import httpx
@@ -45,7 +44,7 @@ async def main(url: str) -> None:
         print("\n== CHAT")
         for i, (text, want) in enumerate(CHAT):
             if i % 4 == 0:  # a new fan every 4 messages keeps us under the rate limit
-                s = (await http.post(f"{api}/auth/signup", json={"email": f"{uuid.uuid4().hex[:10]}@example.com", "password": "password123", "name": "AI check"})).json()
+                s = (await http.post(f"{api}/auth/guest", json={"name": "AI check"})).json()
                 auth = {"Authorization": f"Bearer {s['token']}"}
                 # A private room, so test messages never reach real fans.
                 room = (await http.post(f"{api}/rooms", json={"name": "AI check", "matchId": "demo"}, headers=auth)).json()["room"]["code"]

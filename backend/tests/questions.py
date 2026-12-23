@@ -25,10 +25,24 @@ QUESTIONS: list[tuple[str, list[str] | None]] = [
     # The way people really ask
     ("Who will win from here?", ["win_chance"]), ("What happened in the first over?", ["over:"]), ("Which team is ahead?", ["win_chance", "comparison", "score"]), ("Who's on top right now?", ["win_chance"]), ("Can Australia still win this?", ["win_chance", "chase"]),
     ("Is India going to win?", ["win_chance"]), ("Will they chase it down?", ["win_chance", "chase"]), ("How many more runs to win?", ["chase"]), ("how much do they need per over", ["chase"]), ("Who is the best batsman today?", ["top_scorer"]), ("Who bowled the best?", ["top_bowler", "best_economy"]),
-    ("When did the last wicket fall?", ["last_wicket"]), ("Who was the last man out?", ["last_wicket"]), ("What is the total?", ["score", "chase"]), ("How long is left in the match?", ["overs_left", "chase"]), ("Which over had the most runs?", ["biggest_over:"]),
-    ("Who is in the Australia team?", ["squad:AUS"]), ("Summarise the match so far", ["score", "chase"]), ("What's going on?", ["score", "chase", "last_ball"]), ("Is it a close game?", ["win_chance"]), ("How many runs has Gill given?", ["bowl:ind10"]), ("Has Rathore bowled yet?", ["bowl:ind1"]),
+    ("When did the last wicket fall?", ["last_wicket"]), ("Who was the last man out?", ["last_wicket"]), ("What is the total?", ["score", "chase"]), ("How long is left in the match?", ["time_left"]), ("Which over had the most runs?", ["biggest_over:"]),
+    ("Who is in the Australia team?", ["squad:AUS"]), ("Summarise the match so far", ["summary"]), ("What's going on?", ["score", "chase", "last_ball"]), ("Is it a close game?", ["win_chance"]), ("How many runs has Gill given?", ["bowl:ind10"]), ("Has Rathore bowled yet?", ["bowl:ind1"]),
     ("Who dismissed Rathore?", ["bat:ind1"]), ("Who is the captain?", None), ("Who's the man of the match?", None), ("What's the pitch like?", None), ("Who is the best batsman in the world?", None), ("What is the highest T20 score ever?", None), ("What's your name?", None), ("Who is the best bowler in the IPL?", None),
     ("How many runs did Witmore make?", ["bat:aus1"]), ("मल्होत्रा ने कितने रन बनाए?", ["bat:ind2"]), ("how many wickets has jasprit gill taken", ["bowl:ind10", "bat:ind10"]),
+    # What a judge asked on 23 December and was refused, though the match has the answer
+    ("How many dot balls have there been?", ["dots:"]), ("Has there been a hat-trick?", ["hat_trick"]), ("How many balls did the opening pair last?", ["opening_stand:"]), ("Sum up the match in one line", ["summary"]),
+    ("Was the last over good for the batting side?", ["last_over"]), ("Is anyone batting like a maniac today?", ["best_strike_rate"]), ("Why is India losing?", ["why"]), ("When does the match finish?", ["time_left"]),
+    ("What did Whitmore and Callahan add together?", ["stand:aus1:aus2"]), ("Should Australia be worried about the asking rate?", ["chase", "why"]),
+    # More of the kind
+    ("Why are Australia winning?", ["why"]), ("why is india behind", ["why"]), ("Give me a summary", ["summary"]), ("What did I miss?", ["summary"]), ("Who is still to bat?", ["yet_to_bat:"]), ("Who comes in next?", ["yet_to_bat:"]),
+    ("Has anyone scored a fifty?", ["fifties"]), ("any centuries today?", ["fifties"]), ("Who is close to a milestone?", ["fifties"]), ("Any ducks?", ["ducks"]), ("Has anyone bowled a maiden?", ["maidens"]), ("Who has taken the most catches?", ["catches"]),
+    ("Who has faced the most balls?", ["most_balls"]), ("Who has bowled the most dot balls?", ["most_dots"]), ("Who's the fastest scorer?", ["best_strike_rate"]), ("Which batter has looked the most dangerous?", ["best_strike_rate", "top_scorer", "most_sixes"]),
+    ("How many overs does Imran Qadri have left?", ["quota:ind8", "bowl:ind8"]), ("How did Rathore do against Frost?", ["duel:ind1:aus9"]), ("Rathore vs Frost", ["duel:ind1:aus9"]), ("partnership between Rathore and Malhotra", ["stand:ind1:ind2"]),
+    ("What was the score after 10 overs?", ["over:", "score"]), ("How many runs in the last 5 overs?", ["last_5_overs"]), ("When was the last boundary?", ["last_boundary"]), ("Who hit the last six?", ["last_boundary"]),
+    ("Show me the bowling figures", ["attack:"]), ("How many sixes in the match?", ["boundaries:", "most_sixes"]), ("When does the next match start?", ["time_left"]), ("How did the openers do?", ["opening_stand:"]),
+    ("When did Rathore get out?", ["bat:ind1"]), ("Compare the powerplays of both teams", ["powerplay:"]), ("Who's losing?", ["why", "win_chance"]), ("Is India in trouble?", ["why", "win_chance"]),
+    ("Has Kohli scored a century?", None), ("How many hat-tricks has Bumrah taken?", None), ("Why is Pakistan losing?", None), ("Has anyone ever scored 200 in a T20?", None), ("Who will win the next match?", None),
+    ("What did Kohli and Sharma add together?", None), ("What is the fastest fifty in history?", None), ("What time is it in Pune?", None), ("What did Kohli make against Frost?", None),
 ]
 
 
