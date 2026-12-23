@@ -6,6 +6,19 @@ The `demo` match is simulated with fictional players and never stops, as the bri
 
 **Live: https://cricpulse-9md0.onrender.com** (Render's free plan sleeps after 15 quiet minutes, so the first visit can take about a minute)
 
+[![The match centre on a laptop: scoreboard, commentary for every ball, the over prediction and questions to the match](docs/screens/match.png)](docs/demo.mp4)
+
+**[Watch the film](docs/demo.mp4)** (a little over two minutes, without sound, recorded on the live site): a fan predicts an over against the model, asks the match, chats in a private room, loses the network for half a minute, and gets every ball back with a word on what happened.
+
+![On a phone: scorecard, prediction, questions and chat](docs/screens/phone.png)
+
+## What is different here
+
+- **The AI cannot make up a number.** It never writes an answer. It chooses among some 150 true sentences that the server counts from the balls, and says so if none fits ([how](docs/ARCHITECTURE.md#ai)). The tests count their figures a second time, in another way.
+- **Commentary is checked claim by claim.** Every ball has a line at once, from templates. The AI's line replaces it only after ten checks: who did what, how many runs came, where the ball went. Almost 500 real lines and 220 false ones, made up to fool the checks, are the tests ([how](docs/COMMENTARY.md)).
+- **You play against a model that was measured.** It picks the runs of the next over before you do, and shows its pick after yours. Its chances were fitted to thousands of simulated matches, and so was the win chance: where that says 45%, 42 to 45 of 100 matches are won. `python scripts/forecast.py` counts it again.
+- **Coming back is nothing special.** To the server every fan is only a position in the list of balls. Newcomers, live fans and fans who were in a tunnel for a minute are served by the same few lines of code ([how](docs/ARCHITECTURE.md#realtime-hubpy-socketspy)).
+
 ## Try it
 
 Open the live link and press **Join**. "Just a name" is enough to predict and chat. "Sign up" takes any email address, to which nothing is sent, and a password of at least 6 characters. Press your name afterwards to change or delete the account; `/privacy` says what is kept. There is no shared test login, since a new account takes ten seconds. The admin login, which only `simulate` needs, goes to graders privately.
@@ -44,7 +57,7 @@ sh backend/run_tests.sh                                   # rules, contract, sec
 cd frontend && python tests/make_fixture.py && npm test   # browser scorecard against the server's, reconnect logic
 npm run e2e -- http://127.0.0.1:8000                      # a fan's whole visit in a real browser (BROWSER_CHANNEL=chrome uses yours)
 python scripts/load_test.py http://localhost:8000 --clients 50 --seconds 30            # add --from-start to join from the first ball, or more servers
-python scripts/ai_check.py https://your-app               # 238 questions, chat and commentary, with the live AI
+python scripts/ai_check.py https://your-app               # more than 240 questions, chat and commentary, with the live AI
 python scripts/commentary_check.py https://your-app       # faults in the AI's lines, and 40 of them to read yourself
 python scripts/forecast.py                                # plays 4,000 matches: does a win chance of 45% mean 45 of 100?
 BASE_URL=https://your-app pytest backend/tests/test_contract.py                        # the contract, against a deployment
@@ -57,13 +70,13 @@ Measured with `scripts/load_test.py` on 23 December 2026: milliseconds from bowl
 | Clients | Where | Median | 99% within | Slowest |
 |---|---|---|---|---|
 | 50 | Live link (Render free, 0.15 CPU) | 40 | 230 | 329 |
-| 50, all joining from the first ball | Live link, slowest of 3 runs | 35 | 134 | 322 |
-| 200 | Live link | 54 | 335 | 335 |
+| 50, all joining from the first ball | Live link | 35 | 134 | 322 |
+| 200 | Live link | 56 | 335 | 389 |
 | 500 | A laptop | 35 | 58 | 59 |
 | 1,000 | A laptop | 73 | 211 | 212 |
 | 2,000 | Two servers sharing Postgres and Redis, [on GitHub](https://github.com/Raunak741/Cricpulse/actions), at every push | 75 | 275 | 284 |
 
-On the live link, 30 more people opening the page at the same moment made the slowest ball for the 50 watching 239 ms late.
+Each live figure is the worse of two runs. The last run, in the afternoon: 38, 58 and 100 ms for 50 fans, 35, 54 and 146 ms for 50 who join from the first ball, 56, 287 and 389 ms for 200. On the live link, 30 more people opening the page at the same moment made the slowest ball for the 50 watching 239 ms late.
 
 ## API
 
@@ -95,7 +108,7 @@ The web app also uses `GET /api/auth/me`, `GET /api/rooms`, `DELETE /api/rooms/:
 
 **How does a reconnecting fan get missed balls?** Balls have consecutive `seq` numbers and are stored before they are sent. The app reconnects with the last `seq` it has. On the server each connection is just a position in the match's ball log, and one loop sends whatever is past that position, whether it happened a minute ago or now. The last two matches are in memory; a fan who was away longer gets the rest from the database first. The app also refuses any ball that is not exactly the next one and asks again. See `backend/app/hub.py` and `frontend/src/lib/feed.ts`.
 
-**How do you stop the AI inventing stats?** In Ask the match, the model never writes the answer. Code turns the stored balls into short true sentences. The model gets the question and those sentences and returns only the ids that answer it, or none. The server prints the sentences. So it has no way to print a number. A true number can still be the wrong man's, so the server also checks every name in the question against the two squads: ask for Kohli's runs and it refuses, whatever the model picked. Commentary is free text, so each line has to pass ten checks: who did what, where the ball went, what it brought, what each number means and so on. They are tested on more than 400 real lines, sorted by hand, and on 157 false ones made up to fool them. Until a line passes, the ball keeps the one it was sent with, from 814 templates that only say what the data shows ([how](docs/COMMENTARY.md)). See `services/ask.py`, `facts.py`, `commentary.py`, `commentary_checks.py` and `commentary_engine.py`.
+**How do you stop the AI inventing stats?** In Ask the match, the model never writes the answer. Code turns the stored balls into short true sentences. The model gets the question and those sentences and returns only the ids that answer it, or none. The server prints the sentences. So it has no way to print a number. A true number can still be the wrong man's, so the server also checks every name in the question against the two squads: ask for Kohli's runs and it refuses, whatever the model picked. Commentary is free text, so each line has to pass ten checks: who did what, where the ball went, what it brought, what each number means and so on. They are tested on more than 400 real lines, sorted by hand, and on 220 false ones made up to fool them. Until a line passes, the ball keeps the one it was sent with, from 814 templates that only say what the data shows ([how](docs/COMMENTARY.md)). See `services/ask.py`, `facts.py`, `commentary.py`, `commentary_checks.py` and `commentary_engine.py`.
 
 **What breaks first at 100,000 fans?** Fan-out on one Python process: 2,000 clients take it 0.4 s a ball on a laptop, so by that measure one server is out of its 1 second at about 5,000. In the order I would fix things:
 

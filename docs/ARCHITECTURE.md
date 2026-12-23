@@ -38,7 +38,7 @@ Each match has one append-only log. Each connection is a cursor into it with one
 
 **When the network is lost,** the page says so at once if the browser knows. A connection that merely goes silent, as when a phone changes networks, is given up after 8 to 10 seconds without a ball or an answer to a ping.
 
-**When a fan comes back,** to the tab or to the network, after two overs or more, a card says what happened in the meantime: "You missed 18 balls: 27 runs and 2 wickets". The page writes it itself (`lib/recap.ts`), because it has every ball.
+**When a fan comes back,** to the tab or to the network, after two overs or more, a card says what happened in the meantime: "You missed 18 balls: 27 runs and 2 wickets". The page writes it itself (`lib/recap.ts`), because it has every ball. For that it must know when it has caught up. The server's greeting names the newest ball, and only with that one does the page call itself live: from a small server the missed balls trickle in, a few at a time.
 
 **After a deploy,** a page that has been open since before runs old code. The first message on the socket names the build of the web app, and a page that sees a new one reloads itself the next time nobody is looking at it, unless there is unsent text on it.
 
@@ -137,5 +137,7 @@ At start-up the database is compared with the models. Tables that are missing ar
 
 * Balls are kept for the last 4 matches per fixture (30 to 40 minutes of `demo`). A fan away longer starts at the current match. Results, predictions and chat are kept.
 * `demo` loops, so `seq` keeps rising from one match to the next and each match has a `round` number.
+* The AI's commentary is free text, and the checks stop only what somebody has thought of. Of the last 120 live lines read by hand none was clearly false, 2 were debatable and about 7 clumsy; two hours earlier it was 9 false ones in 300.
+* The free AI models are overloaded at times. Then an AI line comes later than the 10 seconds it takes otherwise, up to a minute, and a few balls keep the line from the templates.
 * No e-mail is ever sent, so nobody proves that an address is theirs, and a password is lost with it if no recovery code was made.
 * Guests can make new accounts to get around the per-fan chat limit. Account creation is itself limited per address.
