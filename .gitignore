@@ -12,3 +12,5 @@ frontend/out/
 next-env.d.ts
 .claude/
 frontend/tests/fixture.json
+.coverage
+.coverage.*

@@ -1,0 +1,13 @@
+# Which lines of the server do the tests run? Counts the servers that tests start as processes of their own.
+[run]
+source = app
+branch = true
+parallel = true
+patch = subprocess
+relative_files = true
+
+[report]
+show_missing = true
+skip_covered = true
+exclude_also =
+    if TYPE_CHECKING:

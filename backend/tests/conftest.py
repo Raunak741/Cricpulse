@@ -4,6 +4,7 @@ Set BASE_URL (and ADMIN_EMAIL / ADMIN_PASSWORD) to run them against a deployment
 """
 
 import asyncio
+import contextlib
 import hashlib
 import os
 import socket
@@ -91,6 +92,10 @@ class Server:
         raise RuntimeError("server did not start:\n" + self.log.read())
 
     def stop(self) -> None:
+        if os.environ.get("COVERAGE"):  # what a server has run is only written down if it may finish
+            self.proc.terminate()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                self.proc.wait(10)
         self.proc.kill()
         self.proc.wait()
 

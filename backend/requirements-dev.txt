@@ -1,5 +1,6 @@
 -r requirements.lock
 pytest>=8
+coverage>=7.10
 fakeredis[lua]>=2.26
 websockets>=14
 ruff==0.17.8                # exact, because another version may lay code out differently

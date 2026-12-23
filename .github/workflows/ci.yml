@@ -24,6 +24,7 @@ jobs:
       - run: pip install -r backend/requirements-dev.txt
       - run: ruff check . && ruff format --check .
       - run: sh backend/run_tests.sh
+        env: { COVERAGE: "1", COVERAGE_MIN: "85" }
       - run: sh backend/run_tests.sh
         env: { TEST_POSTGRES: "postgresql://postgres@127.0.0.1:5432", TEST_REDIS: "redis://127.0.0.1:6379/0" }
 
@@ -68,7 +69,7 @@ jobs:
       - run: docker compose up -d --build --wait
       - run: python -m pytest backend/tests/test_contract.py -q
         env: { BASE_URL: "http://localhost:8000" }
-      - run: python scripts/load_test.py http://localhost:8001 --clients 200 --seconds 20
+      - run: python scripts/load_test.py http://localhost:8000 http://localhost:8001 --clients 2000 --processes 4 --seconds 20
       - run: python scripts/cluster_check.py http://localhost:8000 http://localhost:8001 --stop "docker compose stop app-1"
       - run: docker compose logs --tail 40
         if: failure()
