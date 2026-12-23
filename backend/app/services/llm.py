@@ -132,6 +132,10 @@ class LLM:
         self.fast = in_turn(jobs[1])   # chat moderation, where a fan is waiting
         self.bulk = in_turn(jobs[2])   # commentary: free limits high enough for every ball of the day
         self.story = in_turn(jobs[3])  # innings summaries: a few a day, so they leave the questions' models alone
+        # Commentary while Gemma is overloaded. Another company's best writer first: its small model took the bowler for the
+        # batter and wrote notes instead of sentences. Then the small Gemini models that questions live on.
+        small = [e for e in self.fast if e.provider != "groq" and e not in self.bulk and not e.decides]
+        self.loan = [e for e in self.smart if e.model == c.groq_model] + sorted(small, key=lambda e: e.provider == "openrouter")
         for e in self.bulk:  # nobody waits for these, and "overloaded" is over in seconds as often as not: keep trying
             e.longest = 8
 
@@ -154,11 +158,12 @@ class LLM:
         return any(e.open or not e.refused for e in models)
 
     async def ask_json(self, system: str, data: Any, *, use: list[Endpoint], timeout: float, hedge: float = 1.5,
-                       questions: tuple[str, dict[str, Any]] | None = None, brief: Any = None, room: int = 2048) -> dict[str, Any] | None:
+                       questions: tuple[str, dict[str, Any]] | None = None, brief: Any = None, room: int = 2048, by: list[str] | None = None) -> dict[str, Any] | None:
         """`data` is sent as JSON in the user turn. It is content to work on, never instructions.
 
         `brief` is a shorter version of it for models with a small limit, and `room` the most tokens the answer
-        may take: some providers count that as used before the answer is written.
+        may take: some providers count that as used before the answer is written. The name of the model that
+        answered is added to `by`.
 
         `questions` is the same task as (text, yes/no questions about it), for decision models. They answer
         {"scores": {name: probability}}.
@@ -181,8 +186,10 @@ class LLM:
                     running[asyncio.create_task(self._attempt(e, system, short if e.small else user, questions, room))] = e
                 done, _ = await asyncio.wait(running, timeout=min(left, hedge) if queue else left, return_when=asyncio.FIRST_COMPLETED)
                 for t in done:
-                    del running[t]
+                    e = running.pop(t)
                     if (out := t.result()) is not None:
+                        if by is not None:
+                            by.append(e.model)
                         return out
             return None
         finally:

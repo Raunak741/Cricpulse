@@ -59,8 +59,8 @@ If an over never happens (all out, target reached, match restarted) its predicti
 | Feature | What the model may do | What stops it inventing |
 |---|---|---|
 | Ask the match | Return ids of facts, and say which unknown words of the question are names | The server prints the facts. Unknown ids are dropped. No ids means a refusal. A name that is not in the two squads means a refusal, and a fact about one player is only shown if the question names him, so a true number can not come from the wrong player. |
-| Commentary | Write a line per ball from its facts: over, score, chase, win chance | Every number, name, four, six and wicket is checked against that ball, and so is what a number is said to be: "9 needed" is refused when 9 is what the over went for. A line that only repeats the description is asked for again. A bad line is dropped, and the ball keeps its template line. |
-| Innings summary | Pick 3 of about 8 highlights, write a headline | Highlights are facts. Headlines with numbers, unknown names or the wrong winner are rejected. If the AI does not answer at once, the rules' card goes out and is replaced when it does. |
+| Commentary | Write a line per ball from who bowled, who batted, what happened and a fact or two | Eight checks (`commentary_checks.py`): names, whole sentences, who did what, the shot, what changed, where in the match, how the wicket fell, and what each number is said to be. A line that fails is asked for again, up to five times, while the ball keeps its template line. One that only reads out the score is sent back twice. |
+| Innings summary | Pick 3 of about 8 highlights, write a headline | Highlights are facts. The model is told the story: who batted first, who won, whether it was close. A headline with a number, an unknown name, the wrong winner, a chase by the side that batted first or a "narrow" win by 26 runs is dropped for a plain one. If the AI does not answer at once, the rules' card goes out and is replaced when it does. |
 | Moderation | Say allow or block | Rules run first and always. If the AI is down, chat continues on rules and the messages are looked at again later. |
 
 Every ball is saved together with a line from the templates ([COMMENTARY.md](COMMENTARY.md)), so none can lose it in a restart, and the AI's line replaces it when it arrives. Milestones such as a fifty or a hat-trick are counted by the server and stay beside the AI's words. A ball waits for its AI line until it has one: a failed or incomplete call leaves its balls for the next, up to five tries. One call covers every ball since the last, every 12 seconds while somebody watches and every 40 otherwise.
@@ -73,7 +73,7 @@ Every ball is saved together with a line from the templates ([COMMENTARY.md](COM
 |---|---|---|
 | Chat | `gemini-decision-2` | Groq, other Gemini models, OpenRouter, the word list |
 | Questions | `gemini-3.5-flash-lite` | Groq, other Gemini models, OpenRouter, rules |
-| Commentary | `gemma-4-26b-a4b-it` | Groq, Flash-Lite, OpenRouter; the template line stands all along |
+| Commentary | `gemma-4-26b-a4b-it` | Groq's large model, Flash-Lite, OpenRouter; the template line stands all along |
 | Innings summary | `gemini-3.8-flash` | Groq, other Gemini models, OpenRouter, rules |
 
 **Questions are shared.** Fans ask the same things. The model's choice of facts is kept for half an hour and shared by everybody asking; the sentences, and every number in them, are made afresh each time. A choice that depends on the moment, such as over 7 for "the over they just finished", is good for one ball only.

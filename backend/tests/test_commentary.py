@@ -36,7 +36,7 @@ def desk(monkeypatch):
     allowance = type("A", (), {"take": staticmethod(take)})()
     monkeypatch.setattr(commentary, "allowance", allowance)
     llm = LLM()
-    llm.bulk, llm.fast = [Endpoint("gemini", "k", "gemma")], [Endpoint("gemini", "k", "small-lite")]
+    llm.bulk, llm.loan = [Endpoint("gemini", "k", "gemma")], [Endpoint("gemini", "k", "small-lite")]
     monkeypatch.setattr(commentary, "llm", llm)
 
     def run(reply, watching=lambda n: True, seed=5):
@@ -56,7 +56,7 @@ def desk(monkeypatch):
                 runner.state = st
                 n += 1
                 monkeypatch.setattr(commentary, "watched", lambda _, n=n: watching(n))
-                for e in (*llm.bulk, *llm.fast):
+                for e in (*llm.bulk, *llm.loan):
                     e.closed_until = min(e.closed_until, 0) if e.closed_until < 1e8 else e.closed_until  # rests are over by the next ball, unless for good
                 await desk.add(None, b)
                 if clock.now >= desk.next_call and desk.waiting:
@@ -68,8 +68,7 @@ def desk(monkeypatch):
 
 
 def fine(_, __, balls):
-    names = {b["seq"]: b["what"].split(",")[0].split(" to ") for b in balls}  # "Gill to Nash, 1 run, ..."
-    return [{"seq": n, "text": f"{bowler} likes the look of that, and {batter} has some thinking to do."} for n, (bowler, batter) in names.items()]
+    return [{"seq": b["seq"], "text": f"{b['bowler']} likes the look of that, and {b['batter']} has some thinking to do."} for b in balls]
 
 
 def test_every_ball_of_a_match_gets_an_ai_line(desk):
@@ -99,12 +98,21 @@ def test_made_up_lines_are_tried_again_and_then_left_plain(desk):
     assert sum(n for *_, n in desk.asked) < 1300, "five tries a ball, not for ever"
 
 
+def test_the_log_says_who_wrote_what_and_why_a_line_was_refused(desk, caplog):
+    """Without this, nobody noticed for hours that one model wrote a quarter of its lines wrong."""
+    caplog.set_level("INFO", "cricpulse.commentary")
+    desk.run(lambda n, model, balls: [{"seq": b["seq"], "text": f"{b['bowler']} smashes that one away, and the crowd can relax." if b["seq"] % 2 else f"{b['bowler']} nudges it away."} for b in balls])
+    said = caplog.text
+    assert "refused, the bowler did not bat" in said and "refused, nobody said anything about 'crowd'" in said and "lines by gemma: " in said and "refused" in said.split("lines by gemma: ")[1]
+    assert desk.stored == {}
+
+
 def test_a_line_that_only_repeats_the_ball_gets_two_more_chances(desk):
     simple = []
 
     def dull(n, _, balls):
         simple.extend(b["seq"] for b in balls if b.get("tone") == "simple")
-        return [{"seq": b["seq"], "text": b["what"] + "."} for b in balls]
+        return [{"seq": b["seq"], "text": f"That ball goes from {b['bowler']} to {b['batter']}."} for b in balls]
     seqs = desk.run(dull)
     assert sum(n for *_, n in desk.asked) > 2 * len(seqs), "a better line is asked for, twice"
     assert len(simple) == len(set(simple)) > 200, "then a plain one, and that is taken"
@@ -209,12 +217,3 @@ def test_the_innings_card_goes_out_at_once_and_the_ai_version_replaces_it(databa
     asyncio.run(go())
     assert [(s["source"], len(s["highlights"])) for s in out] == [("rules", 3), ("ai", 3)] and out[1]["headline"] == "A chase to remember for both sides"
     assert asked == ["gemma"] * 3, "the best writers are used up, so the one for commentary is asked"
-
-
-@pytest.mark.parametrize("winner,headline,fits", [
-    ("IND", "India defend it in style", True), ("IND", "Australia storm home", False), ("AUS", "Australia storm home", True), ("AUS", "Australia fall short", False), ("IND", "Australia fall short", True), ("IND", "India crumble under pressure", False),
-    ("IND", "India beat Australia with room to spare", True), ("IND", "Australia secure a dominant victory over India", False), ("IND", "Australia fall short against India", True), ("IND", "India fall short against Australia", False), ("IND", "A win to remember", True), (None, "India win it", False), (None, "India set up a lively chase", True), ("IND", "India win by 34", False), ("IND", "Kohli leads India home", False), ("IND", "Rathore leads the way for India", True),
-])
-def test_a_headline_has_the_right_winner(winner, headline, fits):
-    ball = {"battingTeam": "AUS", "bowlingTeam": "IND", "result": winner and {"winner": winner, "text": "x"}}
-    assert commentary.headline_fits(headline, "India won by some runs", {"a": "India's top scorer is Arjun Rathore. Australia made few."}, ball) is fits

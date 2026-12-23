@@ -2,17 +2,16 @@
 
 Every ball is saved with a line from the templates (commentary_engine.py). After the ball has
 gone out, balls are collected and sent to the model together, a few times a minute, and its
-line replaces that one only if every number, name and event in it is in that ball's data, and
-every number is used for what it is. A fifty or a hat-trick is the engine's to announce: that
-part of its line stays.
+line replaces that one only if the checks find no fault with it (commentary_checks.py). A fifty
+or a hat-trick is the engine's to announce: that part of its line stays.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
-import re
 import time
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select, update
@@ -23,6 +22,7 @@ from ..cricket.squads import TEAMS
 from ..db import BallRow, InningsSummary, Kv, Session, WriteSession
 from ..text import clean
 from . import facts as F
+from .commentary_checks import echoes, fault, headline_fault, how_close, plain, without_memory
 from .commentary_engine import engine
 from .llm import llm
 from .presence import watched
@@ -32,161 +32,65 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("cricpulse.commentary")
 
-SYSTEM = """You are the cricket commentator fans in India love: warm, quick and a little cheeky. You get JSON: {"balls": [{"seq": n, "what": "...", ...}]}.
-The fan has just read "what" on a phone. For each ball write the one line that goes right under it, 6 to 20 words.
-- Never repeat or reword "what". The fan knows who bowled to whom and where the ball went. Say what it means for the batter, the bowler, the over or the chase, with feeling.
-- Use only that ball's own facts. No other names or numbers, and nothing about earlier or later balls, spells, form, records, careers, milestones, crowds or weather. So never "again", "another" or "first".
-- At most two numbers, as digits, exactly as given and for the same thing. The batter's score in only a few of the lines.
+SYSTEM = """You are the cricket commentator fans in India love: warm, quick and a little cheeky. You get JSON: {"balls": [{"seq": n, "bowler": "...", "batter": "...", "what": "...", ...}]}.
+"bowler" bowled the ball. "batter" faced it: every shot, run, four and six is the batter's, never the bowler's.
+The fan has just read "what" on a phone. For each ball write the one line that goes right under it: 6 to 20 words, in whole sentences, the way a commentator speaks. Never notes such as "Nash 15 from 14, 86/5".
+- Never repeat or reword "what". Say what it means for the batter, the bowler, the over or the chase, with feeling.
+- If a ball comes with a fact, such as "over", "chase" or "batter_now", build the line on it. If it comes with none, write about the contest between the two, without any number.
+- Use only that ball's own facts. No other names or numbers, and nothing about earlier or later balls, spells, partnerships, form, records, careers, milestones, crowds or weather. So never "again", "another" or "first".
+- At most two numbers, as digits, exactly as given and for the same thing.
+- Nobody is chasing unless the ball has a "chase". On "no run" nothing moves on: nothing is "ticking" and no gap is found.
 - A ball with "tone": "simple" needs just one plain, true sentence in your own words.
 - Do not invent what happened: no misses, edges, drops, yorkers or spin unless "what" says so.
 - Vary the openings and the rhythm. No emoji, no hashtags.
-Examples, with some of the facts and then the line:
-what "Khan to Bose, no run, cut straight to point", batter_now "2 from 7 balls" -> "Good shot, wrong address. Bose is still stuck on 2 from 7."
-what "Khan to Bose, six, lifted over long-off", over "21 runs so far" -> "That one is not coming back! 21 off the over, and Khan needs a plan."
-what "Khan to Bose, 1 run, nudged to square leg", chase "need 120 from 68 balls" -> "Singles alone won't do it. 120 still needed from 68."
-what "Khan to Bose, out! Bose c Roy b Khan, 4 (3)", score "34/3" -> "Gone! Khan gets his man, and at 34/3 somebody has to dig in."
+Examples, each with the ball and then the line:
+{"bowler": "Khan", "batter": "Bose", "what": "no run, cut straight to point", "batter_now": "Bose has 2 from 7 balls"} -> "Good shot, wrong address. Bose is still stuck on 2 from 7."
+{"bowler": "Khan", "batter": "Bose", "what": "six, lifted over long-off", "over": "21 runs in this over so far"} -> "That one is not coming back! 21 off the over, and Khan needs a plan."
+{"bowler": "Khan", "batter": "Bose", "what": "1 run, nudged to square leg", "chase": "India need 120 from 68 balls"} -> "Singles alone won't do it. 120 still needed from 68."
+{"bowler": "Khan", "batter": "Bose", "what": "no run, defended to cover"} -> "Khan asks the question, and Bose has the answer ready."
+{"bowler": "Khan", "batter": "Bose", "what": "out! Bose c Roy b Khan, 4 (3)", "score": "India are 34/3"} -> "Gone! Khan gets his man, and at 34/3 somebody has to dig in."
 Return JSON only: {"lines": [{"seq": n, "text": "..."}]}."""
 
-WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
-BANNED = re.compile(r"\b(records?|career|debut|histor\w*|hat.?trick|century|centuries|hundred|fifty|half.century|maiden|ever|back.to.back|consecutive|in a row|season|tournament|world|captain|crowd|met(re|er)s?|kph|mph|km|"
-                    r"again|another|once more|all (day|night|evening|innings))\b", re.I)
-# Our players are fictional, so a stray name from the model is nearly always a famous one. Names inside
-# a sentence are caught by their capital letter; this catches them at the start of one.
-FAMOUS = re.compile(r"\b(kohli|virat|rohit|dhoni|bumrah|sachin|tendulkar|dravid|sehwag|gavaskar|kapil|yuvraj|jadeja|ashwin|pant|rahul|hardik|pandya|shami|siraj|"
-                    r"gambhir|ganguly|laxman|kumble|smith|warner|cummins|starc|maxwell|ponting|warne|mcgrath|hazlewood|labuschagne|stokes|buttler|archer|anderson|"
-                    r"bairstow|williamson|boult|southee|mccullum|babar|afridi|akram|lara|gayle|de villiers|steyn|rabada|malinga|sangakkara|bradman|richards|khan|bose|roy)\b", re.I)
-# Things that happen on a ball. They may only be said if the description says so too.
-EVENTS = re.compile(r"\b(beat|miss|edge|nick|dropped|appeal|shout|review|umpire|yorker|bounce|googly|doosra|spin|swing|seam|movement|slower|toss|short|injur|helmet|overthrow|misfield|fumbl|div(?:e|es|ed|ing)\b)", re.I)
-SHOTS = {"block": "block|defend", "defen": "block|defend", "cut": "cut", "driv": "driv", "drove": "driv", "pull": "pull", "sweep": "swept", "swept": "swept", "flick": "flick", "glanc": "glanc", "slog": "slog", "hook": "hook", "scoop": "scoop"}
-ORDINALS = {w: n for n, w in enumerate("first second third fourth fifth sixth seventh eighth ninth tenth".split(), 1)}
-WICKET_WORDS = re.compile(r"\b(out|gone|wicket|dismiss\w*|bowled him|castled|departs|lbw|stumped)\b", re.I)
 
+def told(b: Ball, turn: int = 0) -> dict[str, Any]:
+    """What the model hears about a ball: who bowled, who batted, what happened, and a fact or two to build on.
 
-def ball_facts(b: Ball) -> dict[str, Any]:
+    The two roles are spelled out: a model that only read "Gill to Nash, 1 run" took Gill for the batter. And
+    the facts take turns: a model that hears the score every time does little more than read it out. `turn`
+    moves on with every try, so a ball that got a dull line comes back with something else to say.
+    """
     s, team = b["score"], TEAMS[b["battingTeam"]].name
-    out = {"seq": b["seq"], "what": b["text"], "ball": b["label"], "runs": b["runs"],
-           "batter": b["batter"], "batter_now": f"{b['batterScore']['runs']} from {plural(b['batterScore']['balls'], 'ball')}", "bowler": b["bowler"],
-           "over": f"over {b['over']}, {plural(b['overRuns'], 'run')} {'in all, and it is finished' if b['overEnd'] else 'so far'}",
-           "score": f"{team} {s['runs']}/{s['wickets']}, scoring at {s['runRate']} an over",
-           "win_chance": ", ".join(f"{TEAMS[c].name} {p}%" for c, p in b["win"].items())}
+    bat, bowl = b["batter"].split()[-1], b["bowler"].split()[-1]
+    facts = {
+        "batter_now": f"{bat} has {b['batterScore']['runs']} from {plural(b['batterScore']['balls'], 'ball')}",
+        "over": f"{plural(b['overRuns'])} in this over, which is finished" if b["overEnd"] else f"{plural(b['overRuns'])} in this over so far",
+        "score": f"{team} are all out for {s['runs']}" if s["wickets"] == 10 else f"{team} are {s['runs']}/{s['wickets']}",
+    }
+    if not b["overRuns"] and b["ball"] < 3:
+        del facts["over"]  # nothing to say about an over that has hardly begun
     if s["need"]:
-        out["chase"] = f"need {s['need']} from {plural(s['ballsLeft'], 'ball')}, {s['requiredRate']} an over"
-    elif s["need"] is None:
-        out["left"] = f"{plural(s['ballsLeft'], 'ball')} left in the innings"
-    if b.get("result"):
-        out["result"] = b["result"]["text"]
-    if b["isWicket"]:
-        w = b["wicket"]
-        out["wicket"] = f"{w['player']} {w['kind']}, {w['how']}, made {w['runs']} from {w['balls']}"
-        if w.get("fielder"):
-            out["fielder"] = w["fielder"]
-    return out
+        facts["chase"] = f"{team} need {s['need']} from {plural(s['ballsLeft'], 'ball')}"
+    elif b["inningsEnd"] and s["need"] is None:
+        facts["target"] = f"{TEAMS[b['bowlingTeam']].name} need {s['runs'] + 1} to win"
+    if b["result"]:
+        facts["result"] = b["result"]["text"]
 
-
-# What the model is told of a ball. Its free limit counts words, so not everything the checks know.
-TOLD = ("seq", "what", "batter_now", "over", "score", "chase", "left", "wicket", "result")
-DULL = """a an the to for of off on in at by from with and as is are was be it its that this his he him they no not so but run runs ball over single dot delivery
-bowler batter pick picks up take takes collect collects get gets six four 0 1 2 3 4 5 6"""
-
-
-def without_memory(line: str) -> str:
-    """The same line without its claim about earlier balls: "Another four!" is a four, "beats him again" beats him."""
-    line = re.sub(r"\b(?:yet )?(a)nother (?!one\b)(?=([a-z]))", lambda m: f"{m[1]}n " if m[2] in "aeiou" else f"{m[1]} ", line, flags=re.I)
-    line = re.sub(r",? (?:once |yet )?again(?: and again)?\b", "", line)
-    return line[:1].upper() + line[1:]
-
-
-def echoes(line: str, b: Ball) -> bool:
-    """True if the line says hardly more than the description above it."""
-    def words(text: str) -> set[str]:
-        return {w[:4] for w in re.findall(r"[a-z]{2,}|\d+", text.lower())}  # nudged and nudges are the same word
-    return len(words(line) - words(f"{b['text']} {b['batter']} {b['bowler']} {DULL}")) < 3
-
-
-def misused(line: str, b: Ball) -> bool:
-    """True if a number is given a meaning it does not have: "9 needed" when 9 is what the over went for."""
-    s, low = b["score"], line.lower()
-    need, left, batter = s["need"], s["ballsLeft"], (b["batterScore"]["runs"], b["batterScore"]["balls"])
-    scores = {batter} | ({(b["wicket"]["runs"], b["wicket"]["balls"])} if b["isWicket"] else set())
-    meanings: list[tuple[str, set[tuple[Any, ...]]]] = [
-        (r"(\d+)/(\d+)", {(s["runs"], s["wickets"])}),
-        (r"(\d+) (?:runs? )?(?:off|from|in) (?:the|this|that) over", {(b["overRuns"],)}),
-        (r"(?:needs?|needing|requires?) (?:just |only |still |a further )?(\d+)(?![.\d]* an over)", {(need,)}),
-        (r"(?<!from )(?<!off )\b(\d+) (?:runs? |more |still )*(?:needed|required|to win|to go|to get(?= (?:from|off|in)\b|\W*$))", {(need,)}),
-        (r"(?:needed|required|to win|to get|to go) (?:from|off|in) (?:just |only |the last )?(\d+)", {(left,)}),
-        (r"(\d+) balls? (?:left|remaining|to go|to play|to get)", {(left,)}),
-        (r"(\d+(?:\.\d+)?) an over", {(s["runRate"],), (s["requiredRate"],)}),
-    ]
-    for pattern, right in meanings:
-        allowed = {tuple(map(str, r)) for r in right}
-        if any((m if isinstance(m, tuple) else (m,)) not in allowed for m in re.findall(pattern, low)):
-            return True
-    for clause in re.split(r"[.,;!?](?!\d)", low):  # "20 from 13" is the batter or the chase. The words around it may say which
-        chase = re.search(r"\b(need\w*|requir\w*|chas\w*|target|equation|to (win|get|go)|left|remain\w*)\b", clause)
-        person = re.search(r"\b(has|have|on|reach\w*|moves?|goes|gets|his|he|made|makes?|departs|races?)\b", clause)
-        right_pairs = {(need, left)} if chase and not person else scores if person and not chase else scores | {(need, left)}
-        if any((int(x), int(y)) not in right_pairs for x, y in re.findall(r"(\d+) (?:off|from) (\d+)", clause)):
-            return True
-    named = [p for c, p in b["win"].items() if TEAMS[c].name.lower() in low]
-    return any(int(p) not in (named if len(named) == 1 else b["win"].values()) for p in re.findall(r"(\d+) ?(?:%|per ?cent)", low))
-
-
-def invented(low: str, b: Ball) -> bool:
-    """True if the line tells of something that did not happen on this ball, or not at this point."""
-    what, bat = b["text"].lower().replace("beaten", "beaten missed"), b["batterScore"]
-    if any(e[:4] not in what for e in EVENTS.findall(low)):
-        return True
-    if any(not re.search(SHOTS[s], what) for s in re.findall(rf"\b({'|'.join(SHOTS)})", low)):  # another shot than the one that was played
-        return True
-    opening = bat["runs"] == b["batRuns"] > 0  # the batter's first runs
-    for word, noun in re.findall(rf"\b({'|'.join(ORDINALS)}) (\w+)", low):
-        if noun not in ("man", "slip") and not (noun == "over" and ORDINALS[word] == b["over"]) and not (noun == "ball" and ORDINALS[word] in (b["ball"], bat["balls"])) and not (noun in ("run", "runs") and word == "first" and opening):
-            return True
-    if "off the mark" in low and not opening:
-        return True
-    if re.search(r"\b(starts?|started|begins?|began|opens|opened)\b", low) and b["ball"] != 1 and bat["balls"] != 1:
-        return True
-    if re.search(r"\b(end|finish|clos|complet|wrap)\w*\b.{0,20}\bover\b", low) and not b["overEnd"]:
-        return True
-    if re.search(r"(?<!not a )(?<!every )\bsingle\b", low) and b["batRuns"] != 1 and not (b["runs"] == 1 and re.search(r"bye|wide|no.?ball", low)):
-        return True
-    return bool(re.search(r"\b(keeps?|retains?|holds?) (on to )?(the )?strike\b(?! (moving|rotating|ticking|turning))", low)) and b["next"]["strikerId"] != b["batterId"]
-
-
-def grounded(line: str, b: Ball) -> bool:
-    """True if the line claims nothing the ball does not show."""
-    if not line or len(line) > 180 or BANNED.search(line) or FAMOUS.search(line) or re.search(r"https?:|[<>{}]", line):
-        return False
-    facts = " ".join(str(v) for k, v in ball_facts(b).items() if k != "seq")
-    allowed = set(re.findall(r"\d+(?:\.\d+)?", facts))
-    if not set(re.findall(r"\d+(?:\.\d+)?", line)) <= allowed or misused(line, b):
-        return False
-    low = line.lower()
-    for word, n in WORDS.items():
-        if re.search(rf"\b{word}\b", low) and word != "one" and str(n) not in allowed:
-            return False
-    # Bigger numbers in words cannot be checked digit by digit, so they are not allowed at all.
-    if re.search(r"\b(thir|four|fif|six|seven|eigh|nine)teen\b|\b(twen|thir|for|fif|six|seven|eigh|nine)ty\b|\bthousand\b", low):
-        return False
-    if "duck" in low and not (b["isWicket"] and b["wicket"]["runs"] == 0 and ("golden" not in low or b["wicket"]["balls"] == 1)):
-        return False
-    # "four down" and "six wickets" count wickets; any other four or six is a claim about the shot.
-    shots = re.sub(r"\b(four|six) (down|wickets|(leg.)?byes)\b", "", low)
-    if re.search(r"\bsix(es)?\b", shots) and not b["isSix"]:
-        return False
-    if re.search(r"\b(fours?|boundar(y|ies))\b", shots) and not (b["isFour"] or b["isSix"]):
-        return False
-    if b["isWicket"] != bool(WICKET_WORDS.search(re.sub(r"\b(not out|out (?:to|of|wide)|outside|without)\b", "", low))) and not b["isWicket"]:
-        return False
-    if invented(low, b):
-        return False
-    # Any capitalised word inside a sentence must come from the facts.
-    known = {w.lower() for w in re.findall(r"[A-Za-z]+", facts)} | {"i", "that", "what", "no", "free", "hit"}
-    inner = re.findall(r"(?<![.!?] )(?<!^)\b([A-Z][a-z]+)", line)
-    if any(w.lower() not in known for w in inner):
-        return False
-    others = {p.surname.lower() for t in (b["battingTeam"], b["bowlingTeam"]) for p in TEAMS[t].players} - known
-    return not any(re.search(rf"\b{re.escape(o)}\b", low) for o in others)
+    game = "chase" if "chase" in facts else "score"
+    if b["result"]:
+        about = ["result"]
+    elif b["inningsEnd"]:
+        about = ["score", "target"]
+    elif b["isWicket"]:
+        about = ["score", "chase"]
+    elif b["overEnd"]:
+        about = ["over"] if turn % 2 else ["over", game]
+    elif b["overRuns"] >= 12 and b["runs"]:
+        about = ["over"]
+    elif game == "chase" and s["ballsLeft"] <= 30 and turn % 2 == 0:
+        about = ["chase"]
+    else:
+        about = [["batter_now"], [game], [], ["over"], []][(b["seq"] + turn) % 5]
+    return {"seq": b["seq"], "bowler": bowl, "batter": bat, "what": b["text"].partition(", ")[2], **{k: facts[k] for k in about if k in facts}}
 
 
 class Allowance:
@@ -277,32 +181,36 @@ class Commentator:
         batch = [b for b, _ in list(self.waiting.values())[-self.BATCH:]]
         overdue = now - next(iter(self.waiting.values()))[1] > self.OVERDUE
         use, pause = llm.bulk, settings.commentary_every if watching else settings.commentary_every_unwatched
-        # Borrow the models that questions and chat live on, another company's first: sparingly, and only for an audience.
-        others = [e for e in llm.fast if e not in llm.bulk and not e.decides]
-        if watching and overdue and now >= self.next_loan and llm.ready(others) and await allowance.take():
-            use, self.next_loan = others, now + self.LOAN
+        # Borrow models that other jobs live on: sparingly, and only for an audience.
+        if watching and overdue and now >= self.next_loan and llm.ready(llm.loan) and await allowance.take():
+            use, self.next_loan = llm.loan, now + self.LOAN
         elif not llm.ready(llm.bulk):
             self.next_call = now + self.AGAIN
             return
         self.next_call = now + pause
-        simple = {b["seq"] for b in batch if self.tries.get(b["seq"], 0) >= self.LIVELY}
-        out = await llm.ask_json(SYSTEM, {"balls": [{k: v for k, v in ball_facts(b).items() if k in TOLD} | ({"tone": "simple"} if b["seq"] in simple else {}) for b in batch]}, use=use, timeout=25, hedge=12)
+        tries = {b["seq"]: self.tries.get(b["seq"], 0) for b in batch}
+        simple = {seq for seq, n in tries.items() if n >= self.LIVELY}
+        writer: list[str] = []
+        balls = [told(b, tries[b["seq"]]) | ({"tone": "simple"} if b["seq"] in simple else {}) for b in batch]
+        out = await llm.ask_json(SYSTEM, {"balls": balls}, use=use, timeout=25, hedge=12, room=1400, by=writer)
         if out is None:
             self.next_call = time.monotonic() + (self.AGAIN if watching else 2 * self.AGAIN)  # busy is over in seconds as often as not
             return
         by_seq, rows = {b["seq"]: b for b in batch}, {}
-        dull = 0
+        verdicts: Counter[str] = Counter()
         for row in out.get("lines") or []:
+            await asyncio.sleep(0)  # checking 16 lines takes the free server 60 ms, and a live ball must not wait for that
             if isinstance(row, dict) and row.get("seq") in by_seq and isinstance(row.get("text"), str):
-                text, ball = without_memory(clean(row["text"])), by_seq[row["seq"]]
-                if not grounded(text, ball):
-                    log.info("rejected ungrounded line: %s", text[:200])
+                text, ball = without_memory(plain(clean(row["text"]))), by_seq[row["seq"]]
+                if why := fault(text, ball):
+                    verdicts["refused"] += 1
+                    log.info("refused, %s: %s | %s", why, ball["text"], text[:200])
                 elif echoes(text, ball) and ball["seq"] not in simple:
-                    dull += 1  # ask for a better one. A dull AI line is still an AI line, so it is taken in the end
+                    verdicts["dull"] += 1  # ask for a better one. A dull AI line is still an AI line, so it is taken in the end
                 else:
+                    verdicts["kept"] += 1
                     rows[ball["seq"]] = {"seq": ball["seq"], "text": engine.with_milestone(text, ball, self.runner.state.balls), "source": "ai"}
-        if dull:
-            log.info("%d of %d lines only repeated the ball, asking again", dull, len(batch))
+        log.info("%d lines by %s: %s", len(batch), ", ".join(writer) or "nobody", ", ".join(f"{n} {what}" for what, n in sorted(verdicts.items())) or "none usable")
         for seq in by_seq:
             self.tries[seq] = self.tries.get(seq, 0) + 1
             if seq in rows or self.tries[seq] >= self.TRIES:
@@ -323,9 +231,24 @@ class Commentator:
 
 
 # ---- innings summary -------------------------------------------------------
-SUMMARY_SYSTEM = """You are writing the end-of-innings card for a cricket app. You get JSON with "result" and "highlights" (id -> sentence).
+SUMMARY_SYSTEM = """You are writing the end-of-innings card for a cricket app. You get JSON with "story" (what has happened so far) and "highlights" (id -> sentence).
 Return JSON only: {"headline": "...", "highlights": ["id", "id", "id"]}.
-The headline is at most 12 words, has no digits and no number words, and says nothing the sentences do not show. Choose the 3 highlights that best tell the story."""
+The headline is at most 12 words, has no digits and no number words, and says nothing that the story and the highlights do not show. It must fit the story: whoever batted first
+did not chase, nobody has won before the match is over, and a win is only "narrow" or "easy" if the story says so. Choose the 3 highlights that best tell the story."""
+
+
+def story(b: Ball) -> str:
+    """What the headline is about. Before it was spelled out, the side that batted first was praised for its chase."""
+    s, bat, bowl = b["score"], TEAMS[b["battingTeam"]].name, TEAMS[b["bowlingTeam"]].name
+    if not b["result"]:
+        made = "all out for " + str(s["runs"]) if s["wickets"] == 10 else f"{s['runs']}/{s['wickets']}"
+        return f"First innings. {bat} batted first: {made}. {bowl} have not batted yet: they will need {s['runs'] + 1} to win."
+    if not b["result"].get("winner"):
+        return f"The match is over. {bat} were chasing {s['target']} and the scores finished level: a tie."
+    how = {"close": "It was a close finish.", "easy": "It was an easy win.", "clear": "It was neither close nor easy."}[how_close(b)]
+    if s["need"]:
+        return f"The match is over. {bat} were chasing {s['target']} and fell {plural(s['need'] - 1)} short, so {bowl} defended their total and won. {how}"
+    return f"The match is over. {bat} chased {s['target']} and won with {plural(s['ballsLeft'], 'ball')} and {plural(10 - s['wickets'], 'wicket')} left. {how}"
 
 
 def highlight_candidates(st: MatchState) -> dict[str, str]:
@@ -336,26 +259,6 @@ def highlight_candidates(st: MatchState) -> dict[str, str]:
 
 
 SUMMARY_TRIES = (0, 20, 60, 180)  # seconds before each
-WINNING = re.compile(r"\b(w[io]ns?|winning|winners?|beats?|victor\w*|storm\w*|seal\w*|triumph\w*|clinch\w*|cruis\w*|home|defend\w*|prevail\w*|conquer\w*)\b", re.I)
-LOSING = re.compile(r"\b(los[et]\w*|losing|defeat\w*|short|crumbl\w*|collaps\w*|fail\w*|surrender\w*|bow\w*|fold\w*)\b", re.I)
-
-
-def headline_fits(text: str, plain: str, options: dict[str, str], ball: Ball) -> bool:
-    """True if a headline has no numbers, no names of its own, and the right winner."""
-    known = {w.lower() for w in re.findall(r"[A-Za-z]+", " ".join([plain, *options.values()]))}
-    if len(text) > 110 or re.search(r"\d|\b(" + "|".join(WORDS) + r")\b", text.lower()) or BANNED.search(text) or FAMOUS.search(text):
-        return False
-    if any(w.lower() not in known for w in re.findall(r"(?<!^)\b([A-Z][a-z]+)", text)):
-        return False
-    won, lost, winner = WINNING.search(text), LOSING.search(text), ball["result"] and ball["result"].get("winner")
-    if not winner:
-        return not (won or lost)  # half way, or a tie: nobody has won anything
-    teams = (ball["battingTeam"], ball["bowlingTeam"])
-    named = sorted((text.lower().find(TEAMS[c].name.lower()), c) for c in teams if TEAMS[c].name.lower() in text.lower())
-    if not (won or lost) or not named:
-        return True
-    subject = named[0][1]  # "India beat Australia", "Australia fall short against India": the first one does it
-    return subject == winner if won else subject != winner
 
 
 async def summarise(runner: Runner, ball: Ball) -> None:
@@ -364,13 +267,13 @@ async def summarise(runner: Runner, ball: Ball) -> None:
     if not ball["inningsEnd"] or st.last_seq != ball["seq"]:
         return
     i, options = st.current, highlight_candidates(st)
-    plain = f"{ball['result']['text']}" if ball["result"] else f"{TEAMS[i.batting].name} finish on {i.runs}/{i.wickets}"
+    simple = f"{ball['result']['text']}" if ball["result"] else f"{TEAMS[i.batting].name} finish on {i.runs}/{i.wickets}"
     for wait in SUMMARY_TRIES:
         await asyncio.sleep(wait)
-        chosen = await _ask_for_summary(runner, plain, options, ball)
+        chosen = await _ask_for_summary(runner, simple, options, ball)
         if not chosen and wait:
             continue
-        headline, keys = chosen or (plain, list(options)[:3])
+        headline, keys = chosen or (simple, list(options)[:3])
         summary = {"round": ball["round"], "innings": ball["innings"], "battingTeam": i.batting, "headline": headline,
                    "score": f"{i.runs}/{i.wickets} ({overs_text(i.balls)})", "highlights": [options[k] for k in keys], "source": "ai" if chosen else "rules"}
         async with WriteSession() as s:
@@ -381,14 +284,16 @@ async def summarise(runner: Runner, ball: Ball) -> None:
             return
 
 
-async def _ask_for_summary(runner: Runner, plain: str, options: dict[str, str], ball: Ball) -> tuple[str, list[str]] | None:
-    """(headline, ids of 3 highlights) from the AI. Its headline is only used if it says nothing the sentences do not."""
+async def _ask_for_summary(runner: Runner, simple: str, options: dict[str, str], ball: Ball) -> tuple[str, list[str]] | None:
+    """(headline, ids of 3 highlights) from the AI, or `simple` for a headline that the checks find fault with."""
     use = llm.story if watched(runner.id) and llm.worth_a_try(llm.story) else llm.bulk
     if not llm.worth_a_try(use):
         return None
-    out = await llm.ask_json(SUMMARY_SYSTEM, {"result": plain, "highlights": options}, use=use, timeout=20, hedge=4, room=800) or {}
+    out = await llm.ask_json(SUMMARY_SYSTEM, {"story": story(ball), "highlights": options}, use=use, timeout=20, hedge=4, room=800) or {}
     picks = list(dict.fromkeys(k for k in out.get("highlights") or [] if isinstance(k, str) and k in options))
     text = out.get("headline")
     if len(picks) < 3 or not isinstance(text, str):
         return None
-    return text if headline_fits(text, plain, options, ball) else plain, picks[:3]
+    if why := headline_fault(text, simple, options, ball):
+        log.info("headline refused, %s: %s", why, text[:200])
+    return simple if why else plain(text), picks[:3]

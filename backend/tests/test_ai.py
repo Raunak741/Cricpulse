@@ -12,7 +12,8 @@ from questions import QUESTIONS, right
 from app.cricket.engine import MatchState
 from app.cricket.simulator import next_delivery
 from app.cricket.squads import FIXTURES, TEAMS
-from app.services import ask, commentary, facts, moderation
+from app.services import ask, facts, moderation
+from app.services import commentary_checks as checks
 from app.services.llm import BLOCKED, LLM, Endpoint, llm
 
 
@@ -247,14 +248,14 @@ def test_commentary_filter():
         bat, bowl = b["batter"].split()[-1], b["bowler"].split()[-1]
         if b["isSix"] and b["score"]["wickets"] < 5:
             seen += 1
-            assert commentary.grounded(f"{bat} launches {bowl} into the night for six!", b)
-            assert not commentary.grounded(f"{bat} hits a 104 metre six!", b)
-            assert not commentary.grounded(f"{bat} reaches his fifty with a six!", b)
-            assert not commentary.grounded("Kohli would be proud of that shot from " + bat, b)
-            assert not commentary.grounded(f"{bat} is gone, caught in the deep!", b)
+            assert checks.grounded(f"{bat} launches {bowl} into the night for six!", b)
+            assert not checks.grounded(f"{bat} hits a 104 metre six!", b)
+            assert not checks.grounded(f"{bat} reaches his fifty with a six!", b)
+            assert not checks.grounded("Kohli would be proud of that shot from " + bat, b)
+            assert not checks.grounded(f"{bat} is gone, caught in the deep!", b)
         if b["runs"] == 0 and not b["isWicket"]:
-            assert not commentary.grounded(f"{bat} smashes {bowl} for six!", b)
-            assert not commentary.grounded(f"{bat} finds the boundary!", b)
+            assert not checks.grounded(f"{bat} smashes {bowl} for six!", b)
+            assert not checks.grounded(f"{bat} finds the boundary!", b)
     assert seen > 3
 
 
@@ -262,12 +263,12 @@ def test_wicket_lines_may_name_the_fielder_but_not_make_up_the_score():
     st = MatchState(FIXTURES[0])
     bowler, fielder = (next(p for p in TEAMS[st.current.bowling].players if p.role == r) for r in ("bowler", "keeper"))
     _, b = st.play({"bowlerId": bowler.id, "wicket": {"kind": "caught", "playerId": st.current.striker, "fielder": fielder.name}}, at=0)
-    assert commentary.grounded(f"{b['batter']} is caught by {fielder.name} off {b['bowler']} for a golden duck!", b)
-    assert commentary.grounded(f"Out! {b['batter']} departs for 0, caught by {fielder.name}.", b)
+    assert checks.grounded(f"{b['batter']} is caught by {fielder.name} off {b['bowler']} for a golden duck!", b)
+    assert checks.grounded(f"Out! {b['batter']} departs for 0, caught by {fielder.name}.", b)
     for wrong in ("departs for seventy", "departs for seventy-two", "is out for nineteen", "is caught by Luke Skywalker"):
-        assert not commentary.grounded(f"{b['batter']} {wrong}.", b), wrong
+        assert not checks.grounded(f"{b['batter']} {wrong}.", b), wrong
     _, dot = st.play({"bowlerId": bowler.id, "batRuns": 0}, at=0)
-    assert not commentary.grounded(f"{dot['batter']} is still on a duck.", dot)
+    assert not checks.grounded(f"{dot['batter']} is still on a duck.", dot)
 
 
 def chase_ball(**over):
@@ -284,7 +285,7 @@ def chase_ball(**over):
     "India are 81% to win now, and it shows.", "Only a single, with 12.23 an over needed. Gill will take that.",
 ])
 def test_numbers_used_for_what_they_are(line):
-    assert commentary.grounded(line, chase_ball())
+    assert checks.grounded(line, chase_ball())
 
 
 @pytest.mark.parametrize("line", [
@@ -293,7 +294,7 @@ def test_numbers_used_for_what_they_are(line):
 ])
 def test_a_true_number_in_a_false_sentence_is_refused(line):
     """Every number here is in the ball's data. It is just not what the sentence says it is."""
-    assert not commentary.grounded(line, chase_ball())
+    assert not checks.grounded(line, chase_ball())
 
 
 @pytest.mark.parametrize("line,cured", [
@@ -301,7 +302,7 @@ def test_a_true_number_in_a_false_sentence_is_refused(line):
     ("Gill strikes again and again.", "Gill strikes."), ("Another one! Denham reaches 44.", "Another one! Denham reaches 44."), ("Nothing to change here.", "Nothing to change here."),
 ])
 def test_a_line_loses_its_claim_about_earlier_balls_and_not_more(line, cured):
-    assert commentary.without_memory(line) == cured
+    assert checks.without_memory(line) == cured
 
 
 @pytest.mark.parametrize("line,over,true", [  # what happened, and where in the over: also claims, and also checked
@@ -317,7 +318,7 @@ def test_a_line_loses_its_claim_about_earlier_balls_and_not_more(line, cured):
     ("Four byes, and the keeper can only watch.", {"text": "Gill to Nash, 4 byes", "runs": 4}, True), ("A hard 2 runs to get the scoreboard moving.", {"text": "Gill to Nash, 2 runs, driven wide of long-on", "runs": 2}, True),
 ])
 def test_commentary_does_not_make_up_what_happened(line, over, true):
-    assert commentary.grounded(line, chase_ball(**over)) is true
+    assert checks.grounded(line, chase_ball(**over)) is true
 
 
 @pytest.mark.parametrize("what,line,echo", [  # lines from the live site on the night they were found dull
@@ -327,7 +328,7 @@ def test_commentary_does_not_make_up_what_happened(line, over, true):
 ])
 def test_a_line_that_only_repeats_the_ball_is_recognised(what, line, echo):
     names = what.split(",")[0].split(" to ")
-    assert commentary.echoes(line, chase_ball(text=what, bowler=f"Imran {names[0]}", batter=f"Ben {names[1]}")) is echo
+    assert checks.echoes(line, chase_ball(text=what, bowler=f"Imran {names[0]}", batter=f"Ben {names[1]}")) is echo
 
 
 @pytest.mark.parametrize("text", ["you idiot", "F U C K you", "f.u.c.k this", "fuuuuck off", "sh1t umpire", "tu chutiya hai", "ch00tiya", "bhenchod kya shot", "BSDK", "मादरचोद",
@@ -516,6 +517,7 @@ def test_the_second_to_be_asked_is_another_company(monkeypatch):
     assert [e.provider for e in c.smart[:4]] == [e.provider for e in c.fast[:4]] == ["gemini", "groq", "gemini", "openrouter"]
     assert [e.provider for e in c.story] == ["gemini", "groq", "gemini", "openrouter", "gemini"] and c.story[0].model == "gemini-3.8-flash"
     assert {e.provider for e in c.bulk} == {"gemini"}, "a line for every ball is too much for 100 requests a day"
+    assert [e.model for e in c.loan] == ["openai/gpt-oss-120b", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "openrouter/free"], "never the small Groq model: it took the bowler for the batter"
     assert c.fast[0].decides, "the model with 10,000 free requests a day goes first for chat, not the one with 100"
     assert all(e.model == "openrouter/free" for e in c.everyone if e.provider == "openrouter"), "a free key cannot pay for any other"
 
