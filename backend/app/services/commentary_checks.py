@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from functools import lru_cache
 from typing import Any
 
 from ..cricket.engine import Ball, plural
@@ -102,20 +103,26 @@ def without_memory(line: str) -> str:
     return line[:1].upper() + line[1:]
 
 
+@lru_cache(200)
+def _name(name: str) -> re.Pattern[str]:
+    first, last = re.escape(name.split()[0]), re.escape(name.split()[-1])
+    return re.compile(rf"\b(?:{first} )?{last}\b")
+
+
+@lru_cache(64)
+def _in_roles(line: str, *people: tuple[str, str | None]) -> str:
+    for role, name in people:
+        if name:
+            line = _name(name).sub(role, line)
+    line = re.sub(r"\bthe bowler\b", "BOWLER", line, flags=re.I)
+    return re.sub(r"\bthe (?:batter|batsman)\b", "BATTER", line, flags=re.I)
+
+
 def in_roles(line: str, b: Ball) -> str:
     """The line with BATTER, BOWLER, OUT and FIELDER for the names, so that a check need not know who plays."""
     w = b.get("wicket") or {}
-    for role, name in (
-        ("BATTER", b["batter"]),
-        ("BOWLER", b["bowler"]),
-        ("OUT", w.get("player")),
-        ("FIELDER", w.get("fielder")),
-    ):
-        if name:
-            first, last = name.split()[0], name.split()[-1]
-            line = re.sub(rf"\b(?:{re.escape(first)} )?{re.escape(last)}\b", role, line)
-    return re.sub(
-        r"\bthe (?:batter|batsman)\b", "BATTER", re.sub(r"\bthe bowler\b", "BOWLER", line, flags=re.I), flags=re.I
+    return _in_roles(
+        line, ("BATTER", b["batter"]), ("BOWLER", b["bowler"]), ("OUT", w.get("player")), ("FIELDER", w.get("fielder"))
     )
 
 
@@ -132,7 +139,8 @@ def strangers(line: str, b: Ball) -> str:
         if w.lower() not in known:
             return f"{w} is not in this ball"
     others = {p.surname.lower() for t in (b["battingTeam"], b["bowlingTeam"]) for p in TEAMS[t].players} - known
-    return next((f"{o} is not in this ball" for o in others if re.search(rf"\b{re.escape(o)}\b", line.lower())), "")
+    said = others & set(re.findall(r"[a-z]+", line.lower()))
+    return f"{min(said)} is not in this ball" if said else ""
 
 
 def numbers(line: str, b: Ball) -> str:
@@ -256,7 +264,9 @@ def players(line: str, b: Ball) -> str:
     if re.search(r"\bBATTER is (?:blocked|pushed|driven|cut|pulled|tucked|nudged|dabbed|flicked|worked|clipped)\b", t):
         return "that happened to the ball, not to the batter"
     runs, balls = b["batterScore"]["runs"], b["batterScore"]["balls"]
-    for m in re.finditer(rf"\b{runs} (?:from|off|\() ?{balls}\b", t):
+    for m in re.finditer(r"\b(\d+) (?:from|off|\() ?(\d+)\b", t):
+        if (int(m[1]), int(m[2])) != (runs, balls):
+            continue
         said = re.split(r"[.!?]", t[: m.start()])[-1]
         if "BOWLER" in said and "BATTER" not in said:
             return "those runs are the batter's"
@@ -389,24 +399,27 @@ _KEPT_STRIKE = re.compile(
 )
 
 
+_FIGURE = re.compile(r"\b\d+(?:/\d+|\.\d+)?")
+
+
 def standing(line: str, b: Ball) -> str:
     """What the ball changed, and what it left as it was."""
-    low, s, runs = line.lower(), b["score"], b["batterScore"]["runs"]
-    his, total = rf"\b{runs}(?![/\d]|\.\d)", rf"{s['runs']}/{s['wickets']}"
+    s, runs = b["score"], b["batterScore"]["runs"]
+    # Words for the two figures, so that the patterns are the same for every ball and need to be compiled only once.
+    marks = {str(runs): "HIS", f"{s['runs']}/{s['wickets']}": "TOTAL"}
+    low = _FIGURE.sub(lambda m: marks.get(m[0], m[0]), line.lower())
     same_batter = b["next"]["strikerId"] == b["batterId"]
-    if b["batRuns"] and re.search(
-        rf"\b{_STILL}\b(?: \w+){{0,2}} (?:on |at )?(?:{his})|\bkeep\w* \w+ (?:on|at) {his}", low
-    ):
+    if b["batRuns"] and re.search(rf"\b{_STILL}\b(?: \w+){{0,2}} (?:on |at )?(?:HIS)|\bkeep\w* \w+ (?:on|at) HIS", low):
         if not re.search(
-            rf"\b(?:needs?|needed|required|target|to win)\b[^.!?]*{his}|{his}[^.!?]*\b(?:needed|required|target|to win|left|remain)",
+            r"\b(?:needs?|needed|required|target|to win)\b[^.!?]*HIS|HIS[^.!?]*\b(?:needed|required|target|to win|left|remain)",
             low,
         ):
             return "the batter's score did change"
-    if b["runs"] and re.search(rf"\b{_STILL}\b(?: \w+){{0,2}} (?:on |at )?{total}", low):
+    if b["runs"] and re.search(rf"\b{_STILL}\b(?: \w+){{0,2}} (?:on |at )?TOTAL", low):
         return "the total did change"
     if (
         runs != s["runs"]
-        and re.search(rf"\btotal\b[^.!?,;]* to {his}|\bthe score\b[^.!?,;]* to {his}(?! (?:from|off))", low)
+        and re.search(r"\btotal\b[^.!?,;]* to HIS|\bthe score\b[^.!?,;]* to HIS(?! (?:from|off))", low)
         and "his total" not in low
     ):
         return "that is the batter's score, not the total"
@@ -416,10 +429,10 @@ def standing(line: str, b: Ball) -> str:
         not b["batRuns"]
         and not b["isWicket"]
         and re.search(
-            rf"\b{_MOVED}\b(?: (?!keep|stay|still|at\b|on\b)\w+){{0,3}}? (?:to |on to |up to )?{his}|\bup to {his}", low
+            rf"\b{_MOVED}\b(?: (?!keep|stay|still|at\b|on\b)\w+){{0,3}}? (?:to |on to |up to )?HIS|\bup to HIS", low
         )
     ):
-        if not re.search(rf"\b(?:score|total|chase|equation|target)\b[^.!?]*{his}", low):
+        if not re.search(r"\b(?:score|total|chase|equation|target)\b[^.!?]*HIS", low):
             return "the batter's score did not change"
     if not b["runs"] and not b["isWicket"] and (m := _PROGRESS.search(line)):
         return f"nothing moved: {m[0]!r}"
