@@ -66,10 +66,11 @@ class Settings(BaseSettings):
         8  # seconds between calls to the bulk model while somebody looks; one call covers several balls
     )
     commentary_every_unwatched: float = 40
-    # While somebody looks, quick models write the newest lines. Their free limits are small and shared with questions
-    # and moderation, so commentary may take this many calls at once, and this many more over a day. Kept in the database.
-    commentary_burst: int = 300
-    commentary_calls_per_day: int = 400
+    # While somebody looks, quick models write the newest lines, first those that questions do not start with: the second
+    # Flash-Lite (500 free calls a day) and Groq's two writers (100 each). So commentary may take this many calls at once,
+    # and this many more over a day. Kept in the database.
+    commentary_burst: int = 400
+    commentary_calls_per_day: int = 650
 
     cricket_api_key: str = ""  # real scores beside the demo match; empty = that section is hidden
     cricket_api_url: str = "https://api.cricapi.com/v1/cricScore"
