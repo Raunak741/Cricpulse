@@ -12,8 +12,8 @@ SHOTS = {
     1: [("worked to", "midwicket"), ("nudged to", "square leg"), ("driven to", "long-off"), ("dabbed to", "third man"), ("tucked to", "fine leg")],
     2: [("clipped through", "midwicket"), ("driven wide of", "long-on"), ("placed past", "cover"), ("pulled to", "deep square leg")],
     3: [("driven through", "extra cover"), ("guided past", "backward point")],
-    4: [("driven through", "the covers"), ("pulled past", "square leg"), ("cut behind", "point"), ("flicked through", "midwicket"), ("glanced past", "fine leg"), ("lofted over", "mid-off")],
-    6: [("launched over", "long-on"), ("pulled over", "deep midwicket"), ("lifted over", "long-off"), ("swept over", "square leg"), ("slogged over", "cow corner")],
+    4: [("driven through", "the covers"), ("pulled past", "square leg"), ("cut behind", "point"), ("flicked through", "midwicket"), ("glanced past", "fine leg"), ("lofted over", "mid-off"), ("edged past", "slip")],
+    6: [("launched over", "long-on"), ("pulled over", "deep midwicket"), ("lifted over", "long-off"), ("swept over", "square leg"), ("slogged over", "cow corner"), ("upper-cut over", "third man"), ("hit straight over", "the bowler")],
 }
 OUTCOMES = (0, 1, 2, 3, 4, 6)
 FORCED = {"0", "1", "2", "3", "4", "6", "W", "wd", "nb"}
@@ -92,11 +92,13 @@ def next_delivery(state: MatchState, rng: random.Random, force: str | None = Non
 
     runs = int(force) if force else rng.choices(OUTCOMES, weights)[0]
     shot, zone = rng.choice(SHOTS[runs])
+    if runs == 0 and over > 15 and rng.random() < .35:
+        shot, zone = "yorker, dug out to", "the bowler"
     return {**d, "batRuns": runs, "shot": shot, "zone": zone}
 
 
 def _wicket(fielders: tuple[Player, ...], striker: Player, partner: Player, bowler: Player, free_hit: bool, rng: random.Random) -> dict[str, Any]:
-    kind = "run out" if free_hit else rng.choices(["caught", "bowled", "lbw", "stumped", "run out"], [58, 19, 11, 4, 8])[0]
+    kind = "run out" if free_hit else rng.choices(["caught", "bowled", "lbw", "stumped", "run out", "hit wicket"], [58, 19, 11, 4, 7, 1])[0]
     keeper = next(p for p in fielders if p.role == "keeper")
     victim, runs, fielder = striker, 0, None
     if kind == "caught":

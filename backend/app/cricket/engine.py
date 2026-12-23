@@ -349,6 +349,7 @@ def describe_dismissal(w: dict[str, Any], bowler: str) -> str:
         "caught": f"c & b {b}" if fielder == bowler else f"c {(fielder or '').split(' ')[-1]} b {b}",
         "stumped": f"st {(fielder or '').split(' ')[-1]} b {b}",
         "run out": f"run out ({(fielder or '').split(' ')[-1]})",
+        "hit wicket": f"hit wicket b {b}",
     }[w["kind"]]
 
 
