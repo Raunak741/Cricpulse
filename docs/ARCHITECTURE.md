@@ -63,9 +63,11 @@ If an over never happens (all out, target reached, match restarted) its predicti
 | Innings summary | Pick 3 of about 8 highlights, write a headline | Highlights are facts. The model is told the story: who batted first, who won, whether it was close. A headline with a number, an unknown name, the wrong winner, a chase by the side that batted first or a "narrow" win by 26 runs is dropped for a plain one. If the AI does not answer at once, the rules' card goes out and is replaced when it does. |
 | Moderation | Say allow or block | Rules run first and always. If the AI is down, chat continues on rules and the messages are looked at again later. |
 
-Every ball is saved together with a line from the templates ([COMMENTARY.md](COMMENTARY.md)), so none can lose it in a restart, and the AI's line replaces it when it arrives. Milestones such as a fifty or a hat-trick are counted by the server and stay beside the AI's words. A ball waits for its AI line until it has one: a failed or incomplete call leaves its balls for the next, up to five tries. One call covers every ball since the last, every 12 seconds while somebody watches and every 40 otherwise.
+Every ball is saved together with a line from the templates ([COMMENTARY.md](COMMENTARY.md)), so none can lose it in a restart, and the AI's line replaces it when it arrives. Milestones such as a fifty or a hat-trick are counted by the server and stay beside the AI's words. A ball waits for its AI line until it has one: a failed or incomplete call leaves its balls for the next, up to five tries.
 
-**Free limits decide who does what.** Commentary is many calls that nobody waits for, so it goes to Gemma 4, whose free limit is the highest. Chat needs a verdict and no words, so it goes to a decision model, which answers four yes/no questions with probabilities. Questions about the match get Flash-Lite. On a day that has used it up, the rules answer what they know, and Gemma takes the odd ones: a few a minute with a shortened list of facts, because its free limit counts words and commentary needs its share. Innings summaries are few, so they go to the bigger Flash models, whose 20 free requests a day would not last for anything else. Gemma is often overloaded, so a failed call is tried again after 5 seconds; if an audience has waited 40 seconds, commentary borrows another model every 30 seconds, within an allowance kept in the database, so a server that wakes up ten times a day does not start its day ten times.
+**Two lanes for commentary.** While somebody is looking, a quick model takes the newest balls every 10 seconds, or after 5 for a wicket or a six, so most lines arrive while the ball is still on top of the screen. Quick calls are few a day. Everything else, also what the checks refused, goes to a slow model with a high free limit, 8 to 16 balls at a time: every 8 seconds with an audience, every 40 without. Before, the slow one did it all, and half of the lines came more than 40 seconds after their ball. A tab in the background says so over its socket (`{"type":"look","on":false}`) and then counts as a viewer, but not as an audience.
+
+**Free limits decide who does what.** Most of the commentary is many calls that nobody waits for, so it goes to Gemma 4, whose free limit is the highest. Chat needs a verdict and no words, so it goes to a decision model, which answers four yes/no questions with probabilities. Questions about the match get Flash-Lite. On a day that has used it up, the rules answer what they know, and Gemma takes the odd ones: a few a minute with a shortened list of facts, because its free limit counts words and commentary needs its share. Innings summaries are few, so they go to the bigger Flash models, whose 20 free requests a day would not last for anything else. Gemma is often overloaded, so a failed call is tried again after 5 seconds. What commentary may take from the quick models is an allowance kept in the database, so a server that wakes up ten times a day does not start it afresh.
 
 **A second company is a spare, not a first choice.** With a Groq key, the second model to be asked is always Groq's, because when one of Google's is down the others often are too. It takes over chat, questions, summaries and borrowed commentary, even if Google only hangs. It does not go first: in December 2026 its free plan allows 100 requests a day per model, where the decision model that judges chat allows 10,000. It also counts words by the minute, so it is sent the short list of facts. OpenRouter's free router, 50 requests a day, comes last.
 
@@ -73,7 +75,8 @@ Every ball is saved together with a line from the templates ([COMMENTARY.md](COM
 |---|---|---|
 | Chat | `gemini-decision-2` | Groq, other Gemini models, OpenRouter, the word list |
 | Questions | `gemini-3.5-flash-lite` | Groq, other Gemini models, OpenRouter, rules |
-| Commentary | `gemma-4-26b-a4b-it` | Groq's large model, Flash-Lite, OpenRouter; the template line stands all along |
+| Commentary, newest balls, somebody looking | `gemini-3.1-flash-lite` | Groq's large model, `gemini-3.5-flash-lite`, OpenRouter |
+| Commentary, everything else | `gemma-4-26b-a4b-it` | The template line stands all along |
 | Innings summary | `gemini-3.8-flash` | Groq, other Gemini models, OpenRouter, rules |
 
 **Questions are shared.** Fans ask the same things. The model's choice of facts is kept for half an hour and shared by everybody asking; the sentences, and every number in them, are made afresh each time. A choice that depends on the moment, such as over 7 for "the over they just finished", is good for one ball only.
@@ -81,6 +84,16 @@ Every ball is saved together with a line from the templates ([COMMENTARY.md](COM
 **Moderation fails safely.** If the provider's own filter refuses even to show a message to the model, the message is blocked. If no model can judge it within 3 seconds, the message goes out, is judged again after 0, 20, 60, 180 and 600 seconds until there is a verdict, and is taken down should that be no.
 
 Models are raced, not queued. If the first fails, or has not answered in a second, the next is asked too and the first good answer wins. After 4 seconds the rules answer instead. Each model has its own circuit breaker: a busy one rests for seconds, a 429 is obeyed for as long as it asks, a refused key is left alone, and one request that was too long or came out garbled counts for nothing.
+
+## The win chance (`cricket/engine.py`)
+
+It is made from runs, balls and wickets left, and nothing else: how many runs a side in this position is likely to add, how far such forecasts tend to miss, and what is needed. The ten numbers in it were fitted to 4,000 simulated matches and tested on 4,000 others:
+
+| In a chase, where it says | 4% | 15% | 25% | 35% | 45% | 55% | 65% | 75% | 85% | 95% |
+|---|---|---|---|---|---|---|---|---|---|---|
+| the side goes on to win | 4% | 15% | 26% | 36% | 45% | 56% | 67% | 76% | 87% | 96% |
+
+In the first innings it is within 5 points. Before, the numbers were guesses, and where it gave a chasing side 45%, that side won 54 of 100. More runs, balls or wickets in hand never lower the chance, which a test checks. `python scripts/win_model.py` repeats the measurement on new matches, and `--fit` the search for the numbers. It knows this simulator, not real cricket: for real matches the same script would need real scorecards.
 
 ## Real matches
 

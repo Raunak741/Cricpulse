@@ -25,7 +25,7 @@ class Clock:
 @pytest.fixture
 def desk(monkeypatch):
     """A commentator for a whole match, a scripted model, and what ends up stored."""
-    clock, stored, asked = Clock(monkeypatch), {}, []
+    clock, stored, asked = Clock(monkeypatch), type("Stored", (dict,), {"when": {}})(), []
 
     async def store(self, rows):
         stored.update({r["seq"]: r["text"] for r in rows})
@@ -59,8 +59,9 @@ def desk(monkeypatch):
                 for e in (*llm.bulk, *llm.loan):
                     e.closed_until = min(e.closed_until, 0) if e.closed_until < 1e8 else e.closed_until  # rests are over by the next ball, unless for good
                 await desk.add(None, b)
-                if clock.now >= desk.next_call and desk.waiting:
-                    await desk._write()
+                await desk.quick()
+                await desk.steady()
+                stored.when = {seq: clock.now for seq in stored.keys() - stored.when.keys()} | stored.when
                 clock.now += 2.5
             return [b["seq"] for b in st.balls]
         return asyncio.run(go())
@@ -71,10 +72,32 @@ def fine(_, __, balls):
     return [{"seq": b["seq"], "text": f"{b['bowler']} likes the look of that, and {b['batter']} has some thinking to do."} for b in balls]
 
 
-def test_every_ball_of_a_match_gets_an_ai_line(desk):
+def test_an_audience_gets_its_lines_while_the_balls_are_fresh(desk):
+    """The slow model alone needed 40 seconds, and by then the ball was 16 places down the screen."""
     seqs = desk.run(fine)
     assert set(seqs[:-6]) <= set(desk.stored), "only the last few are still waiting for the next call"
-    assert {m for m, *_ in desk.asked} == {"gemma"} and len(desk.asked) <= len(seqs) / 4.5
+    waited = [desk.stored.when[s] - (1000 + 2.5 * n) for n, s in enumerate(seqs) if s in desk.stored]
+    assert max(waited) <= 10 and sum(waited) / len(waited) < 5
+    assert {m for m, *_ in desk.asked} == {"small-lite"} and len(desk.asked) <= len(seqs) / 3, "few calls: they are counted by the day"
+
+
+def test_the_slow_model_does_what_the_checks_refused_from_the_quick_one(desk):
+    seqs = desk.run(lambda n, model, balls: [r if model == "gemma" or r["seq"] % 3 else r | {"text": "Kohli would be proud."} for r in fine(n, model, balls)])
+    slow = [n for model, _, n in desk.asked if model == "gemma"]
+    assert set(seqs[:-12]) <= set(desk.stored) and sum(slow) < len(seqs) * 0.45
+
+
+@pytest.mark.parametrize("why", ["used up", "over the allowance"])
+def test_without_the_quick_models_the_slow_one_does_every_ball(desk, why, monkeypatch):
+    if why == "used up":
+        desk.llm.loan = []
+    else:
+        async def no():
+            return False
+        monkeypatch.setattr(commentary, "allowance", type("A", (), {"take": staticmethod(no)})())
+    seqs = desk.run(fine)
+    assert set(seqs[:-6]) <= set(desk.stored) and {m for m, *_ in desk.asked} == {"gemma"}
+    assert max(n for *_, n in desk.asked) <= 8, "half as many balls are back in half the time"
 
 
 def test_half_the_calls_fail_and_still_no_ball_goes_without(desk):
@@ -103,7 +126,7 @@ def test_the_log_says_who_wrote_what_and_why_a_line_was_refused(desk, caplog):
     caplog.set_level("INFO", "cricpulse.commentary")
     desk.run(lambda n, model, balls: [{"seq": b["seq"], "text": f"{b['bowler']} smashes that one away, and the crowd can relax." if b["seq"] % 2 else f"{b['bowler']} nudges it away."} for b in balls])
     said = caplog.text
-    assert "refused, the bowler did not bat" in said and "refused, nobody said anything about 'crowd'" in said and "lines by gemma: " in said and "refused" in said.split("lines by gemma: ")[1]
+    assert "refused, the bowler did not bat" in said and "refused, nobody said anything about 'crowd'" in said and "refused" in said.split("lines by small-lite: ")[1].split("\n")[0] and "lines by gemma: " in said
     assert desk.stored == {}
 
 
@@ -128,9 +151,9 @@ def test_nobody_watching_means_fewer_and_larger_calls(desk):
 def test_when_the_bulk_model_is_down_an_audience_still_gets_ai_lines_from_the_others(desk):
     """The night this was written, Gemma answered "overloaded" for minutes on end."""
     seqs = desk.run(lambda n, model, balls: httpx.Response(503) if model == "gemma" else fine(n, model, balls))
-    borrowed = [t for model, t, _ in desk.asked if model == "small-lite"]
-    gaps = [b - a for a, b in zip(borrowed, borrowed[1:], strict=False)]
-    assert min(gaps) >= 30 and len(borrowed) <= len(seqs) / 12, "sparingly: a free plan with 100 requests a day has to last"
+    quick = [t for model, t, _ in desk.asked if model == "small-lite"]
+    gaps = [b - a for a, b in zip(quick, quick[1:], strict=False)]
+    assert min(gaps) >= 5 and len(quick) <= len(seqs) / 3, "sparingly: a free plan has to last"
     assert sum(s in desk.stored for s in seqs[:-20]) / len(seqs[:-20]) > 0.95
 
 
@@ -142,6 +165,41 @@ def test_an_outage_of_five_minutes_costs_no_ball_its_line(desk):
 def test_the_others_are_never_borrowed_when_nobody_watches(desk):
     desk.run(lambda n, model, balls: httpx.Response(503), watching=lambda n: False)
     assert {m for m, *_ in desk.asked} == {"gemma"}
+
+
+def test_a_tab_in_the_background_is_a_viewer_but_no_audience(monkeypatch):
+    """The AI's quick calls are few a day, and a forgotten tab would use them all."""
+    from app.hub import Client, Hub, MatchLog
+    from app.services import presence
+    hub, clock = Hub(), type("T", (), {"monotonic": staticmethod(lambda: 500.0)})
+    monkeypatch.setattr(presence, "hub", hub)
+    monkeypatch.setattr(presence, "time", clock)
+    monkeypatch.setattr(presence, "_counts", {})
+    monkeypatch.setattr(presence, "_touched", {})
+    fan = Client(None, MatchLog(), 0)
+    hub.add("demo", fan)
+    assert (presence.total("demo"), presence.watched("demo")) == (1, True)
+    fan.looking = False
+    assert (presence.total("demo"), presence.watched("demo")) == (1, False)
+    presence.record("demo", "another server", count=3, looking=0)
+    assert (presence.total("demo"), presence.watched("demo")) == (4, False)
+    presence.record("demo", "another server", count=3, looking=1)
+    assert presence.watched("demo")
+
+
+def test_the_server_hears_whether_a_fan_is_looking():
+    from app.hub import Client, MatchLog
+    from app.routers import ws
+    said = iter(['{"type":"look","on":false}', '{"type":"look","on":true}', '{"type":"look","on":false}', '{"type":"look"}', None])
+    fan, seen = Client(None, MatchLog(), 0), []
+
+    class Socket:
+        async def receive(self):
+            seen.append(fan.looking)
+            text = next(said)
+            return {"type": "websocket.receive", "text": text} if text else {"type": "websocket.disconnect"}
+    asyncio.run(ws._read(Socket(), fan))
+    assert seen == [True, False, True, False, True]
 
 
 @pytest.fixture

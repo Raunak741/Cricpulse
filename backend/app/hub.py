@@ -101,6 +101,7 @@ class Client:
         self.extras: deque[Pack] = deque(maxlen=200)  # chat, commentary... droppable, unlike balls
         self.user_id: str | None = None
         self.rooms: set[str] = set()
+        self.looking = True  # until it says that its tab went to the background
 
     def push(self, message: str | Pack) -> None:
         self.extras.append(message if isinstance(message, Pack) else Pack([message], 0))
@@ -143,6 +144,9 @@ class Hub:
 
     def viewers(self, match_id: str) -> int:
         return len(self.clients[match_id])
+
+    def looking(self, match_id: str) -> int:
+        return sum(c.looking for c in self.clients[match_id])
 
     def ball_added(self, match_id: str) -> None:
         for c in self.clients[match_id]:

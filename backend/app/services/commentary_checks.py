@@ -21,7 +21,7 @@ ORDINALS = {w: n for n, w in enumerate("first second third fourth fifth sixth se
 
 # Claims about more than this ball. Nobody told the AI about them.
 BANNED = re.compile(
-    r"\b(records?|career|debut|histor\w*|hat.?trick|century|centuries|hundred|fifty|half.century|maiden|ever|back.to.back|consecutive|in a row|season|tournament|world|captain|crowd|"
+    r"\b(records?|career|debut\w*|rookie|veteran|youngster|newcomer|skipper|openers?|tail.?ender|(left|right).?hand(er|ed)|histor\w*|hat.?trick|century|centuries|hundred|fifty|half.century|maiden|ever|back.to.back|consecutive|in a row|season|tournament|world|captain|crowd|"
     r"met(re|er)s?|kph|mph|km|again|another|once more|all (day|night|evening|innings))\b", re.I)
 UNTOLD = re.compile(r"\b(spells?|partnerships?|stand between)\b", re.I)  # true or not, a line about one ball was not told
 # Our players are fictional, so a stray name from the model is nearly always a famous one. Names inside
@@ -157,7 +157,7 @@ _BATS = (
     r"finds? (?:a|the) (?:gap|rope|boundary|fence)|sends? (?:a|an|it|that|this|one)|hits? (?:a|an|it|that|this|one|out|for|back)|makes? \d+|adds? (?:a|an|one|two|\d+)|"
     r"misses?(?! (?:his|the|a) (?:line|length|mark|target|yorker))|departs?|falls?|walks? (?:back|off)|moves? (?:to|on)|has \d+|(?:(?:is|now|on|at|still) )*\d+ (?:from|off)")
 # What only a bowler does.
-_BOWLS = r"bowls\b|delivers?|oversteps?|concedes?|leaks?|beats? the bat|(?:gets?|takes?) his man|traps?|cleans? up|strikes(?= at|[!,.]|$)"
+_BOWLS = r"bowls\b|delivers?|oversteps?|(?:refuses to )?(?:concedes?|leaks?|gives? away|give \w+ away)|beats? the bat|(?:gets?|takes?) his man|traps?|cleans? up|strikes(?= at|[!,.]|$)"
 _SOON = r"(?: (?:has|is|was|just|now|then|also|simply|barely|nearly|almost|quickly|neatly|calmly|easily|gently|only|still|duly|finally|carefully|solidly|safely))*"
 _HIT = (r"(?:tucked|nudged|dabbed|driven|pulled|clipped|flicked|glanced|lofted|worked|guided|placed|pushed|single|one|two|three|four|six|boundary|"
         r"drive|cut|pull|sweep|dab|push|nudge|block|shot|stroke|runs?|score|tally|innings|count|bat|\d+)")
@@ -191,8 +191,8 @@ _EVENTS = re.compile(
     r"\b(beat|miss|edge|nick|dropped|appeal|shout|review|umpire|yorker|bounce|googly|doosra|spin|swing|seam|movement|slower|toss|short|injur|helmet|overthrow|misfield|fumbl|"
     r"div(?:e|es|ed|ing)\b)", re.I)
 # What a line may call a shot, by the word in the description. Soft shots may stand for each other.
-_SHOTS = {"block": "block|defend", "defen": "block|defend", "cut": "cut", "driv": "driv", "drove": "driv", "pull": "pull", "sweep": "swept", "swept": "swept", "slog": "slog", "hook": "hook",
-          "scoop": "scoop", "flick": "flick|clip|glanc", "glanc": "glanc|flick|tuck", "nudg": "nudg|tuck|work|dab|clip|glanc|guid|push", "dab": "dab|guid|glanc", "tuck": "tuck|nudg|work|clip|glanc"}
+_SHOTS = {"block": "block|defend|dug", "defen": "block|defend|dug", "cut": "cut", "driv": "driv", "drove": "driv", "pull": "pull", "sweep": "swept", "swept": "swept", "slog": "slog", "hook": "hook",
+          "scoop": "scoop", "flick": "flick|clip|glanc", "glanc": "glanc|flick|tuck", "nudg": "nudg|tuck|work|dab|clip|glanc|guid|push", "dab": "dab|guid|glanc", "tuck": "tuck|nudg|work|clip|glanc", "dug": "dug", "digs": "dug", "dig ": "dug"}
 _PRAISE = re.compile(
     r"\b(?:lovely|beautiful\w*|class(?:y|ic)?|elegant\w*|gorgeous\w*|superb\w*|cracking|great|brilliant\w*|perfect\w*|exquisite\w*|sweet\w*|fine|what a) "
     r"(?:shot|stroke|hit|timing|placement|drive)\b|\btimed\b|\btiming\b")
@@ -215,6 +215,10 @@ def shots(line: str, b: Ball) -> str:
         return "it was no four"
     if re.search(r"(?<!not a )(?<!every )\bsingle\b", low) and b["batRuns"] != 1 and not (b["runs"] == 1 and re.search(r"bye|wide|no.?ball", low)):
         return "it was no single"
+    if "wide" not in what and re.search(r"\bwides?\b(?! (?:of|on)\b)", low):
+        return "it was no wide"
+    if "dead ball" in low:
+        return "it was no dead ball"
     if "edged" in what and _PRAISE.search(low):
         return "an edge is no fine shot"
     if b["batRuns"] and re.search(r"\bno runs?\b|(?<!not )\ba dot\b|\bdot ball\b|\bnothing added\b", low):
@@ -256,6 +260,7 @@ def standing(line: str, b: Ball) -> str:
 
 
 _NEW_BATTER = re.compile(r"\barriv\w+|\bnew (?:man|batter|batsman)\b|\b(?:walks|comes) (?:in|out|to the crease)\b|\bstarts? (?:his|the) (?:stay|innings|knock)\b")
+_TROUBLE = re.compile(r"\b(reeling|collaps\w*|crumbl\w*|in (?:deep |real |big |serious )?trouble|in tatters|on the brink)\b")
 _OVER_ENDS = re.compile(r"\b(end|finish|clos|complet|wrap|conclud)\w*\b.{0,20}\bover\b|\bover (?:is )?(?:ends?|done|finish\w*|conclud\w*|complete)\b")
 _INNINGS_ENDS = re.compile(r"(?<!business )\b(?:end|finish|clos|complet|wrap)\w*\b(?! \w+'s| his)[^.!?]{0,14}\binnings\b|\binnings (?:is |are )?(?:over|done|closed|complete)\b")
 _CHASE = re.compile(r"\bchas(?:e|es|ing|ed)\b|(?<!hits the )(?<!on )\btargets?\b|\bequation\b|\brequired\b|\basking rate\b|\bpursuit\b")
@@ -276,6 +281,10 @@ def moment(line: str, b: Ball) -> str:
         return "already off the mark, or not yet"
     if re.search(r"\b(starts?|started|begins?|began|opens|opened)\b", low) and b["ball"] != 1 and bat["balls"] != 1:
         return "nothing starts here"
+    if re.search(r"\b(flyer|flying start|brisk start|quick start)\b", low) and bat["balls"] > 12 and b["score"]["balls"] > 24:
+        return "that start was long ago"
+    if _TROUBLE.search(low) and b["win"][b["battingTeam"]] >= 45 and b["score"]["runs"] > 22 * b["score"]["wickets"]:
+        return "that side is not in trouble"
     if _NEW_BATTER.search(low) and bat["balls"] > 2 and not b["isWicket"]:
         return "the batter is not new"
     if _OVER_ENDS.search(low) and not b["overEnd"]:
@@ -310,7 +319,7 @@ def wickets(line: str, b: Ball) -> str:
     """Nobody is out who is not, and the wicket fell the way it did."""
     low, w = line.lower(), b["wicket"]
     if not b["isWicket"]:
-        if m := _OUT.search(re.sub(r"\b(not out|out (?:to|of|wide|there|here)|outside|without)\b", "", low)):
+        if m := _OUT.search(re.sub(r"\b(not out|out (?:to|of|wide|there|here)|outside|without|(?:dug|digs?|digging) (?:[\w'-]+ ){0,4}?out)\b", "", low)):
             return f"nobody is out: {m[0]!r}"
         if re.search(r"\bBOWLER strikes(?= at|[!,.]|$)", in_roles(line, b)):
             return "nobody is out"
@@ -336,8 +345,11 @@ _BARE = re.compile(rf"^(?:(?:and|now|still|at|on|just|only|already|score|total|t
                    rf"(?:{_FIGURES}(?: balls?)?|\d+/\d+|{_NUM} an over|{_NUM} runs?|{_NUM})(?: (?:now|still|so far|in over \d+|balls?|runs?|an over|at {_NUM}))*$", re.I)
 _FIGURES_ACT = re.compile(rf"\b(?:(?:his|their)|(?:BATTER|BOWLER|OUT)'s?) {_FIGURES}\b|\b{_FIGURES}(?: balls)? (?:keeps?|stays?|jumps?|holds?|rolls?|climbs?|creeps?|shows?|lifts?|boosts?|pushes)\b", re.I)
 _JUST_RUNS = re.compile(rf"^(?:just |only )?(?:{'|'.join(WORDS)})(?: runs?)?$", re.I)  # "One run, and it was well earned" is a sentence
-_WHERE_HE_IS = re.compile(rf"^(?:still|now|already|just) (?:stuck )?(?:on|at) {_FIGURES}(?: balls?)?$", re.I)
-_OVER_NOTE = re.compile(rf"^(?:(?:and |the )?over (?:\d+ )?(?:is )?(?:now|at|holds?|stays?|still|remains?|reaches|unchanged|ends?|finish\w*|closed|complete\w*|done|climbs?|barely|in|{_NUM})\b|"
+_WHERE_IT_STANDS = re.compile(rf"^(?:(?:still|now|already|just) (?:stuck )?(?:on |at )?{_FIGURES}(?: balls?)?|(?:and )?(?:{'|'.join(t.name for t in TEAMS.values())}) (?:now |are |sit |stand |move |up )*(?:at |on |to )\d+/\d+)$", re.I)
+# "No run, India need 56 from 29 balls." is true, and the fan has just read it.
+_READ_OUT = re.compile(rf"^(?:(?:no|one|a|two|three|four|six|{_NUM}) ?(?:runs?|single|dot(?: ball)?)?|(?:a )?(?:wide|bye|leg bye|no-ball))[,.!:;]? (?:and |as |so )?(?:{'|'.join(t.name for t in TEAMS.values())})(?: still)? "
+                       rf"(?:needs?|requires?|are|is|sit|stay|move to|reach) (?:at |on )?(?:{_FIGURES}(?: balls?)?|\d+/\d+)[.!]*$", re.I)
+_OVER_NOTE = re.compile(rf"^(?:(?:and |the )?over (?!(?:ends|finishes|closes|goes) (?:with|for) )(?:\d+ )?(?:is )?(?:now|at|holds?|stays?|still|remains?|reaches|unchanged|ends?|finish\w*|closed|complete\w*|done|climbs?|barely|in|{_NUM})\b|"
                         r"(?:score|total|tally|team|chase|rate|run rate) (?:up|on|steady|tight\w*|still|flat|unchanged)$)", re.I)
 _NO_SUBJECT = re.compile(r"^(?:keeps|adds|lifts|gives|takes|brings|pushes|moves)\b")
 
@@ -351,9 +363,13 @@ def sentence(line: str, b: Ball) -> str:
     t = in_roles(line, b)
     if _FIGURES_ACT.search(t):  # "his 6 from 5 stays steady"
         return "a score does nothing by itself"
+    if _READ_OUT.match(line):
+        return "it only reads out the score"
+    if re.search(rf"\bafter (?:just |only )?{_NUM} runs?\b(?! (?:in|off|from|came)\b)", t, re.I):
+        return "notes"
     for s in re.split(r"(?<=[.!?]) ", t):
         parts = [p.strip(" .!?") for p in re.split(r",(?!\d)|;| - ", s)]
-        if len(parts) == 2 and not re.search(r"\d", parts[0]) and _WHERE_HE_IS.match(parts[1]):
+        if len(parts) == 2 and not re.search(r"\d", parts[0]) and parts[0].count(" ") > 2 and ", " + parts[1] in s and _WHERE_IT_STANDS.match(parts[1]):
             continue  # "No luck for Brandt here, still on 6 from 8 balls."
         if len(parts) > 1 and any((_BARE.match(p) and not _JUST_RUNS.match(p)) or _OVER_NOTE.match(p) for p in parts):
             return "a list of figures"
@@ -436,9 +452,9 @@ def _half_way(low: str, b: Ball, decided: bool) -> str:
         return "nothing is decided yet"
     if re.search(r"\bchas\w*|\bpursuit\b", low) and not re.search(r"\bset\w*\b.*\bchase\b|\bto chase\b", low):
         return "nobody has chased yet"
-    if (_BIG_TOTAL.search(low) and runs < PAR_SCORE) or (re.search(r"\bstrong total\b", low) and runs < PAR_SCORE - 10):
+    if (_BIG_TOTAL.search(low) and runs < PAR_SCORE - 5) or (re.search(r"\bstrong total\b", low) and runs < PAR_SCORE - 15):
         return f"{runs} is not a big total"
-    return f"{runs} is not a small total" if _SMALL_TOTAL.search(low) and runs > PAR_SCORE - 20 else ""
+    return f"{runs} is not a small total" if _SMALL_TOTAL.search(low) and runs > PAR_SCORE - 25 else ""
 
 
 def _after_the_match(text: str, won: bool, lost: bool, winner: str, b: Ball) -> str:

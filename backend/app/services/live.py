@@ -302,7 +302,7 @@ async def handle_event(event: dict[str, Any]) -> None:
             await runner.commands.put(data["command"])
         return
     if kind == "presence":
-        presence.record(runner.id, data["server"], data["count"])
+        presence.record(runner.id, data["server"], data["count"], data.get("looking", data["count"]))
         return
     if kind == "commentary":
         for line in data["lines"]:

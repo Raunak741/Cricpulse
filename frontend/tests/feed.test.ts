@@ -118,6 +118,21 @@ test("when the server says goodbye, the fan is back within a second, even if the
   t.feed.stop();
 });
 
+test("a tab in the background says so, also after a new connection, and says it only once", async () => {
+  const t = setup(), said = () => t.socket().sent.filter((x) => x.includes("look")).map((x) => JSON.parse(x).on);
+  t.socket().open({ lastSeq: 0 });
+  assert.deepEqual(said(), [], "a server takes everybody for a reader until told otherwise");
+  t.feed.look(false); t.feed.look(false);
+  assert.deepEqual(said(), [false]);
+  t.socket().close();
+  await wait(700);
+  t.socket().open({ lastSeq: 0 });
+  assert.deepEqual(said(), [false]);
+  t.feed.look(true);
+  assert.deepEqual(said(), [false, true]);
+  t.feed.stop();
+});
+
 test("a connection that goes silent is given up within 10 seconds, a quiet one is not", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const f = setup(), s = f.socket(), second = (answer: boolean) => { const n = s.sent.length; t.mock.timers.tick(1000); if (answer) s.sent.slice(n).filter((x) => x.includes("ping")).forEach(() => s.say({ type: "pong", t: Date.now(), serverTime: Date.now() })); };

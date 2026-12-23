@@ -22,7 +22,8 @@ async def live(ws: WebSocket) -> None:
     """?matchId=<id>&since=<seq>. Sends every ball after `since` in order, then live balls.
 
     Without `since`, only balls from now on. `since=0` is the whole match being played. The client may
-    send {"type":"ping"} to measure latency and {"type":"auth","token"} to receive room chat.
+    send {"type":"ping"} to measure latency, {"type":"auth","token"} to receive room chat, and
+    {"type":"look","on":false} when its tab goes to the background.
     """
     await ws.accept()
     match_id = ws.query_params.get("matchId", "demo")
@@ -91,6 +92,8 @@ async def _read(ws: WebSocket, client: Client) -> None:
             continue
         if kind == "ping":
             client.push(json.dumps({"type": "pong", "t": msg.get("t") if isinstance(msg.get("t"), (int, float)) else None, "serverTime": now_ms()}))
+        elif kind == "look":
+            client.looking = msg.get("on") is not False
         elif kind == "auth" and isinstance(msg.get("token"), str):
             user = await user_from_token(msg["token"])
             if user:

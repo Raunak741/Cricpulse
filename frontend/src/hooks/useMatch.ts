@@ -100,12 +100,14 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
         onReset: () => { localStorage.removeItem(key(matchId)); setAttempt((n) => n + 1); },
         onOpen: (send) => { if (tokenRef.current) send({ type: "auth", token: tokenRef.current }); },
       }));
+      f.look(document.visibilityState === "visible");
       void f.start(m.lastSeq - f.last);
     };
     let again: ReturnType<typeof setTimeout> | undefined;
     void begin();
 
     const nudge = () => {
+      feed.current?.look(document.visibilityState === "visible");
       if (document.visibilityState !== "visible") return;
       if (feed.current) feed.current.nudge();
       else if (saved) { clearTimeout(again); tries = 0; void begin(); }  // opened offline: look again now

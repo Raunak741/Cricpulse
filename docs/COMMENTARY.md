@@ -50,15 +50,17 @@ On 23 December 2026 a second model joined, and for a few hours about a quarter o
 | Check | Refuses, for example |
 |---|---|
 | `strangers` | names from outside the ball, records, crowds, other days |
-| `sentence` | "Nash still 15 from 14; 86/5" |
+| `sentence` | "Nash still 15 from 14; 86/5", and "No run, India need 56 from 29 balls", which the fan has just read |
 | `players` | "Gill's single brings Nash to 20" when Gill bowled |
 | `shots` | a drive that was a cut, "lovely shot" for an edge, a four that was none |
 | `standing` | "stays on 20" after a run, "keeps the scoreboard ticking" after a dot |
-| `moment` | a chase in the first innings, the end of an over or innings that goes on |
+| `moment` | a chase in the first innings, the end of an over or innings that goes on, a side that is "reeling" at 177/5 |
 | `wickets` | a wicket that did not fall, or fell in another way |
 | `numbers` | "9 needed" when 9 is what the over went for |
 
-The 289 lines in `backend/tests/commentary_lines.jsonl` are real, sorted by hand into good, false and broken, and every one is a test. All 814 templates pass the same checks. `python scripts/commentary_check.py https://your-app` does the same for a running app and prints lines to read, because checks only find the mistakes that somebody has thought of.
+After that went live, 70 new lines read by hand had 2 false ones ("the debutant", "a dead ball") and 5 that only read out the score. The checks had also refused good lines, such as "Reddy's yorker is dug out", for the word "out". Both are fixed.
+
+The 339 lines in `backend/tests/commentary_lines.jsonl` are real, sorted by hand into good, false and broken, and every one is a test. All 814 templates pass the same checks. `python scripts/commentary_check.py https://your-app` does the same for a running app and prints lines to read, because checks only find the mistakes that somebody has thought of.
 
 ## Plugging it in (`services/live.py`, `Runner.bowl`)
 

@@ -60,10 +60,10 @@ class Settings(BaseSettings):
     # Every ball has a line from the templates at once. Whose does the AI replace? "all" is what the assignment asks for,
     # "key" only the rare moments worth a thought, "off" none.
     commentary_ai: Literal["all", "key", "off"] = "all"
-    commentary_every: float = 12               # seconds between calls while somebody watches; one call covers all balls since the last
+    commentary_every: float = 8                # seconds between calls to the bulk model while somebody looks; one call covers several balls
     commentary_every_unwatched: float = 40
-    # Only for when no bulk model is available and commentary has to borrow the models that questions and
-    # moderation live on: this many calls quickly, and this many more over a day. Kept in the database.
+    # While somebody looks, quick models write the newest lines. Their free limits are small and shared with questions
+    # and moderation, so commentary may take this many calls at once, and this many more over a day. Kept in the database.
     commentary_burst: int = 300
     commentary_calls_per_day: int = 400
 

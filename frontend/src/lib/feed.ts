@@ -41,6 +41,7 @@ export class Feed {
   private bestTrip = Infinity;
   private heard = 0;
   private pinged = 0;
+  private looking = true;
   private batch: Ball[] = [];
   private o: FeedOptions;
 
@@ -87,6 +88,12 @@ export class Feed {
     this.connect();
   }
 
+  /** A tab in the background is no audience: the server keeps its few quick AI calls for somebody who reads. */
+  look(on: boolean) {
+    if (on !== this.looking) this.send({ type: "look", on });
+    this.looking = on;
+  }
+
   send(data: unknown) {
     if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(data));
   }
@@ -108,6 +115,7 @@ export class Feed {
       if (ws !== this.ws) return;
       this.heard = Date.now();
       this.send({ type: "ping", t: Date.now() });
+      if (!this.looking) this.send({ type: "look", on: false });
       this.o.onOpen?.((d) => this.send(d));
     };
     ws.onmessage = (e) => { if (ws === this.ws) this.receive(JSON.parse(String(e.data)) as ServerEvent); };

@@ -132,10 +132,12 @@ class LLM:
         self.fast = in_turn(jobs[1])   # chat moderation, where a fan is waiting
         self.bulk = in_turn(jobs[2])   # commentary: free limits high enough for every ball of the day
         self.story = in_turn(jobs[3])  # innings summaries: a few a day, so they leave the questions' models alone
-        # Commentary while Gemma is overloaded. Another company's best writer first: its small model took the bowler for the
-        # batter and wrote notes instead of sentences. Then the small Gemini models that questions live on.
+        # The newest lines of commentary while somebody looks: models that answer within two seconds, few times a day. First a
+        # small Gemini that questions do not start with, then another company's best writer (its small model took the bowler
+        # for the batter), and the others only if all of these are gone.
         small = [e for e in self.fast if e.provider != "groq" and e not in self.bulk and not e.decides]
-        self.loan = [e for e in self.smart if e.model == c.groq_model] + sorted(small, key=lambda e: e.provider == "openrouter")
+        writers = [e for e in self.smart if e.model == c.groq_model]
+        self.loan = sorted([*small, *writers], key=lambda e: (e.provider == "openrouter", e in self.smart[:1], e in writers))
         for e in self.bulk:  # nobody waits for these, and "overloaded" is over in seconds as often as not: keep trying
             e.longest = 8
 
