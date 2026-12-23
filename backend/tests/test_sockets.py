@@ -77,10 +77,10 @@ def busy(tmp_path_factory):
     """A server that has played more than it keeps in memory: one match there, two in the database."""
     db = tmp_path_factory.mktemp("busy") / "b.db"
     fast = Server(db, BALL_SPEED="400", REPLAY_ROUNDS="1", KEEP_ROUNDS="2")
-    for _ in range(600):
-        m = httpx.get(fast.url + "/api/matches/demo").json()["match"]
-        if m["round"] == 2 and m["lastSeq"] - m["roundStartSeq"] > 60:
-            break
+    deadline = time.monotonic() + 90  # by the clock and not by the number of looks: machines differ
+    while (m := httpx.get(fast.url + "/api/matches/demo").json()["match"])["round"] < 2 or m["lastSeq"] - m["roundStartSeq"] <= 60:
+        assert time.monotonic() < deadline, "the second match should be well under way by now"
+        time.sleep(0.02)
     fast.stop()
     s = Server(db, BALL_SPEED="5", REPLAY_ROUNDS="1", KEEP_ROUNDS="2")
     yield s
