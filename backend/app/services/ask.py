@@ -67,6 +67,7 @@ OWN_WORDS: list[tuple[str, tuple[str, ...]]] = [
         ("wickets:{team}",),
     ),
     (r"\bfirst (four|six|boundary)\b", ("first_boundary",)),
+    (r"\b(death|middle|slog) overs\b|\bat the death\b|part by part|phase by phase", ("phases:{both}",)),
     (
         r"\b(reach(ed|es)?|cross(ed|es)?|get to|gets to|got to|bring up|brought up|complete[ds]?)( the| their| its)?( team)? (50|100|150|200|250|300|fifty|(a |one )?hundred)\b",
         ("marks:{team}",),
@@ -170,6 +171,7 @@ RULES: list[tuple[str, tuple[str, ...]]] = [
         ("most_expensive_bowler",),
     ),
     (r"most sixes|sixes.*most", ("most_sixes",)),
+    (r"most (fours|boundaries)|(fours|boundaries).*most", ("most_fours", "most_sixes")),
     (
         r"top.?scor|most runs|highest (run.?)?scorer|highest score|leading (run.?)?scorer|best bat|scored (the )?most|top bat",
         ("top_scorer{:team}",),

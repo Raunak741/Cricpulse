@@ -176,7 +176,7 @@ def _chase(st: MatchState) -> Facts:
             "par": f"The win model treats about {PAR_SCORE} as an even first-innings score here. {bat} are on course for about {_projected(inn)}.",
         }
     f = {
-        "first_innings": f"First innings: {_innings_line(st.innings[0])}.",
+        "first_innings": f"First innings: {_innings_line(st.innings[0])}, {run_rate(st.innings[0].runs, st.innings[0].balls)} an over.",
         "par": f"To be level with an even-paced chase of {inn.target}, {bat} would be on {round(inn.target * inn.balls / MAX_BALLS)} by now. They have {inn.runs}.",
         "chase": f"{bat} were chasing {inn.target}."
         if inn.done
@@ -322,7 +322,7 @@ def _lately(st: MatchState) -> Facts:
 def _sides(st: MatchState) -> Facts:
     f: Facts = {}
     for i in st.innings:
-        f |= _totals(i) | _stands(i) | _overs(i, running=i is st.current) | _marks(st, i)
+        f |= _totals(i) | _stands(i) | _overs(i, running=i is st.current) | _marks(st, i) | _phases(i)
     if len(st.innings) == 1:  # nobody has seen the other side yet
         bat, bowl = st.current.batting, st.current.bowling
         f[f"top_scorer:{bowl}"] = f"{T(bowl)} have not batted yet in this match."
@@ -386,6 +386,18 @@ def _totals(i: Innings) -> Facts:
 def _fell(i: Innings) -> str:
     w = i.fow[0]
     return f"{w['player']}, {i.bat[w['playerId']].out}, at {w['runs']}/1 in over {w['over']}"
+
+
+PHASES = (("the powerplay", 1, 6), ("the middle overs (7 to 15)", 7, 15), ("the death overs (16 to 20)", 16, 20))
+
+
+def _phases(i: Innings) -> Facts:
+    """Runs and wickets in the three parts of an innings, as commentators divide it."""
+    told = []
+    for name, first, last in PHASES:
+        if part := [o for o in i.overs if first <= o["over"] <= last]:
+            told.append(f"{sum(o['runs'] for o in part)}/{sum(o['wickets'] for o in part)} in {name}")
+    return {f"phases:{i.batting}": f"{T(i.batting)}, part by part: {', '.join(told)}."}
 
 
 def _marks(st: MatchState, i: Innings) -> Facts:
@@ -506,6 +518,7 @@ def _best(st: MatchState) -> Facts:
     top, side = max(batters, key=lambda x: (x[0].runs, -x[0].balls))
     ace, ace_side = max(bowlers, key=lambda x: (x[0].wickets, -x[0].runs))
     six, six_side = max(batters, key=lambda x: x[0].sixes)
+    four, four_side = max(batters, key=lambda x: x[0].fours)
     long, long_side = max(batters, key=lambda x: x[0].balls)
     quiet, quiet_side = max(bowlers, key=lambda x: x[0].dots)
     f = {
@@ -516,6 +529,9 @@ def _best(st: MatchState) -> Facts:
         "most_sixes": f"{six.name} of {T(six_side)} has hit the most sixes: {six.sixes}."
         if six.sixes
         else "Nobody has hit a six in this match yet.",
+        "most_fours": f"{four.name} of {T(four_side)} has hit the most fours: {four.fours}."
+        if four.fours
+        else "Nobody has hit a four in this match yet.",
         "most_balls": f"{long.name} of {T(long_side)} has faced the most balls: {long.balls}, for {plural(long.runs)}.",
         "most_dots": f"{quiet.name} of {T(quiet_side)} has bowled the most dot balls: {quiet.dots}."
         if quiet.dots

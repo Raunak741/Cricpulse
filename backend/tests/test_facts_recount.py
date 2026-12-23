@@ -108,6 +108,12 @@ def test_the_innings(seed):
             assert f[f"powerplay:{s.bat}"] == (
                 f"{s.name} {'are' if now else 'were'} {sum(b['runs'] for b in early)}/{lost} in the powerplay ({many(n, 'over')})."
             )
+            told = re.findall(r"(\d+)/(\d+) in the (powerplay|middle|death)", f[f"phases:{s.bat}"])
+            want = []
+            for name, a, z in (("powerplay", 1, 6), ("middle", 7, 15), ("death", 16, 20)):
+                if part := [b for b in s.balls if a <= b["over"] <= z]:
+                    want.append((str(sum(b["runs"] for b in part)), str(sum(b["isWicket"] for b in part)), name))
+            assert told == want
             cost = {n: sum(b["runs"] for b in o) for n, o in s.over.items()}
             top = max(cost.values())
             said = re.fullmatch(
@@ -223,10 +229,12 @@ def test_the_players(seed):
         wickets, cost = max((x[2], -x[0]) for x in bowl.values())
         assert f"has the best figures: {wickets}/{-cost} in " in f["top_bowler"] or not wickets
 
-        sixes = Counter(b["batter"] for b in st.balls if b["isSix"])
-        if sixes:
-            said = re.fullmatch(r"(.*) of .* has hit the most sixes: (\d+)\.", f["most_sixes"])
-            assert sixes[said[1]] == int(said[2]) == max(sixes.values())
+        for fact, key in (("most_sixes", "isSix"), ("most_fours", "isFour")):
+            if hits := Counter(b["batter"] for b in st.balls if b[key]):
+                said = re.fullmatch(r"(.*) of .* has hit the most (?:sixes|fours): (\d+)\.", f[fact])
+                assert hits[said[1]] == int(said[2]) == max(hits.values())
+            else:
+                assert f[fact].startswith("Nobody has hit a ")
         said = re.fullmatch(r"(.*) of .* has faced the most balls: (\d+), for (\d+) runs?\.", f["most_balls"])
         assert bat[said[1]] == (int(said[3]), int(said[2])) and int(said[2]) == max(n for _, n in bat.values())
         if any(x[3] for x in bowl.values()):
@@ -366,7 +374,9 @@ def test_where_the_match_stands(seed):
         assert f"({many(s.runs, 'run')} from {overs(s.legal)} overs)" in f["run_rate"]
         if s is not first:
             whole = f"{first.runs}/{len(first.falls)} in {overs(first.legal)} overs"
-            assert f["first_innings"] == f"First innings: {first.name} {whole}."
+            assert f["first_innings"] == (
+                f"First innings: {first.name} {whole}, {rate(first.runs, first.legal)} an over."
+            )
             level = round((first.runs + 1) * s.legal / 120)
             assert f["par"].endswith(f" {s.name} would be on {level} by now. They have {s.runs}.")
             if not over:
