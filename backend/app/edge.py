@@ -13,6 +13,7 @@ MAX_BODY = 32 * 1024  # the largest thing anyone sends us is a push subscription
 ALWAYS = [
     (b"x-content-type-options", b"nosniff"), (b"x-frame-options", b"DENY"),
     (b"referrer-policy", b"same-origin"),
+    (b"x-app", b"cricpulse"),  # tells our pages from the one a host shows while it wakes us up (frontend/public/sw.js)
     (b"permissions-policy", b"microphone=(self), camera=(), geolocation=(), payment=()"),
 ]
 

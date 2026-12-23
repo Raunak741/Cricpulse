@@ -67,7 +67,8 @@ function Centre() {
           </div>
         ) : (
           <>
-            {live.status === "offline" && last && <p role="status" className="rounded-lg border border-coral/40 bg-coral/10 px-4 py-2.5 text-sm">You're offline. This is the match as of <span className="num">{last.score.overs}</span> overs. It will catch up by itself when you're back.</p>}
+            {live.status === "waking" && <p role="status" className="rounded-lg border border-amber/40 bg-amber/10 px-4 py-2.5 text-sm">Waking the server up. It sleeps when nobody visits, and needs up to a minute.{last && <> Until then, this is the match as of <span className="num">{last.score.overs}</span> overs.</>}</p>}
+            {live.status === "offline" && last && <p role="status" className="rounded-lg border border-coral/40 bg-coral/10 px-4 py-2.5 text-sm">{navigator.onLine ? "The server can't be reached." : "You're offline."} This is the match as of <span className="num">{last.score.overs}</span> overs. It will catch up by itself{navigator.onLine ? "" : " when you're back"}.</p>}
             {match?.previous && last && last.innings === 1 && last.score.balls < 24 && <p className={`text-sm text-muted ${show("score")}`}>Last match: <span className="font-semibold text-ink">{match.previous.result.text}</span>. {match.previous.innings.map((i) => `${i.battingTeam} ${i.runs}/${i.wickets}`).join(", ")}</p>}
             {match?.simulated && <p className={`text-sm text-muted ${show("score")}`}><b className="font-semibold text-ink">Demo match.</b> Simulated, with made-up players.{hasReal && <> <button onClick={showReal} className="py-1 font-semibold text-ink underline underline-offset-2">See real matches</button></>}</p>}
             <div ref={hero} className={show("score")}><Scoreboard live={live} /></div>

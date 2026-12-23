@@ -7,8 +7,11 @@
  * (`npx playwright-core install chromium`). ADMIN_EMAIL and ADMIN_PASSWORD add the admin's part.
  * Test messages only ever go to private rooms. The predictions part puts a test fan on the leaderboard, so
  * against the live site name the other parts: laptop phone questions rooms slow offline accounts around
+ * The part "asleep" needs a server on this machine.
  */
 import { readFileSync } from "node:fs";
+import http from "node:http";
+import net from "node:net";
 import { chromium } from "playwright-core";
 
 const U = (process.argv[2] ?? "http://127.0.0.1:8000").replace(/\/$/, "");
@@ -224,6 +227,50 @@ async function slowNetwork() {
   note(await p.getByRole("button", { name: "Join", exact: true }).isVisible(), "logging out holds when the server confirms the sign-in late");
 }
 
+/** A free host puts the server to sleep. Until it is up again, pages get the host's own loading page and everything else has to wait. */
+async function sleepingServer() {
+  const { hostname, port, protocol } = new URL(U);
+  if (protocol !== "http:") return note(true, "a sleeping server: skipped, needs a local one");
+  let awake = true;
+  const waiting = [], sockets = new Set();
+  const pass = (req, res) => req.pipe(http.request({ hostname, port, path: req.url, method: req.method, headers: req.headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); }).on("error", () => res.destroy()));
+  const host = http.createServer((req, res) => {
+    if (awake) pass(req, res);
+    else if (req.headers.accept?.includes("text/html")) res.writeHead(200, { "content-type": "text/html" }).end("<h1>Your service is starting</h1>");
+    else waiting.push(() => pass(req, res));
+  });
+  host.on("upgrade", (req, socket, head) => {
+    if (!awake) return socket.destroy();
+    const up = net.connect(+port, hostname, () => {
+      up.write(`${req.method} ${req.url} HTTP/1.1\r\n${Object.entries(req.headers).map(([k, v]) => `${k}: ${v}`).join("\r\n")}\r\n\r\n`);
+      up.write(head);
+      up.pipe(socket).pipe(up);
+    });
+    for (const s of [up, socket]) { sockets.add(s); s.on("error", () => s.destroy()).on("close", () => { up.destroy(); socket.destroy(); }); }
+  });
+  await new Promise((r) => host.listen(0, "127.0.0.1", r));
+  const p = await (await context()).newPage(), at = `http://127.0.0.1:${host.address().port}/`;
+  try {
+    await p.goto(at);
+    await p.waitForFunction(() => navigator.serviceWorker.controller && localStorage.getItem("cricpulse:match:demo"), null, { timeout: 30_000 });
+    awake = false;
+    sockets.forEach((s) => s.destroy());
+    await p.reload();
+    await p.getByText(/Waking the server up.*as of/).waitFor({ timeout: 9000 });
+    note(await board(p).isVisible() && !await p.getByText("Your service is starting").count(), "while the server wakes up, a visitor sees the last score and why it stands still");
+    await accessible(p, "a sleeping server");
+    awake = true;
+    waiting.splice(0).forEach((go) => go());
+    await p.getByText(/Waking the server up/).waitFor({ state: "detached", timeout: 9000 });
+    await p.waitForFunction(() => /Live/.test(document.querySelector("section[aria-label=Scoreboard]")?.textContent ?? ""), null, { timeout: 9000 });
+    note(await p.evaluate(async () => (await (await caches.match("/")).text()).includes("/_next/static/")), "then it goes live by itself, and the host's page was never kept as ours");
+  } finally {
+    host.close();
+    host.closeAllConnections();
+    sockets.forEach((s) => s.destroy());
+  }
+}
+
 async function offline() {
   const c = await context(), p = await open(c);
   await p.evaluate(() => navigator.serviceWorker.ready.then(() => 0));
@@ -301,7 +348,7 @@ async function admin() {
 }
 
 const started = Date.now();
-const parts = { laptop, phone: onPhone, predictions, questions, rooms, slow: slowNetwork, offline, accounts, around: gettingAround, admin }, only = process.argv.slice(3);
+const parts = { laptop, phone: onPhone, predictions, questions, rooms, slow: slowNetwork, asleep: sleepingServer, offline, accounts, around: gettingAround, admin }, only = process.argv.slice(3);
 await Promise.all(Object.entries(parts).filter(([name]) => !only.length || only.includes(name)).map(([name, run]) => part(name, run)));
 note(crashes.length === 0, `no script errors on any page ${[...new Set(crashes)]}`);
 await browser.close();

@@ -7,7 +7,7 @@ import { Pulse } from "./Pulse";
 
 export function StatusPill({ status, latency }: { status: FeedStatus; latency: number | null }) {
   const [text, tone] = {
-    live: ["Live", "bg-sage"], connecting: ["Connecting", "bg-amber"], reconnecting: ["Reconnecting", "bg-amber"],
+    live: ["Live", "bg-sage"], connecting: ["Connecting", "bg-amber"], waking: ["Waking up", "bg-amber"], reconnecting: ["Reconnecting", "bg-amber"],
     polling: ["Checking every 3 s", "bg-amber"], offline: ["Offline", "bg-coral"],
   }[status] as [string, string];
   return (

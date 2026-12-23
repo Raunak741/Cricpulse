@@ -8,7 +8,7 @@
  */
 import type { Ball, ServerEvent } from "../types/index.ts";
 
-export type FeedStatus = "connecting" | "live" | "reconnecting" | "polling" | "offline";
+export type FeedStatus = "connecting" | "waking" | "live" | "reconnecting" | "polling" | "offline";
 
 export interface FeedOptions {
   socketUrl: (since: number) => string;

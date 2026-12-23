@@ -33,6 +33,8 @@ from .services.real_scores import real_scores
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
+# Render looks every 5 seconds whether we are up. 17,000 lines a day about that would bury the ones worth reading.
+logging.getLogger("uvicorn.access").addFilter(lambda r: "/api/health " not in f"{r.getMessage()} ")
 log = logging.getLogger("cricpulse")
 
 

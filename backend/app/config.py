@@ -5,12 +5,20 @@ import os
 import secrets
 from pathlib import Path
 from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
 log = logging.getLogger("cricpulse")
+
+
+def for_asyncpg(url: str) -> str:
+    """A Postgres address as hosts hand it out, in the words of our driver, which says ssl where others say sslmode."""
+    u = urlsplit(url)
+    query = {{"sslmode": "ssl"}.get(k, k): v for k, v in parse_qsl(u.query) if k != "channel_binding"}
+    return urlunsplit(("postgresql+asyncpg", u.netloc, u.path, urlencode(query), ""))
 
 
 class Settings(BaseSettings):
@@ -75,7 +83,7 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _check(self) -> Settings:
         if self.database_url.startswith(("postgres://", "postgresql://")):
-            self.database_url = "postgresql+asyncpg://" + self.database_url.split("://", 1)[1]
+            self.database_url = for_asyncpg(self.database_url)
         if not self.jwt_secret:
             if self.env == "production":
                 raise ValueError("JWT_SECRET must be set when ENV=production")

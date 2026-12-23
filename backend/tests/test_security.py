@@ -172,3 +172,31 @@ def test_forged_tokens(server):
     who = {"sub": f.user["id"], "exp": int(time.time()) + 999}
     for token in (part({"alg": "none"}) + "." + part(who) + ".", f.token.rsplit(".", 1)[0] + ".", part({"alg": "HS256"}) + "." + part(who) + ".AAAA"):
         assert httpx.get(server.url + "/api/auth/me", headers={"Authorization": f"Bearer {token}"}, **PATIENT).status_code == 401
+
+
+@pytest.mark.parametrize("given,used", [
+    ("postgres://u:p%40ss@db.example:5432/app", "postgresql+asyncpg://u:p%40ss@db.example:5432/app"),
+    ("postgresql://u:p@ep-1.neon.tech/neondb?sslmode=require&channel_binding=require", "postgresql+asyncpg://u:p@ep-1.neon.tech/neondb?ssl=require"),
+    ("postgresql://u:p@db.example/app?sslmode=verify-full&application_name=x", "postgresql+asyncpg://u:p@db.example/app?ssl=verify-full&application_name=x"),
+    ("sqlite+aiosqlite:///a.db", "sqlite+aiosqlite:///a.db"),
+])
+def test_a_database_address_works_as_its_host_hands_it_out(given, used):
+    """The free database on Render ends after 30 days. The next one may be somewhere else, and would not have let us start."""
+    from app.config import Settings
+    assert Settings(database_url=given, jwt_secret="x" * 40).database_url == used
+
+
+def test_being_looked_after_does_not_fill_the_log(tmp_path):
+    s = Server(tmp_path / "log.db", LOG_LEVEL="info")
+    try:
+        for method in ("GET", "HEAD") * 5:
+            r = httpx.request(method, s.url + "/api/health")
+            assert r.status_code == 200 and r.headers["x-app"] == "cricpulse"
+        assert httpx.get(s.url + "/api/health").json() == {"status": "ok"}, "exactly what the contract says"
+        httpx.get(s.url + "/api/matches")
+        time.sleep(0.3)
+        s.log.seek(0)
+        said = s.log.read()
+        assert "GET /api/matches" in said and "/api/health" not in said
+    finally:
+        s.stop()

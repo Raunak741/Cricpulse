@@ -1,12 +1,14 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, socketUrl } from "@/lib/api";
+import { api, ApiError, socketUrl } from "@/lib/api";
 import { Feed, type FeedStatus } from "@/lib/feed";
 import { buildInnings, type Innings } from "@/lib/scorecard";
 import type { Ball, ChatMessage, Match, ServerEvent, Settled } from "@/types";
 
 interface Saved { match: Match; balls: Ball[] }
 const key = (id: string) => `cricpulse:match:${id}`;
+/** A free server sleeps after a quiet quarter of an hour. Its host keeps the first request waiting while it starts, about a minute. */
+const SLOW_MS = 5_000, WAKE_MS = 90_000;
 
 function restore(id: string): Saved | null {
   try {
@@ -38,20 +40,29 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
   tokenRef.current = token;
 
   useEffect(() => {
-    let gone = false, tries = 0;
+    let gone = false, tries = 0, asking = false;
+    const since = Date.now();
     setMatch(null); setBalls([]); setError(null); setSettled(null); setLatency(null); setStatus("connecting"); setChat({ incoming: null, removed: null });
     const saved = restore(matchId);
     if (saved) { setMatch(saved.match); setBalls(saved.balls); }  // something to look at straight away, or offline
 
     const begin = async () => {
+      if (asking) return;  // the last request may still be waiting for the server to wake up
+      asking = true;
       let m: Match;
+      const slow = setTimeout(() => { if (!gone && navigator.onLine) setStatus("waking"); }, SLOW_MS);
       try {
         m = (await api<{ match: Match }>(`/api/matches/${matchId}`)).match;
       } catch (e) {
         if (gone) return;
-        if (saved) { setStatus("offline"); again = setTimeout(begin, Math.min(30_000, 3000 * 2 ** tries++) * (0.75 + Math.random() / 2)); }
+        const answered = e instanceof ApiError && e.status > 0 && e.status < 500;  // no such match, for one
+        if (!answered && navigator.onLine && Date.now() - since < WAKE_MS) { setStatus("waking"); again = setTimeout(begin, 2000 + Math.random() * 2000); }
+        else if (saved) { setStatus("offline"); again = setTimeout(begin, Math.min(30_000, 3000 * 2 ** tries++) * (0.75 + Math.random() / 2)); }
         else setError(e instanceof Error ? e.message : "Could not load the match");
         return;
+      } finally {
+        clearTimeout(slow);
+        asking = false;
       }
       if (gone) return;
       const kept = saved && saved.match.round === m.round && (saved.balls.at(-1)?.seq ?? 0) <= m.lastSeq && saved.balls[0]?.seq === m.roundStartSeq ? saved.balls : [];

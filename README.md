@@ -101,6 +101,15 @@ The web app also uses `GET /api/auth/me`, `GET /api/rooms`, `DELETE /api/rooms/:
 
 ## Deploy
 
-`render.yaml` sets up the app and Postgres on Render from this repository. On the free plan the app sleeps after 15 minutes without a visitor (an open tab keeps it awake) and the database lasts 30 days. `ADMIN_EMAIL` and the generated `ADMIN_PASSWORD`, which `simulate` needs, are on the service's Environment page. WebSockets need a long-running server, so serverless hosts such as Vercel are not suitable for the API.
+`render.yaml` sets up the app and Postgres on Render from this repository. `ADMIN_EMAIL` and the generated `ADMIN_PASSWORD`, which `simulate` needs, are on the service's Environment page. WebSockets need a long-running server, so serverless hosts such as Vercel are not suitable for the API.
+
+### On the free plan
+
+* **It sleeps** after 15 minutes without a visitor, and the next one waits about a minute. An open tab keeps it awake. A returning visitor sees the last score at once, with a note that the server is waking up, and it goes live by itself.
+* **Awake while it matters.** Let a free monitor open `/api/health` every 10 minutes. That address answers from memory: no database, no AI, no log line. On [cron-job.org](https://cron-job.org): *Create cronjob*, URL `https://<your-app>.onrender.com/api/health`, every 10 minutes, only the hours 8 to 22 in your time zone, and turn on the e-mail for failures, which makes it an alarm as well. The first call of the day may fail, because it is the one that wakes the server. Turn the job off when the site no longer has to be ready.
+* **Mind the hours.** Render gives 750 free hours a month to *all* free services of a workspace together, and suspends every one of them when they are used up. Day and night is up to 744 hours, so that only works with a single service. 15 hours a day is 465.
+* **Not with GitHub Actions.** Its timer is often hours late, which is no use against a limit of 15 minutes, and 100 runs a day would bury the test results.
+* **The database ends after 30 days,** with everything in it. The app creates its tables itself, so moving means setting `DATABASE_URL` to a new address, from any host, just as the host shows it. [Supabase](https://supabase.com) (use the *session pooler* address) fits better than Neon, whose free 100 compute hours a month last about 17 days for a match that never stops.
+* **The clean way** is Render's smallest paid plan for the weeks that count: no sleep, more processor, no tricks.
 
 More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/SPEC.md](docs/SPEC.md).
