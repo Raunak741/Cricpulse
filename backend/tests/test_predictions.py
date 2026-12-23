@@ -124,3 +124,28 @@ def test_ball_calls_score_apart_from_overs(server, match):
     match.bowl("4")
     me = f.http.get(M + "/predictions/me").json()
     assert me["callStanding"]["points"] == 35 and me["standing"] is None
+
+
+def test_a_fan_is_compared_with_the_model_on_the_overs_both_played(server, match):
+    early, late = Fan(server.url, "Early"), Fan(server.url, "Late riser")
+    assert early.http.get(M + "/predictions/me").json()["versus"] is None
+    match.finish_over()
+    match.bowl("0")
+    over = match.state()["openPrediction"]["over"]
+    first = predict(early, over, "0-5").json()["prediction"]
+    assert first["model"] in ("0-5", "6-10", "11+") and first["modelPoints"] == 0
+    for _ in range(4):
+        match.bowl("0")
+    assert predict(late, over, "11+").json()["prediction"]["model"] == first["model"], "the model does not get to wait"
+    match.bowl("0")
+    before = match.admin.get(M + "/leaderboard").json()["model"]
+    for outcome in ("6", "6", "0", "0", "0", "0"):
+        match.bowl(outcome)
+    worth = {"0-5": 0, "6-10": 3, "11+": 10}
+    for f, mine in ((early, 0), (late, 10)):
+        r = f.http.get(M + "/predictions/me").json()
+        assert (r["predictions"][0]["points"], r["predictions"][0]["modelPoints"]) == (mine, worth[first["model"]])
+        assert r["versus"] == {"overs": 1, "you": mine, "model": worth[first["model"]]}
+    after = match.admin.get(M + "/leaderboard").json()["model"]
+    assert after["played"] == before["played"] + 1 and after["points"] == before["points"] + worth[first["model"]]
+    assert "The model" not in {r["name"] for r in match.admin.get(M + "/leaderboard").json()["leaderboard"]}, "the table is for people"

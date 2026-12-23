@@ -1,41 +1,44 @@
-"""Changes to tables that already exist.
+"""Brings an older database up to date with the models.
 
-`create_all` makes tables that are missing and never touches one that is there. So a change to an existing table is also
-a step in this list. A new database is made from the models and starts at the last step. An older one takes the steps it
-has not had, in order, in one transaction with the number it has reached: a step that fails leaves nothing half done, and
-the server does not start. Of two servers that start together, the second waits for the first.
+`create_all` makes tables that are missing and never touches one that is there. So a column that was added to a model
+later is missing in every database made before. `migrate` compares the two and adds what is missing, before the server
+answers its first request. All in one transaction: if something fails, nothing is half done and the server does not start.
+Of two servers that start together, the second waits for the first and then finds nothing to do.
 
-Steps are only ever added at the end. During a deploy the old server is still running, so a step must not take away what
-that one needs: add a column now, stop using the old one, and drop it in a later release.
+A new column needs a default on the server's side or must allow NULL: there are rows already, and during a deploy the
+old server is still writing some. Renaming or dropping a column is not covered. That would take two releases anyway,
+and would be the moment for a tool such as Alembic.
 """
 from __future__ import annotations
 
 import logging
 
-from sqlalchemy import inspect, text
+from sqlalchemy import Connection, inspect, text
+from sqlalchemy.schema import CreateColumn
 
-from .db import IS_SQLITE, Base, Kv, engine
+from .db import IS_SQLITE, Base, engine
 
 log = logging.getLogger("cricpulse")
-KEY = "schema"
-STEPS: tuple[str, ...] = (
-    "ALTER TABLE users ADD COLUMN sign_in INTEGER NOT NULL DEFAULT 0",
-    "ALTER TABLE users ADD COLUMN recovery_hash VARCHAR(64)",
-)
+
+
+def add_missing_columns(conn: Connection) -> list[str]:
+    added = []
+    for table in Base.metadata.sorted_tables:
+        there = {c["name"] for c in inspect(conn).get_columns(table.name)}
+        for column in table.columns:
+            if column.name in there:
+                continue
+            if not column.nullable and column.server_default is None:
+                raise RuntimeError(f"{table.name}.{column.name} cannot be added to a table with rows: give it a server_default or let it be NULL")
+            conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {CreateColumn(column).compile(dialect=conn.dialect)}"))
+            added.append(f"{table.name}.{column.name}")
+    return added
 
 
 async def migrate() -> None:
     async with engine.execution_options(writes=True).begin() as conn:
         if not IS_SQLITE:  # SQLite lets one writer in at a time anyway
             await conn.execute(text("SELECT pg_advisory_xact_lock(710741)"))
-        existed = await conn.run_sync(lambda c: inspect(c).has_table("users"))
         await conn.run_sync(Base.metadata.create_all)
-        reached = (await conn.execute(Kv.__table__.select().where(Kv.key == KEY))).first()
-        done = int(reached.value) if reached else 0 if existed else len(STEPS)
-        for n, step in enumerate(STEPS[done:], done + 1):
-            await conn.execute(text(step))
-            log.info("database step %d of %d: %s", n, len(STEPS), step)
-        if reached is None:
-            await conn.execute(Kv.__table__.insert().values(key=KEY, value=str(len(STEPS))))
-        elif done < len(STEPS):
-            await conn.execute(Kv.__table__.update().where(Kv.key == KEY).values(value=str(len(STEPS))))
+        if added := await conn.run_sync(add_missing_columns):
+            log.info("added to the database: %s", ", ".join(added))

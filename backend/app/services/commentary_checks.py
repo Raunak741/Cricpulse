@@ -12,7 +12,8 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from ..cricket.engine import PAR_SCORE, Ball, plural
+from ..cricket.engine import Ball, plural
+from ..cricket.forecast import PAR_SCORE
 from ..cricket.squads import TEAMS
 
 LONGEST = 180
@@ -62,7 +63,7 @@ _TYPESET = {ord(c): plain for plain, fancy in (("-", "\u2010\u2011\u2012\u2013\u
 
 def plain(line: str) -> str:
     """The same words in ordinary letters. Some models like fancy hyphens and quotes, which no check would recognise."""
-    return line.translate(_TYPESET)
+    return re.sub(r"\s*\u2014\s*|\s+\u2013\s+", " - ", line).translate(_TYPESET)
 
 
 def without_memory(line: str) -> str:
@@ -195,7 +196,7 @@ _SHOTS = {"block": "block|defend|dug", "defen": "block|defend|dug", "cut": "cut"
           "scoop": "scoop", "flick": "flick|clip|glanc", "glanc": "glanc|flick|tuck", "nudg": "nudg|tuck|work|dab|clip|glanc|guid|push", "dab": "dab|guid|glanc", "tuck": "tuck|nudg|work|clip|glanc", "dug": "dug", "digs": "dug", "dig ": "dug"}
 _PRAISE = re.compile(
     r"\b(?:lovely|beautiful\w*|class(?:y|ic)?|elegant\w*|gorgeous\w*|superb\w*|cracking|great|brilliant\w*|perfect\w*|exquisite\w*|sweet\w*|fine|what a) "
-    r"(?:shot|stroke|hit|timing|placement|drive)\b|\btimed\b|\btiming\b")
+    r"(?:shot|stroke|hit|timing|placement|drive|four|boundary)\b|\btimed\b|\btiming\b")
 
 
 def shots(line: str, b: Ball) -> str:
@@ -311,7 +312,7 @@ _OUT = re.compile(r"\b(out|gone|wicket|dismiss\w*|departs?|castled|timber|lbw|st
 # Ways of getting out, and the words that belong to one of them only.
 _WAYS = {
     "bowled": r"\bbowled\b|\bcastled\b|\btimber\b|\bcleans? up\b|\bcleaned up\b|\bthrough the gate\b|\b(?:hits|into|onto|on to) the stumps\b",
-    "caught": r"\bcaught\b|\bcatch\w*\b|\bholes? out\b|\bholds on\b|\bin the air\b", "lbw": r"\blbw\b|\bplumb\b|\btrapped\b",
+    "caught": r"\bcaught\b|\bcatch\w*\b|\bholes? out\b|\bholds on\b|\bin the air\b", "lbw": r"\blbw\b|\bplumb\b|\btrap(?:s|ped)\b",
     "stumped": r"\bstump(?:ed|ing)\b", "run out": r"\brun out\b|\bmix-up\b|\bdirect hit\b"}
 
 
@@ -341,15 +342,15 @@ def wickets(line: str, b: Ball) -> str:
 _NUM = rf"(?:\d+(?:\.\d+)?|{'|'.join(WORDS)})"
 _FIGURES = rf"{_NUM} (?:from|off|of) (?:just |only )?{_NUM}"
 # A part of a sentence that is nothing but a name and a figure: "Callahan 50 from 27", "India 9/1", "over 3 still 1".
-_BARE = re.compile(rf"^(?:(?:and|now|still|at|on|just|only|already|score|total|tally|team|run rate|the|his|over|BATTER|BOWLER|OUT|{'|'.join(t.name for t in TEAMS.values())})(?:'s)? )*"
-                   rf"(?:{_FIGURES}(?: balls?)?|\d+/\d+|{_NUM} an over|{_NUM} runs?|{_NUM})(?: (?:now|still|so far|in over \d+|balls?|runs?|an over|at {_NUM}))*$", re.I)
+_BARE = re.compile(rf"^(?:(?:and|now|still|at|on|just|only|already|score|total|tally|team|chase|target|run rate|the|his|over|BATTER|BOWLER|OUT|{'|'.join(t.name for t in TEAMS.values())})(?:'s)? )*"
+                   rf"(?:{_FIGURES}(?: balls?)?|\d+/\d+|{_NUM} an over|{_NUM} runs?|{_NUM})(?: (?:now|still|so far|in over \d+|in|total|left|to go|balls?|runs?|an over|at {_NUM}))*$", re.I)
 _FIGURES_ACT = re.compile(rf"\b(?:(?:his|their)|(?:BATTER|BOWLER|OUT)'s?) {_FIGURES}\b|\b{_FIGURES}(?: balls)? (?:keeps?|stays?|jumps?|holds?|rolls?|climbs?|creeps?|shows?|lifts?|boosts?|pushes)\b", re.I)
 _JUST_RUNS = re.compile(rf"^(?:just |only )?(?:{'|'.join(WORDS)})(?: runs?)?$", re.I)  # "One run, and it was well earned" is a sentence
 _WHERE_IT_STANDS = re.compile(rf"^(?:(?:still|now|already|just) (?:stuck )?(?:on |at )?{_FIGURES}(?: balls?)?|(?:and )?(?:{'|'.join(t.name for t in TEAMS.values())}) (?:now |are |sit |stand |move |up )*(?:at |on |to )\d+/\d+)$", re.I)
 # "No run, India need 56 from 29 balls." is true, and the fan has just read it.
 _READ_OUT = re.compile(rf"^(?:(?:no|one|a|two|three|four|six|{_NUM}) ?(?:runs?|single|dot(?: ball)?)?|(?:a )?(?:wide|bye|leg bye|no-ball))[,.!:;]? (?:and |as |so )?(?:{'|'.join(t.name for t in TEAMS.values())})(?: still)? "
                        rf"(?:needs?|requires?|are|is|sit|stay|move to|reach) (?:at |on )?(?:{_FIGURES}(?: balls?)?|\d+/\d+)[.!]*$", re.I)
-_OVER_NOTE = re.compile(rf"^(?:(?:and |the )?over (?!(?:ends|finishes|closes|goes) (?:with|for) )(?:\d+ )?(?:is )?(?:now|at|holds?|stays?|still|remains?|reaches|unchanged|ends?|finish\w*|closed|complete\w*|done|climbs?|barely|in|{_NUM})\b|"
+_OVER_NOTE = re.compile(rf"^(?:(?:and |the )?over (?!(?:ends|finishes|closes|goes) (?:with|for) )(?:\d+ )?(?:is )?(?:now|at|holds?|stays?|still|remains?|reaches|unchanged|ends?|finish\w*|closed|complete\w*|done|climbs?|jumps?|caps?|sits?|rises?|ticks?|barely|in|{_NUM})\b|"
                         r"(?:score|total|tally|team|chase|rate|run rate) (?:up|on|steady|tight\w*|still|flat|unchanged)$)", re.I)
 _NO_SUBJECT = re.compile(r"^(?:keeps|adds|lifts|gives|takes|brings|pushes|moves)\b")
 

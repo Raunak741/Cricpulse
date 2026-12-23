@@ -122,15 +122,17 @@ class BallCallIn(BaseModel):
 
 @router.post("/{match_id}/predictions", status_code=201)
 async def predict(r: LiveMatch, body: PredictionIn, user: CurrentUser) -> dict:
+    """The answer also says what the model picked for this over. Before that, nobody gets to know."""
     await enforce(f"predict:{user.id}", 30, 60, "Too many predictions at once. Wait a moment")
-    return {"prediction": await predictions.place(user, r.id, body.innings, body.over, body.bucket)}
+    return {"prediction": await predictions.place(user, r.id, body.innings, body.over, body.bucket, lambda round_no: r.model_pick(round_no, body.innings, body.over))}
 
 
 @router.get("/{match_id}/predictions/me")
 async def my_predictions(r: LiveMatch, user: CurrentUser) -> dict:
     board = await predictions.leaderboard(r.id, user_id=user.id)
     calls = await predictions.leaderboard(r.id, game="balls", user_id=user.id)
-    return {"predictions": await predictions.mine(user.id, r.id), "standing": board[0] if board else None, "callStanding": calls[0] if calls else None}
+    return {"predictions": await predictions.mine(user.id, r.id), "standing": board[0] if board else None, "callStanding": calls[0] if calls else None,
+            "versus": await predictions.versus(user.id, r.id)}
 
 
 @router.post("/{match_id}/ball-calls", status_code=201)
@@ -148,7 +150,7 @@ async def leaderboard(r: LiveMatch, user: OptionalUser, game: Literal["overs", "
     me = next((x for x in rows if user and x["userId"] == user.id), None)
     if user and not me:
         me = next(iter(await predictions.leaderboard(r.id, game=game, round_no=round_no, user_id=user.id)), None)
-    return {"leaderboard": rows, "me": me}
+    return {"leaderboard": rows, "me": me, "model": r.state.model_record()}
 
 
 async def member_room(code: str, user, match_id: str) -> Room:

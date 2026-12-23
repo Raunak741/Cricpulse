@@ -9,7 +9,7 @@ import httpx
 import pytest
 import websockets
 from conftest import Fan, Server, database_url
-from sqlalchemy import func, inspect, select, text
+from sqlalchemy import Column, Integer, MetaData, String, Table, event, func, inspect, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -149,6 +149,8 @@ def test_after_logging_out_a_page_hears_nothing_more_from_private_rooms(server, 
 def memory(monkeypatch):
     """An empty database in memory, and a way to run something in it."""
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
+    for name in ("connect", "begin"):  # real transactions, as in the app: SQLite would otherwise keep half of a failed change
+        event.listen(engine.sync_engine, name, getattr(db, f"_{name}"))
     make = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(accounts, "WriteSession", make)
     monkeypatch.setattr(migrations, "engine", engine)
@@ -170,8 +172,10 @@ def test_what_nobody_sees_any_more_is_deleted(memory):
             s.add(Match(id="demo"))
             for name, email, age in (("old guest", None, 9), ("new guest", None, 5), ("member", "m@example.com", 400)):
                 s.add(User(id=name, name=name, email=email, created_at=now - age * day))
+                await s.flush()  # the database insists on foreign keys
                 s.add_all([Prediction(user_id=name, match_id="demo", round=1, innings=1, over=1, bucket="0-5"), BallCall(user_id=name, match_id="demo", seq=1, outcome="4")])
             s.add_all([Room(id="shared", code="AAAAAA", name="x", match_id="demo", owner_id="old guest"), Room(id="alone", code="BBBBBB", name="x", match_id="demo", owner_id="old guest"), Room(id="other", code="CCCCCC", name="x", match_id="demo", owner_id="member")])
+            await s.flush()
             s.add_all(RoomMember(room_id=r, user_id=u) for r, u in (("shared", "old guest"), ("shared", "new guest"), ("shared", "member"), ("alone", "old guest"), ("other", "member"), ("other", "old guest")))
             for i, (room, user, hours) in enumerate(((None, "member", 5), (None, "member", 7), ("other", "member", 24 * 6), ("other", "member", 24 * 8), ("other", "old guest", 1), ("alone", "old guest", 1)), 1):
                 s.add(ChatMessage(id=i, match_id="demo", room_id=room, user_id=user, name=user, text="hi", created_at=now - hours * accounts.HOUR))
@@ -186,60 +190,75 @@ def test_what_nobody_sees_any_more_is_deleted(memory):
     assert messages == [1, 3] and owner in ("member", "new guest")
 
 
-OLD_USERS = "CREATE TABLE users (id VARCHAR(32) NOT NULL PRIMARY KEY, email VARCHAR(254) UNIQUE, name VARCHAR(40) NOT NULL, password_hash VARCHAR(200), role VARCHAR(10) NOT NULL, created_at BIGINT NOT NULL)"
+# As the first live version made them. The tables between, such as rooms, did not change since.
+OLD = ("CREATE TABLE users (id VARCHAR(32) NOT NULL PRIMARY KEY, email VARCHAR(254) UNIQUE, name VARCHAR(40) NOT NULL, password_hash VARCHAR(200), role VARCHAR(10) NOT NULL, created_at BIGINT NOT NULL)",
+       "CREATE TABLE matches (id VARCHAR(40) NOT NULL PRIMARY KEY, last_seq INTEGER NOT NULL, open_round INTEGER NOT NULL, open_innings INTEGER NOT NULL, open_over INTEGER NOT NULL, leader_id VARCHAR(32), leader_until FLOAT NOT NULL, speed FLOAT NOT NULL)",
+       "CREATE TABLE predictions (id SERIAL PRIMARY KEY, user_id VARCHAR(32) NOT NULL REFERENCES users (id), match_id VARCHAR(40) NOT NULL REFERENCES matches (id), round INTEGER NOT NULL, innings INTEGER NOT NULL, over INTEGER NOT NULL, "
+       "bucket VARCHAR(5) NOT NULL, status VARCHAR(8) NOT NULL, points INTEGER NOT NULL, runs INTEGER, created_at BIGINT NOT NULL, CONSTRAINT one_prediction_per_over UNIQUE (user_id, match_id, round, innings, over))",
+       "INSERT INTO matches VALUES ('demo', 0, 1, 1, 1, NULL, 0, 1)",
+       "INSERT INTO users VALUES ('u1', 'raju@example.com', 'Raju', '{hash}', 'fan', 1)",
+       "INSERT INTO predictions (user_id, match_id, round, innings, over, bucket, status, points, runs, created_at) VALUES ('u1', 'demo', 0, 1, 1, '11+', 'settled', 10, 14, 1)")
 
 
 def test_an_older_database_is_brought_up_to_date_and_keeps_its_fans(tmp_path):
-    """Exactly what happens at the first start of this version on the live database, on SQLite and on Postgres."""
-    path, raju = tmp_path / "old.db", f"INSERT INTO users VALUES ('u1', 'raju@example.com', 'Raju', '{_hasher.hash('password123')}', 'fan', 1)"
-    url = database_url(path)
+    """Exactly what happens at the first start of a new version on the live database, on SQLite and on Postgres."""
+    path = tmp_path / "old.db"
+    url, old = database_url(path), [s.format(hash=_hasher.hash("password123")) if "{hash}" in s else s for s in OLD]
     if url.startswith("sqlite"):
         c = sqlite3.connect(path)
-        c.execute(OLD_USERS)
-        c.execute(raju)
+        for statement in old:
+            c.execute(statement.replace("SERIAL PRIMARY KEY", "INTEGER PRIMARY KEY AUTOINCREMENT"))
         c.commit()
         c.close()
     else:
-        async def old():
+        async def make():
             c = await asyncpg.connect(url)
-            await c.execute(OLD_USERS)
-            await c.execute(raju)
+            for statement in old:
+                await c.execute(statement)
             await c.close()
-        asyncio.run(old())
+        asyncio.run(make())
     for _ in range(2):  # the second start finds nothing to do
         s = Server(path)
         try:
             r = httpx.post(s.url + "/api/auth/login", json={"email": "raju@example.com", "password": "password123"})
             assert r.status_code == 200 and r.json()["user"]["name"] == "Raju"
-            assert signed(s.url, r.json()["token"]).post("/api/auth/recovery-code", json={"password": "password123"}).status_code == 200
+            raju = signed(s.url, r.json()["token"])
+            assert raju.post("/api/auth/recovery-code", json={"password": "password123"}).status_code == 200
+            mine = raju.get(M + "/predictions/me").json()
+            assert (mine["standing"]["points"], mine["predictions"][0]["model"], mine["versus"]) == (10, None, None), "an old prediction counts, but not against a model that was not there"
         finally:
             s.stop()
 
 
-def test_the_steps_lead_to_the_same_table_as_the_models(memory, monkeypatch):
-    """Otherwise a new database and an old one would slowly become two different things."""
+def test_whatever_is_missing_is_added_and_the_result_is_what_the_models_say(memory):
+    """From a database without one of the tables, too: that one is made new and complete, and must not be given its columns twice."""
+    def columns(c):
+        return {(t, k["name"], str(k["type"]), k["nullable"]) for t in inspect(c).get_table_names() for k in inspect(c).get_columns(t)}
+
     async def work(make):
         async with migrations.engine.begin() as c:
-            built = await c.run_sync(lambda x: {(k["name"], str(k["type"]), k["nullable"]) for k in inspect(x).get_columns("users")})
-            await c.execute(text("DROP TABLE users"))
-            await c.execute(text(OLD_USERS))
-        await migrations.migrate()
-        async with migrations.engine.begin() as c:
-            return built, await c.run_sync(lambda x: {(k["name"], str(k["type"]), k["nullable"]) for k in inspect(x).get_columns("users")})
-    built, stepped = memory(work)
-    assert built == stepped
-
-
-def test_a_step_that_fails_leaves_the_database_as_it_was(memory, monkeypatch):
-    async def work(make):
-        async with migrations.engine.begin() as c:
-            await c.execute(text("DROP TABLE users"))
-            await c.execute(text(OLD_USERS))
-        good = migrations.STEPS
-        monkeypatch.setattr(migrations, "STEPS", (*good, "ALTER TABLE no_such_table ADD COLUMN x INTEGER"))
-        with pytest.raises(Exception, match="no_such_table"):
+            built = await c.run_sync(columns)
+        for missing in ((), ("predictions",)):
+            async with migrations.engine.begin() as c:
+                await c.run_sync(Base.metadata.drop_all)
+                for statement in OLD[:3]:
+                    if not any(f"TABLE {t} " in statement for t in missing):
+                        await c.execute(text(statement.replace("SERIAL PRIMARY KEY", "INTEGER NOT NULL PRIMARY KEY")))
             await migrations.migrate()
-        monkeypatch.setattr(migrations, "STEPS", good)
+            await migrations.migrate()
+            async with migrations.engine.begin() as c:
+                assert await c.run_sync(columns) == built
+    memory(work)
+
+
+def test_a_column_that_cannot_be_added_stops_the_start_and_changes_nothing(memory, monkeypatch):
+    models = MetaData()
+    Table("users", models, Column("id", String(32), primary_key=True), Column("fine", Integer), Column("must", Integer, nullable=False))
+    monkeypatch.setattr(migrations, "Base", type("Models", (), {"metadata": models}))
+
+    async def work(make):
+        with pytest.raises(RuntimeError, match=r"users\.must"):
+            await migrations.migrate()
         async with migrations.engine.begin() as c:
-            return (await c.execute(text("SELECT count(*) FROM kv WHERE key = 'schema'"))).scalar()
-    assert memory(work) == 0
+            return {k["name"] for k in await c.run_sync(lambda x: inspect(x).get_columns("users"))}
+    assert not {"fine", "must"} & memory(work)

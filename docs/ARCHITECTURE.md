@@ -69,13 +69,13 @@ Every ball is saved together with a line from the templates ([COMMENTARY.md](COM
 
 **Free limits decide who does what.** Most of the commentary is many calls that nobody waits for, so it goes to Gemma 4, whose free limit is the highest. Chat needs a verdict and no words, so it goes to a decision model, which answers four yes/no questions with probabilities. Questions about the match get Flash-Lite. On a day that has used it up, the rules answer what they know, and Gemma takes the odd ones: a few a minute with a shortened list of facts, because its free limit counts words and commentary needs its share. Innings summaries are few, so they go to the bigger Flash models, whose 20 free requests a day would not last for anything else. Gemma is often overloaded, so a failed call is tried again after 5 seconds. What commentary may take from the quick models is an allowance kept in the database, so a server that wakes up ten times a day does not start it afresh.
 
-**A second company is a spare, not a first choice.** With a Groq key, the second model to be asked is always Groq's, because when one of Google's is down the others often are too. It takes over chat, questions, summaries and borrowed commentary, even if Google only hangs. It does not go first: in December 2026 its free plan allows 100 requests a day per model, where the decision model that judges chat allows 10,000. It also counts words by the minute, so it is sent the short list of facts. OpenRouter's free router, 50 requests a day, comes last.
+**A second company is a spare, not a first choice.** With a Groq key (one key, two writers with a limit each), the second model to be asked is always Groq's, because when one of Google's is down the others often are too. It takes over chat, questions, summaries and borrowed commentary, even if Google only hangs. It does not go first: in December 2026 its free plan allows 100 requests a day per model, where the decision model that judges chat allows 10,000. It also counts words by the minute, so it is sent the short list of facts. OpenRouter's free router, 50 requests a day, comes last.
 
 | Job | First | Then |
 |---|---|---|
 | Chat | `gemini-decision-2` | Groq, other Gemini models, OpenRouter, the word list |
 | Questions | `gemini-3.5-flash-lite` | Groq, other Gemini models, OpenRouter, rules |
-| Commentary, newest balls, somebody looking | `gemini-3.1-flash-lite` | Groq's large model, `gemini-3.5-flash-lite`, OpenRouter |
+| Commentary, newest balls, somebody looking | `gemini-3.1-flash-lite` | Groq's `qwen3.8-27b` and `gpt-oss-120b`, `gemini-3.5-flash-lite`, OpenRouter |
 | Commentary, everything else | `gemma-4-26b-a4b-it` | The template line stands all along |
 | Innings summary | `gemini-3.8-flash` | Groq, other Gemini models, OpenRouter, rules |
 
@@ -85,15 +85,19 @@ Every ball is saved together with a line from the templates ([COMMENTARY.md](COM
 
 Models are raced, not queued. If the first fails, or has not answered in a second, the next is asked too and the first good answer wins. After 4 seconds the rules answer instead. Each model has its own circuit breaker: a busy one rests for seconds, a 429 is obeyed for as long as it asks, a refused key is left alone, and one request that was too long or came out garbled counts for nothing.
 
-## The win chance (`cricket/engine.py`)
+## The forecasts (`cricket/forecast.py`)
 
-It is made from runs, balls and wickets left, and nothing else: how many runs a side in this position is likely to add, how far such forecasts tend to miss, and what is needed. The ten numbers in it were fitted to 4,000 simulated matches and tested on 4,000 others:
+**The win chance** is made from runs, balls and wickets left, and nothing else: how many runs a side in this position is likely to add, how far such forecasts tend to miss, and what is needed. The ten numbers in it were fitted to 4,000 simulated matches and tested on 4,000 others:
 
 | In a chase, where it says | 4% | 15% | 25% | 35% | 45% | 55% | 65% | 75% | 85% | 95% |
 |---|---|---|---|---|---|---|---|---|---|---|
 | the side goes on to win | 4% | 15% | 26% | 36% | 45% | 56% | 67% | 76% | 87% | 96% |
 
-In the first innings it is within 5 points. Before, the numbers were guesses, and where it gave a chasing side 45%, that side won 54 of 100. More runs, balls or wickets in hand never lower the chance, which a test checks. `python scripts/win_model.py` repeats the measurement on new matches, and `--fit` the search for the numbers. It knows this simulator, not real cricket: for real matches the same script would need real scorecards.
+In the first innings it is within 6 points. Before, the numbers were guesses, and where it gave a chasing side 45%, that side won 54 of 100. More runs, balls or wickets in hand never lower the chance, which a test checks.
+
+**The model to beat** predicts every over, like a fan: from the phase of the innings, the wickets lost and, in a chase, the rate that is needed. It makes its pick when the over opens, at the first ball of the over before; a fan may wait five balls longer and see more. In 3,000 matches it earns 6.17 points an over. Always saying 6–10 earns 5.93, guessing 4.77. Its pick is stored beside the fan's and shown only after the fan has picked, and the two are compared only on overs that both predicted, so nobody is ahead just for having played more. It is not on the leaderboard, which is for people. A first visitor, alone with the demo match, has somebody to play against, and nobody has to be made up.
+
+`python scripts/forecast.py` repeats these measurements on new matches, and `--fit` the search for the numbers. They know this simulator, not real cricket: for real matches the same script would need real scorecards.
 
 ## Real matches
 
@@ -121,7 +125,7 @@ The page `/privacy` tells fans what is stored, for how long, and that chat and q
 
 ## Changing the database (`migrations.py`)
 
-New tables are made from the models at start-up. A change to a table that exists is also a step in a numbered list. An older database takes the steps it has not had, in one transaction with the number it has reached, before the server answers its first request; a lock lets one server do it while the others wait. A test makes sure that an old database and a new one end up the same. There is no tool such as Alembic behind it: with a handful of changes, one page of code that everybody can read is easier to trust. With many tables and people that would change.
+At start-up the database is compared with the models. Tables that are missing are made, and columns that were added to a model later are added to the table, all in one transaction, before the server answers its first request. A lock lets one server do it while the others wait. So the models are the only place where the shape of the data is written down, and a test starts from the first live version's tables and must end with the same ones as a new database. Renaming, dropping or converting a column is not covered; the first time that is needed is the time for a tool such as Alembic.
 
 ## Known limits
 

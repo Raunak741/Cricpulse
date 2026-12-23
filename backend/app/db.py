@@ -1,6 +1,7 @@
 """Async engine and tables. SQLite out of the box, Postgres when DATABASE_URL says so.
 
-A change to a table that exists already also needs a step in migrations.py.
+A column that is added to a table later reaches older databases by itself (migrations.py), if it has a
+server_default or may be NULL.
 """
 from __future__ import annotations
 
@@ -119,6 +120,10 @@ class Prediction(Base):
     status: Mapped[str] = mapped_column(String(8), default="open")  # open, settled, void
     points: Mapped[int] = mapped_column(Integer, default=0)
     runs: Mapped[int | None] = mapped_column(Integer)
+    # What the model said about the same over, and what that was worth. Kept beside the fan's pick, so that the two are
+    # only ever compared on overs that both played.
+    model_bucket: Mapped[str | None] = mapped_column(String(5))
+    model_points: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[int] = mapped_column(BigInteger, default=now_ms)
 
 

@@ -13,7 +13,8 @@ from itertools import pairwise
 from statistics import median
 from typing import Any
 
-from ..cricket.engine import MAX_BALLS, MAX_OVERS, PAR_SCORE, Ball, Batting, Bowling, Innings, MatchState, expected_runs, overs_text, plural, run_rate, strike_rate
+from ..cricket.engine import Ball, Batting, Bowling, Innings, MatchState, overs_text, plural, run_rate, strike_rate
+from ..cricket.forecast import MAX_BALLS, MAX_OVERS, PAR_SCORE, expected_runs
 from ..cricket.squads import TEAMS
 
 Facts = dict[str, str]

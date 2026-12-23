@@ -238,8 +238,12 @@ class Runner:
     async def _announce_settlement(self, _: Runner, ball: Ball) -> None:
         if ball["overEnd"]:
             await self.publish({"type": "settled", "round": ball["round"], "innings": ball["innings"], "over": ball["over"],
-                                "runs": ball["overRuns"], "bucket": bucket_for(ball["overRuns"]),
+                                "runs": ball["overRuns"], "bucket": bucket_for(ball["overRuns"]), "model": self.state.model_record(),
                                 "leaderboard": await predictions.leaderboard(self.id, limit=20)})
+
+    def model_pick(self, round_no: int, innings: int, over: int) -> str:
+        """The model's prediction. The first over of the next match may be open already, and there is nothing to go by yet."""
+        return self.state.model_pick(innings, over) if round_no == self.state.round else MatchState(self.fixture, round_no).model_pick(innings, over)
 
     async def publish(self, data: dict[str, Any], room_id: str | None = None) -> None:
         await bus.publish({"matchId": self.id, "roomId": room_id, "data": data})

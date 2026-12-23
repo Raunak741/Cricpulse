@@ -1,14 +1,14 @@
 "use client";
 import { Copy, LogOut, SendHorizontal, Trash2, Users } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, message } from "@/lib/api";
 import type { LiveMatch } from "@/hooks/useMatch";
 import { useNewest } from "@/hooks/useNewest";
 import { useSession } from "@/hooks/useSession";
 import { useToast } from "@/hooks/useToast";
-import type { ChatMessage, Room } from "@/types";
+import type { Ball, ChatMessage, Room } from "@/types";
 import { Leaderboard } from "./PredictionCard";
-import { plural, Segmented, Skeleton } from "./ui";
+import { BallBubble, plural, Segmented, Skeleton, surname } from "./ui";
 
 export function WatchRoom({ live }: { live: LiveMatch }) {
   const { session, withSession } = useSession();
@@ -134,7 +134,10 @@ function Chat({ live, room }: { live: LiveMatch; room: string | null }) {
   useEffect(() => { setItems(null); setError(null); void load(); }, [load, live.status === "live"]); // eslint-disable-line -- also refetch after a reconnect
   useEffect(() => { const m = live.chat.incoming; if (m && m.room === room) add(m); }, [live.chat.incoming, room]);
   useEffect(() => { const gone = live.chat.removed; if (gone) removed.current.add(gone); if (gone) setItems((x) => x?.filter((m) => m.id !== gone) ?? x); }, [live.chat.removed]);
-  useEffect(() => { if (stick.current) list.current?.scrollTo({ top: list.current.scrollHeight }); }, [items]);
+  // Between the messages, the moments they are about. They come from the balls this page has anyway.
+  const moments = useMemo(() => live.balls.filter((b) => b.isWicket || b.isSix || b.inningsEnd).slice(-8), [live.balls]);
+  const feed = useMemo(() => [...(items ?? []).map((m) => ({ at: m.at, m, b: null })), ...moments.map((b) => ({ at: b.at, m: null, b }))].sort((x, y) => x.at - y.at), [items, moments]);
+  useEffect(() => { if (stick.current) list.current?.scrollTo({ top: list.current.scrollHeight }); }, [feed]);
 
   const send = (e: FormEvent) => {
     e.preventDefault();
@@ -154,13 +157,13 @@ function Chat({ live, room }: { live: LiveMatch; room: string | null }) {
       <div ref={list} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }} className={`scroll h-80 px-4 py-3 ${room ? "" : "mt-3 border-t border-line"}`} role="log" aria-label="Messages" tabIndex={0}>
         {failed ? <p className="pt-24 text-center text-sm text-muted">Chat didn't load. <button className="font-semibold text-ink underline" onClick={() => void load()}>Try again</button></p>
         : !items ? <div className="space-y-3">{[40, 60, 50].map((w) => <Skeleton key={w} className="h-9" />)}</div>
-        : items.length === 0 ? <p className="pt-24 text-center text-sm text-muted">{room ? "Just you so far. Share the code above to bring people in." : "Quiet in here. Say something about that last ball."}</p>
-        : <ul className="space-y-2.5">{items.map((m) => (
+        : <><ul className="space-y-2.5">{feed.map(({ m, b }) => (b ? <Moment key={`ball ${b.seq}`} b={b} /> :
             <li key={m.id} className="group flex gap-2 text-sm leading-snug">
               <p className="min-w-0 flex-1 break-words"><b className={m.userId === session?.user.id ? "text-sky" : "text-muted"}>{m.name}</b> <span className="ml-1">{m.text}</span></p>
               {session?.user.role === "admin" && <button aria-label={`Remove message from ${m.name}`} className="text-muted hover:text-coral" onClick={() => void api(`/api/matches/${id}/chat/${m.id}`, { method: "DELETE", token }).catch(() => null)}><Trash2 className="size-4" /></button>}
             </li>
-          ))}</ul>}
+          ))}</ul>
+          {items.length === 0 && <p className={`text-center text-sm text-muted ${moments.length ? "pb-2 pt-6" : "pt-24"}`}>{room ? "Just you so far. Share the code above to bring people in." : moments.length ? "Nobody has said a word yet. What did you make of that?" : "Quiet in here. Say something about that last ball."}</p>}</>}
       </div>
       <form onSubmit={send} className="border-t border-line p-3">
         <div className="flex gap-2">
@@ -173,4 +176,10 @@ function Chat({ live, room }: { live: LiveMatch; room: string | null }) {
       </form>
     </>
   );
+}
+
+/** Hidden from screen readers, which hear it from the match itself. */
+function Moment({ b }: { b: Ball }) {
+  const said = b.inningsEnd ? `${b.battingTeam} ${b.score.runs}/${b.score.wickets}. ${b.result?.text ?? "Innings over"}` : b.isWicket ? `${surname(b.wicket!.player)} ${b.wicket!.how}, ${b.wicket!.runs} (${b.wicket!.balls})` : `Six by ${surname(b.batter)} off ${surname(b.bowler)}`;
+  return <li aria-hidden className="flex items-center gap-2.5 text-[13px] text-muted"><BallBubble symbol={b.symbol} small /><span className="min-w-0 flex-1 truncate">{said}</span><span className="num text-xs">{b.label}</span></li>;
 }

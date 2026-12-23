@@ -4,7 +4,8 @@ import random
 
 import pytest
 
-from app.cricket.engine import MAX_BALLS, MatchState, bucket_for, expected_runs, points_for
+from app.cricket.engine import MAX_BALLS, MatchState, bucket_for
+from app.cricket.forecast import expected_runs, points_for
 from app.cricket.simulator import next_delivery
 from app.cricket.squads import FIXTURES, TEAMS
 

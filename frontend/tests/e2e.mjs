@@ -109,7 +109,9 @@ async function predictions() {
   const c = await context(), p = await open(c);
   // The reply that lists our picks is slow, as on a bad network. It must not wipe out the newer pick.
   await p.route("**/predictions/me", async (r) => { const res = await r.fetch(); await new Promise((x) => setTimeout(x, 500)); await r.fulfill({ response: res }); });
-  const ranges = p.getByRole("group", { name: /Runs in over/ }).getByRole("button");
+  const ranges = p.getByRole("group", { name: /Runs in over/ }).getByRole("button"), card = p.locator("section[aria-labelledby=predict-title]");
+  note(await card.getByText(/The model has made its pick/).isVisible() && !await card.getByText(/The model says/).count(), "the model's pick is a secret until the fan has picked");
+  await card.getByText(/Locks in [3-6] balls/).waitFor({ timeout: 25_000 });  // an over that starts while we join would lock the pick
   await ranges.first().click();
   await join(p, "Test One");
   await p.getByText(/You're in with|you said/).first().waitFor({ timeout: 8000 });
@@ -121,6 +123,8 @@ async function predictions() {
   await p.getByText(/Over \d+ went for/).waitFor({ timeout: 50_000 });
   await p.locator("section[aria-label=Leaderboard]").getByText("you", { exact: true }).waitFor({ timeout: 6000 });
   note(true, "the fan hears how the over went, and is on the leaderboard");
+  await card.getByText(/lead the model by|model leads by|Level with the model/).waitFor({ timeout: 8000 });
+  note(await p.locator("section[aria-label=Leaderboard]").getByText("The model to beat").first().isVisible(), "and is compared with the model on the overs both predicted");
 }
 
 async function questions() {

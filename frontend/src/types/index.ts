@@ -43,12 +43,16 @@ export interface RealScores { on: boolean; matches: RealMatch[]; ageSeconds: num
 
 export interface User { id: string; email: string | null; name: string; role: "fan" | "admin"; guest: boolean }
 export interface Session { token: string; user: User }
-export interface Prediction { id: number; round: number; innings: number; over: number; bucket: Bucket; status: "open" | "settled" | "void"; points: number; runs: number | null }
+export interface Prediction { id: number; round: number; innings: number; over: number; bucket: Bucket; status: "open" | "settled" | "void"; points: number; runs: number | null; /** What the model said about the same over. Null for predictions from before there was one. */ model: Bucket | null; modelPoints: number }
+/** A fan against the model, on the overs that both predicted. */
+export interface Versus { overs: number; you: number; model: number }
+/** How the model has done in the match being played. */
+export interface ModelRecord { played: number; correct: number; points: number }
 export interface Standing { rank: number; userId: string; name: string; points: number; played: number; correct: number; accuracy: number; streak: number }
 export interface ChatMessage { id: number; userId: string; name: string; text: string; at: number; room: string | null }
 export interface Room { code: string; name: string; matchId: string; members: number }
 export interface Answer { answer: string; answered: boolean; facts: string[]; source: "ai" | "rules"; asOf: { seq: number; over: string | null } }
-export interface Settled { type: "settled"; round: number; innings: number; over: number; runs: number; bucket: Bucket; leaderboard: Standing[] }
+export interface Settled { type: "settled"; round: number; innings: number; over: number; runs: number; bucket: Bucket; model?: ModelRecord; leaderboard: Standing[] }
 
 export type ServerEvent =
   | Ball | Settled

@@ -1,5 +1,5 @@
 "use client";
-import { Check, Flame, Lock } from "lucide-react";
+import { BrainCircuit, Check, Flame, Lock } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, message } from "@/lib/api";
 import { bucketOf, openOver, pointsFor } from "@/lib/scorecard";
@@ -7,7 +7,7 @@ import type { LiveMatch } from "@/hooks/useMatch";
 import { useNewest } from "@/hooks/useNewest";
 import { useSession } from "@/hooks/useSession";
 import { useToast } from "@/hooks/useToast";
-import type { Bucket, CallOutcome, Prediction, Session, Standing } from "@/types";
+import type { Bucket, CallOutcome, ModelRecord, Prediction, Session, Standing, Versus } from "@/types";
 import { plural, Segmented, Skeleton } from "./ui";
 
 const BUCKETS: { id: Bucket; label: string }[] = [{ id: "0-5", label: "0–5" }, { id: "6-10", label: "6–10" }, { id: "11+", label: "11+" }];
@@ -16,7 +16,7 @@ const say = (b: string) => BUCKETS.find((x) => x.id === b)?.label ?? b;
 const CALLS: { id: CallOutcome; label: string; points: number }[] = [
   { id: "dot", label: "Dot", points: 15 }, { id: "runs", label: "Runs", points: 20 }, { id: "boundary", label: "4 or 6", points: 35 }, { id: "wicket", label: "Wicket", points: 60 },
 ];
-interface Mine { predictions: Prediction[]; standing: Standing | null; callStanding: Standing | null }
+interface Mine { predictions: Prediction[]; standing: Standing | null; callStanding: Standing | null; versus: Versus | null }
 
 export function PredictionCard({ live }: { live: LiveMatch }) {
   const { session, withSession } = useSession();
@@ -56,8 +56,8 @@ export function PredictionCard({ live }: { live: LiveMatch }) {
     checked.current = last?.seq ?? 0;
     const told = ends.flatMap((b) => { const p = mineRef.current?.predictions.find((x) => x.status === "open" && same(x, b)); return p ? [{ p, b }] : []; });
     for (const { p, b } of told) {
-      const points = pointsFor(p.bucket, bucketOf(b.overRuns));
-      toast(`Over ${b.over} went for ${b.overRuns}. You said ${say(p.bucket)}: ${points ? `+${points} points` : "no points this time"}`, points === 10 ? "good" : points ? "plain" : "bad");
+      const points = pointsFor(p.bucket, bucketOf(b.overRuns)), model = p.model && pointsFor(p.model, bucketOf(b.overRuns));
+      toast(`Over ${b.over} went for ${b.overRuns}. You said ${say(p.bucket)}: ${points ? `+${points} points` : "no points this time"}${model === null || model === points ? "" : points > model ? ". You beat the model" : `. The model got ${model}`}`, points === 10 ? "good" : points ? "plain" : "bad");
     }
     if (told.length) void load();
   }, [balls, last, load, toast]);
@@ -72,7 +72,7 @@ export function PredictionCard({ live }: { live: LiveMatch }) {
     try {
       const { prediction } = await api<{ prediction: Prediction }>(`/api/matches/${id}/predictions`, { token: s.token, body: { innings: open.innings, over: open.over, bucket } });
       picks.current++;
-      setMine((m) => ({ standing: m?.standing ?? null, callStanding: m?.callStanding ?? null, predictions: [prediction, ...(m?.predictions ?? []).filter((p) => p.id !== prediction.id)] }));
+      setMine((m) => ({ standing: m?.standing ?? null, callStanding: m?.callStanding ?? null, versus: m?.versus ?? null, predictions: [prediction, ...(m?.predictions ?? []).filter((p) => p.id !== prediction.id)] }));
     } catch (e) {
       setError(e instanceof ApiError && e.status === 409 && !e.message.startsWith("You have") ? `Over ${open.over} has started, so it is locked. Predict the next one` : message(e));
       void load();
@@ -104,7 +104,8 @@ export function PredictionCard({ live }: { live: LiveMatch }) {
         })}
       </div>
       <p className={`mt-3 text-sm ${error ? "text-coral" : "text-muted"}`} role={error ? "alert" : undefined}>
-        {error ?? (chosen ? `You're in with ${say(chosen.bucket)} for over ${chosen.over}. Results land when the over ends.` : "10 points for the right range, 3 if you're one range out. One go per over.")}
+        {error ?? (chosen ? `You're in with ${say(chosen.bucket)} for over ${chosen.over}. ${!chosen.model ? "Results land when the over ends." : chosen.model === chosen.bucket ? "The model says the same." : `The model says ${say(chosen.model)}.`}`
+          : "10 points for the right range, 3 if you're one range out. The model has made its pick, and shows it after yours.")}
       </p>
       {running && <p className="mt-3 rounded-lg bg-raised px-3 py-2.5 text-sm">Over {running.over} now: you said <b className="num">{say(running.bucket)}</b>, and it has gone for <b className="num">{last.overRuns}</b> so far.</p>}
       {done.length > 0 && (
@@ -113,8 +114,27 @@ export function PredictionCard({ live }: { live: LiveMatch }) {
           <ul className="flex gap-1.5">{done.map((p) => <li key={p.id} title={`Over ${p.over}: you said ${say(p.bucket)}, it went for ${p.runs}`} className={`num rounded-md px-2 py-0.5 text-[13px] font-semibold ${p.points === 10 ? "bg-sage/15 text-sage" : p.points ? "bg-amber/15 text-amber" : "bg-raised text-muted"}`}>+{p.points}</li>)}</ul>
         </div>
       )}
+      {mine?.versus && <AgainstTheModel v={mine.versus} />}
       <BallCall live={live} />
     </section>
+  );
+}
+
+/** Points on the overs that both predicted, so nobody is ahead just for having played more. */
+function AgainstTheModel({ v }: { v: Versus }) {
+  const top = Math.max(v.you, v.model, 1), gap = v.you - v.model;
+  return (
+    <div className="mt-5 border-t border-line pt-4">
+      <h3 className="text-[15px] font-semibold">{gap > 0 ? `You lead the model by ${gap}` : gap < 0 ? `The model leads by ${-gap}` : "Level with the model"}</h3>
+      <dl className="mt-2.5 grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1.5 text-sm">
+        {([["You", v.you, "bg-amber"], ["The model", v.model, "bg-indigo"]] as const).map(([who, points, colour]) => (
+          <div key={who} className="contents"><dt className="text-muted">{who}</dt>
+            <dd aria-hidden className="h-2 overflow-hidden rounded-full bg-raised"><div className={`h-full rounded-full transition-[width] duration-500 ${colour}`} style={{ width: `${(100 * points) / top}%` }} /></dd>
+            <dd className="num text-right font-bold">{points}</dd></div>
+        ))}
+      </dl>
+      <p className="mt-2 text-xs text-muted">Points on the {plural(v.overs, "over")} you both predicted. It picks as soon as an over opens; you may wait until it starts.</p>
+    </div>
   );
 }
 
@@ -169,6 +189,7 @@ export function Leaderboard({ live, room }: { live: LiveMatch; room?: string }) 
   const [game, setGame] = useState<"overs" | "balls">("overs");
   const [rows, setRows] = useState<Standing[] | null>(null);
   const [me, setMe] = useState<Standing | null>(null);
+  const [model, setModel] = useState<ModelRecord>();  // a server from before there was a model does not send it
   const [failed, setFailed] = useState(false);
   const id = live.match?.id, token = session?.token;
 
@@ -177,8 +198,8 @@ export function Leaderboard({ live, room }: { live: LiveMatch; room?: string }) 
     if (!id) return;
     const newest = begin();
     try {
-      const r = await api<{ leaderboard: Standing[]; me: Standing | null }>(`/api/matches/${id}/leaderboard?limit=20&game=${game}${room ? `&room=${room}` : ""}`, { token });
-      if (newest()) { setRows(r.leaderboard); setMe(r.me); setFailed(false); }
+      const r = await api<{ leaderboard: Standing[]; me: Standing | null; model?: ModelRecord }>(`/api/matches/${id}/leaderboard?limit=20&game=${game}${room ? `&room=${room}` : ""}`, { token });
+      if (newest()) { setRows(r.leaderboard); setMe(r.me); setModel(r.model); setFailed(false); }
     } catch { if (newest()) setFailed(true); }
   }, [id, game, room, token, begin]);
   useEffect(() => { setRows(null); void load(); }, [load]);
@@ -186,6 +207,7 @@ export function Leaderboard({ live, room }: { live: LiveMatch; room?: string }) 
   // The public table arrives with each settled over. Only fans who are playing ask for their own row.
   useEffect(() => {
     if (!live.settled) return;
+    setModel(live.settled.model);
     if (game === "overs" && !room) setRows(live.settled.leaderboard);
     if (!token) return;
     const t = setTimeout(() => void load(), 300 + Math.random() * 1500);
@@ -201,12 +223,17 @@ export function Leaderboard({ live, room }: { live: LiveMatch; room?: string }) 
       </div>
       {failed && !rows ? <p className="px-4 pb-5 text-sm text-muted">The leaderboard didn't load. <button className="font-semibold text-ink underline" onClick={() => void load()}>Try again</button></p>
       : !rows ? <div className="space-y-2 px-4 pb-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-10" />)}</div>
-      : rows.length === 0 ? <p className="px-4 pb-6 pt-2 text-sm text-muted">Nobody has scored yet. {game === "overs" ? "Predict the next over and the top spot is yours." : "Call a ball to open the table."}</p>
+      : rows.length === 0 ? <p className="px-4 pb-4 pt-2 text-sm text-muted">Nobody has scored yet. {game === "overs" ? "Predict the next over and the top spot is yours." : "Call a ball to open the table."}</p>
       : (
         <ol className="pb-2">
           {rows.slice(0, 10).map((r) => <Row key={r.userId} r={r} me={r.userId === session?.user.id} />)}
           {me && !mineShown && <><li aria-hidden className="mx-4 border-t border-dashed border-line" /><Row r={me} me /></>}
         </ol>
+      )}
+      {game === "overs" && model && model.played > 0 && (
+        <p className="flex items-center gap-3 border-t border-line px-4 py-3 text-sm text-muted"><BrainCircuit aria-hidden className="size-4 w-7 shrink-0 text-indigo" />
+          <span className="min-w-0 flex-1"><b className="font-semibold text-ink">The model to beat</b><span className="num block text-xs">{Math.round((100 * model.correct) / model.played)}% right of {plural(model.played, "over")} in this match</span></span>
+          <span className="num text-lg font-bold text-ink">{model.points}</span></p>
       )}
     </section>
   );

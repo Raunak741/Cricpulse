@@ -1,6 +1,7 @@
 """Over predictions (the scored game) and ball calls (the quick one)."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import HTTPException
@@ -8,7 +9,8 @@ from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from ..config import settings
-from ..cricket.engine import BUCKETS, Ball, bucket_for, points_for
+from ..cricket.engine import Ball, bucket_for
+from ..cricket.forecast import BUCKETS, points_for
 from ..cricket.squads import FIXTURES
 from ..db import BallCall, Match, Prediction, RoomMember, Session, User, WriteSession, now_ms
 
@@ -23,14 +25,15 @@ def call_for(ball: Ball) -> str:
     return "runs" if ball["runs"] else "dot"
 
 
-async def place(user: User, match_id: str, innings: int, over: int, bucket: str) -> dict[str, Any]:
+async def place(user: User, match_id: str, innings: int, over: int, bucket: str, model: Callable[[int], str]) -> dict[str, Any]:
     """The match row says which over is open. Reading it under a lock means the ball
-    that starts the over and a last-moment prediction can never both succeed."""
+    that starts the over and a last-moment prediction can never both succeed.
+    `model` gives the model's pick for this over in a round. It was fixed when the over opened."""
     async with WriteSession() as s:
         m = (await s.execute(select(Match).where(Match.id == match_id).with_for_update(read=True))).scalar_one()
         if (innings, over) != (m.open_innings, m.open_over):
             raise HTTPException(409, f"That over is locked or not open yet. Open now: innings {m.open_innings}, over {m.open_over}")
-        p = Prediction(user_id=user.id, match_id=match_id, round=m.open_round, innings=innings, over=over, bucket=bucket)
+        p = Prediction(user_id=user.id, match_id=match_id, round=m.open_round, innings=innings, over=over, bucket=bucket, model_bucket=model(m.open_round))
         s.add(p)
         try:
             await s.commit()
@@ -59,7 +62,8 @@ async def settle(s, ball: Ball) -> None:
         actual = bucket_for(ball["overRuns"])
         await s.execute(update(Prediction).where(*where_round, Prediction.over == ball["over"]).values(
             status="settled", runs=ball["overRuns"],
-            points=case({b: points_for(b, actual) for b in BUCKETS}, value=Prediction.bucket, else_=0)))
+            points=case(worth := {b: points_for(b, actual) for b in BUCKETS}, value=Prediction.bucket, else_=0),
+            model_points=case(worth, value=Prediction.model_bucket, else_=0)))
     if ball["inningsEnd"]:
         await s.execute(update(Prediction).where(*where_round, Prediction.over > ball["over"]).values(status="void"))
     actual_call = call_for(ball)
@@ -115,6 +119,14 @@ async def mine(user_id: str, match_id: str, limit: int = 30) -> list[dict[str, A
     return [as_dict(p) for p in rows]
 
 
+async def versus(user_id: str, match_id: str) -> dict[str, int] | None:
+    """A fan against the model, on the overs that both predicted. All time, not only this match."""
+    async with Session() as s:
+        overs, you, model = (await s.execute(select(func.count(), func.sum(Prediction.points), func.sum(Prediction.model_points)).where(
+            Prediction.user_id == user_id, Prediction.match_id == match_id, Prediction.status == "settled", Prediction.model_bucket.is_not(None)))).one()
+    return {"overs": overs, "you": int(you), "model": int(model)} if overs else None
+
+
 def as_dict(p: Prediction) -> dict[str, Any]:
     return {"id": p.id, "round": p.round, "innings": p.innings, "over": p.over, "bucket": p.bucket,
-            "status": p.status, "points": p.points, "runs": p.runs}
+            "status": p.status, "points": p.points, "runs": p.runs, "model": p.model_bucket, "modelPoints": p.model_points}

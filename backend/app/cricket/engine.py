@@ -10,30 +10,20 @@ turns it into a *ball*: the delivery plus everything derived from it.
 from __future__ import annotations
 
 import copy
-import math
 import random
 from dataclasses import dataclass, field
-from functools import cache
 from typing import Any
 
+from .forecast import BUCKETS, MAX_BALLS, MAX_OVERS, best_pick, over_chances, points_for, win_probability
 from .squads import TEAMS, Fixture
 
 BALLS_PER_OVER = 6
-MAX_OVERS = 20
-MAX_BALLS = MAX_OVERS * BALLS_PER_OVER
-BUCKETS = ("0-5", "6-10", "11+")
 
 Ball = dict[str, Any]
 
 
 def bucket_for(runs: int) -> str:
     return BUCKETS[0] if runs <= 5 else BUCKETS[1] if runs <= 10 else BUCKETS[2]
-
-
-def points_for(picked: str, actual: str) -> int:
-    """10 for the right bucket, 3 for the one next to it, otherwise 0."""
-    distance = abs(BUCKETS.index(picked) - BUCKETS.index(actual))
-    return {0: 10, 1: 3}.get(distance, 0)
 
 
 def overs_text(balls: int) -> str:
@@ -157,9 +147,27 @@ class MatchState:
             return self.round, inn.number, over
         return (self.round, 2, 1) if inn.number == 1 else (self.round + 1, 1, 1)
 
+    def model_pick(self, innings: int, over: int) -> str:
+        """The model's own prediction for an over of this match, made when fans could first make theirs: at the first
+        ball of the over before. They may wait five balls longer, so they know more."""
+        return self._model_picks().get((innings, over)) or best_pick(over_chances(1, 0, None))
+
+    def _model_picks(self) -> dict[tuple[int, int], str]:
+        picks: dict[tuple[int, int], str] = {}
+        for b in self.balls:
+            if (b["innings"], b["over"] + 1) not in picks:
+                picks[b["innings"], b["over"] + 1] = best_pick(over_chances(b["over"] + 1, b["score"]["wickets"], b["score"]["requiredRate"]))
+        return picks
+
+    def model_record(self) -> dict[str, int]:
+        """How the model has done in this match so far."""
+        picks, first = self._model_picks(), best_pick(over_chances(1, 0, None))
+        points = [points_for(picks.get((i.number, o["over"]), first), bucket_for(o["runs"])) for i in self.innings for o in i.overs if i.done or o["over"] < i.over_number]
+        return {"played": len(points), "correct": points.count(10), "points": sum(points)}
+
     def win_chance(self) -> dict[str, int]:
         inn = self.current
-        p = batting_win_probability(inn)
+        p = win_probability(inn.runs, inn.wickets, 0 if inn.done else inn.balls_left, inn.target)
         if self.result:
             winner = self.result["winner"]
             p = 0.5 if winner is None else float(winner == inn.batting)
@@ -375,34 +383,3 @@ def instant_text(b: Ball, d: dict[str, Any]) -> str:
 def plural(n: int, word: str = "run") -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
-
-# ---- win probability -----------------------------------------------------
-# The numbers were fitted to 4,000 simulated matches and tested on 4,000 others, by scripts/win_model.py. Where it says
-# 45%, the side goes on to win 45 or 46 of 100 matches. Before, they were guesses, and a chasing side won 54 of 100.
-PACE = 1.58, 1.62    # runs a ball for a side with everything to come: batting first, and chasing
-RISE = .33, .38      # how much faster than that it goes at the end
-WICKETS = 1, .97, .94, .89, .83, .75, .63, .52, .28, .1, 0  # what is left of the pace after 0 to 10 wickets
-SPREAD = 18.4        # runs by which a chase of 20 overs tends to miss its forecast
-PAR_SCORE = round(PACE[1] * MAX_BALLS)  # a first innings that both sides would take
-
-
-@cache
-def expected_runs(balls_left: int, wickets: int, chasing: bool = False) -> float:
-    """Runs a side is likely to add. Lost wickets hurt less when few balls remain, the idea behind the DLS tables."""
-    if balls_left <= 0 or wickets >= 10:
-        return 0.0
-    left = balls_left / MAX_BALLS
-    runs = PACE[chasing] * balls_left * WICKETS[wickets] ** (.15 + 1.13 * left) * (1 + RISE[chasing] * (1 - left))
-    return max(runs, expected_runs(balls_left - 1, wickets, chasing))  # an extra ball never hurts, not even the last pair
-
-
-def batting_win_probability(inn: Innings) -> float:
-    """From runs, balls and wickets left, and nothing else."""
-    balls_left = 0 if inn.done else inn.balls_left
-    left = balls_left / MAX_BALLS
-    if inn.target is None:  # at the end of the innings this is exactly the other side's chance before the first ball of the chase
-        margin, spread = inn.runs + 1 + expected_runs(balls_left, inn.wickets) - PACE[1] * MAX_BALLS, SPREAD + 7 * left
-    else:  # the spread follows the root of the runs to come, so that a wasted ball can never help
-        to_come = max(.02, expected_runs(balls_left, inn.wickets, chasing=True))
-        margin, spread = to_come - (inn.target - inn.runs), SPREAD * math.sqrt(to_come / (PACE[1] * MAX_BALLS))
-    return 1 / (1 + math.exp(min(50, -margin / spread)))
