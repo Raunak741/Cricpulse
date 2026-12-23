@@ -33,7 +33,7 @@ def test_every_ball_of_whole_matches_has_all_its_facts(seed):
         ids = set(f)
         for i, text in f.items():
             assert text.endswith((".", "?")) and not re.search(
-                r"None|\.\.|[{}]|  |-\d|\b1 (?:runs|balls|wickets|fours|sixes)\b", text
+                r"None|\.\.|[{}]|  |-\d|\b1 (?:runs|balls|wickets|fours|sixes)\b|\b1 ball are\b|\blast 1 ", text
             ), (i, text)
 
 

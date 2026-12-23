@@ -14,7 +14,18 @@ from itertools import pairwise
 from statistics import median
 from typing import Any
 
-from ..cricket.engine import Ball, Batting, Bowling, Innings, MatchState, overs_text, plural, run_rate, strike_rate
+from ..cricket.engine import (
+    BALLS_PER_OVER,
+    Ball,
+    Batting,
+    Bowling,
+    Innings,
+    MatchState,
+    overs_text,
+    plural,
+    run_rate,
+    strike_rate,
+)
 from ..cricket.forecast import MAX_BALLS, MAX_OVERS, PAR_SCORE, expected_runs
 from ..cricket.squads import TEAMS
 
@@ -24,6 +35,14 @@ QUOTA = 24  # balls one bowler may bowl
 
 def T(code: str) -> str:
     return TEAMS[code].name
+
+
+def _left(balls: int) -> str:
+    return f"{plural(balls, 'ball')} {'is' if balls == 1 else 'are'} left"
+
+
+def _last(n: int, what: str = "ball") -> str:
+    return f"the last {what}" if n == 1 else f"the last {plural(n, what)}"
 
 
 # ---- figures that others use as well ------------------------------------------------
@@ -116,7 +135,7 @@ def _score(st: MatchState) -> Facts:
     f = {
         "score": f"{T(inn.batting)} are {inn.runs}/{inn.wickets} after {overs_text(inn.balls)} overs in innings {inn.number}.",
         "run_rate": f"{T(inn.batting)} are scoring at {sc['runRate']} an over ({plural(inn.runs)} from {overs_text(inn.balls)} overs).",
-        "overs_left": f"{plural(inn.balls_left, 'ball')} are left in {T(inn.batting)}'s innings, with {plural(10 - inn.wickets, 'wicket')} in hand.",
+        "overs_left": f"{_left(inn.balls_left)} in {T(inn.batting)}'s innings, with {plural(10 - inn.wickets, 'wicket')} in hand.",
         "projected": f"With their wickets and balls left, {T(inn.batting)} are on course for about {_projected(inn)}. That is an estimate.",
     }
     left, pace = (
@@ -124,7 +143,7 @@ def _score(st: MatchState) -> Facts:
         _seconds_a_ball(st),
     )
     f["time_left"] = (
-        f"At most {plural(left, 'ball')} are left in this match. At one every {pace:g} seconds that is about {plural(max(1, round(left * pace / 60)), 'minute')}, and the next match starts right after."
+        f"At most {_left(left)} in this match. At one every {pace:g} seconds that is about {plural(max(1, round(left * pace / 60)), 'minute')}, and the next match starts right after."
         if left
         else "This match is over, and the next one starts in a moment."
     )
@@ -187,10 +206,11 @@ def _win(st: MatchState) -> Facts:
     }
     f["turning_point"] = f["win_shift"]
     if recent := win_swings(st, inn.batting, 12):
-        start, end = recent[0][2], recent[-1][3]
+        window = st.balls[-13:]  # the ball before the last twelve, and those
+        start, end = window[0]["win"][inn.batting], window[-1]["win"][inn.batting]
         change, ball, *_ = max(recent, key=lambda x: abs(x[0]))
         move = "held at" if start == end else f"{'rose' if end > start else 'fell'} from {start}% to"
-        f["win_shift"] = f"{T(inn.batting)}'s win chance {move} {end}% over the last {plural(len(recent), 'ball')}." + (
+        f["win_shift"] = f"{T(inn.batting)}'s win chance {move} {end}% over {_last(len(window) - 1)}." + (
             f" The biggest move was {'+' if change > 0 else '−'}{abs(change)} points at {ball['label']}: {ball['text']}."
             if change
             else ""
@@ -242,18 +262,22 @@ def _middle(st: MatchState) -> Facts:
     return f
 
 
+def _finished(i: Innings) -> list[dict[str, Any]]:
+    """The overs with six balls. The last one of a side that is all out may have fewer, and is no "cheapest over"."""
+    return [o for o in i.overs if o["over"] <= i.balls // BALLS_PER_OVER]
+
+
 def _lately(st: MatchState) -> Facts:
-    inn, last, recent = st.current, st.balls[-1], st.balls[-12:]
-    now = inn.overs[-1]
+    inn, last, now = st.current, st.balls[-1], st.current.overs[-1]
+    recent = [b for b in st.balls[-12:] if b["innings"] == last["innings"]]  # the other side's balls are another story
     f = {
         "last_ball": f"Last ball, {last['label']}: {last['text']}.",
         "this_over": f"Over {last['over']} so far: {', '.join(now['balls'])} ({plural(now['runs'])}), bowled by {last['bowler']}.",
-        "last_12_balls": f"The last {plural(len(recent), 'ball')} brought {plural(sum(x['runs'] for x in recent))} and {plural(sum(x['isWicket'] for x in recent), 'wicket')}.",
+        "last_12_balls": f"{_last(len(recent)).capitalize()} brought {plural(sum(x['runs'] for x in recent))} and {plural(sum(x['isWicket'] for x in recent), 'wicket')}.",
         "last_over": f"The first over of {T(inn.batting)}'s innings is still being bowled.",
         "last_wicket": f"{T(inn.batting)} have not lost a wicket yet in this innings.",
     }
-    finished = [o for o in inn.overs if o["over"] < inn.over_number]
-    if finished:
+    if finished := _finished(inn):
         o, rate = finished[-1], run_rate(inn.runs, inn.balls)
         better = T(inn.batting) if o["runs"] >= rate + 2 else T(inn.bowling) if o["runs"] <= rate - 2 else None
         verdict = f"a good one for {better}" if better else "an ordinary one"
@@ -262,7 +286,7 @@ def _lately(st: MatchState) -> Facts:
         )
     five = finished[-5:]
     f["last_5_overs"] = (
-        f"In the last {plural(len(five), 'completed over')} {T(inn.batting)} scored {plural(sum(o['runs'] for o in five))} and lost {plural(sum(o['wickets'] for o in five), 'wicket')}."
+        f"In {_last(len(five), 'completed over')} {T(inn.batting)} scored {plural(sum(o['runs'] for o in five))} and lost {plural(sum(o['wickets'] for o in five), 'wicket')}."
         if five
         else f["last_over"]
     )
@@ -396,7 +420,7 @@ def _overs(i: Innings, running: bool) -> Facts:
         f"{team}'s most productive over was over {big['over']}, {plural(big['runs'])} off {i.bowl[big['bowler']].name}."
     )
     f[f"cheapest_over:{c}"] = f"Not one over of {team}'s innings is finished yet."
-    if finished := [o for o in i.overs if i.done or o["over"] < i.over_number]:
+    if finished := _finished(i):
         small = min(finished, key=lambda o: o["runs"])
         f[f"cheapest_over:{c}"] = (
             f"The over that cost the fewest runs in {team}'s innings was over {small['over']}, {plural(small['runs'])} off {i.bowl[small['bowler']].name}."
@@ -431,7 +455,7 @@ def _players(st: MatchState) -> Facts:
             f[f"bat:{x.id}"] = _batting_line(x, i)
         for x in i.bowl.values():
             f[f"bowl:{x.id}"] = _bowling_line(x, i.bowling)
-            left = "none are left" if x.balls >= QUOTA else f"{plural(QUOTA - x.balls, 'ball')} are left"
+            left = "none are left" if x.balls >= QUOTA else _left(QUOTA - x.balls)
             f[f"quota:{x.id}"] = (
                 f"{x.name} has bowled {overs_text(x.balls)} of the 4 overs a bowler may bowl, so {left}."
             )
