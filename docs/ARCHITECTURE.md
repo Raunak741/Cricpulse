@@ -63,13 +63,22 @@ If an over never happens (all out, target reached, match restarted) its predicti
 
 Every ball is saved together with a line from the templates ([COMMENTARY.md](COMMENTARY.md)), so none can lose it in a restart, and the AI's line replaces it when it arrives. Milestones such as a fifty or a hat-trick are counted by the server and stay beside the AI's words. A ball waits for its AI line until it has one: a failed or incomplete call leaves its balls for the next, up to five tries. One call covers every ball since the last, every 12 seconds while somebody watches and every 40 otherwise.
 
-**Free limits decide who does what.** Commentary is many calls that nobody waits for, so it goes to Gemma 4, whose free limit is the highest. Chat needs a verdict and no words, so it goes to a decision model, which answers four yes/no questions with probabilities. Questions about the match get Flash-Lite. On a day that has used it up, the rules answer what they know, and Gemma takes the odd ones: a few a minute with a shortened list of facts, because its free limit counts words and commentary needs its share. Gemma is often overloaded, so a failed call is tried again after 5 seconds; if an audience has waited 40 seconds, commentary borrows Flash-Lite, within an allowance kept in the database, so a server that wakes up ten times a day does not start its day ten times.
+**Free limits decide who does what.** Commentary is many calls that nobody waits for, so it goes to Gemma 4, whose free limit is the highest. Chat needs a verdict and no words, so it goes to a decision model, which answers four yes/no questions with probabilities. Questions about the match get Flash-Lite. On a day that has used it up, the rules answer what they know, and Gemma takes the odd ones: a few a minute with a shortened list of facts, because its free limit counts words and commentary needs its share. Innings summaries are few, so they go to the bigger Flash models, whose 20 free requests a day would not last for anything else. Gemma is often overloaded, so a failed call is tried again after 5 seconds; if an audience has waited 40 seconds, commentary borrows another model every 30 seconds, within an allowance kept in the database, so a server that wakes up ten times a day does not start its day ten times.
 
-**Questions are shared.** Fans ask the same things at the same moments. The model's choice of facts is kept for five minutes and shared by everybody asking; the sentences, and every number in them, are made afresh each time.
+**A second company is a spare, not a first choice.** With a Groq key, the second model to be asked is always Groq's, because when one of Google's is down the others often are too. It takes over chat, questions, summaries and borrowed commentary, even if Google only hangs. It does not go first: in December 2026 its free plan allows 100 requests a day per model, where the decision model that judges chat allows 10,000. It also counts words by the minute, so it is sent the short list of facts. OpenRouter's free router, 50 requests a day, comes last.
+
+| Job | First | Then |
+|---|---|---|
+| Chat | `gemini-decision-2` | Groq, other Gemini models, OpenRouter, the word list |
+| Questions | `gemini-3.5-flash-lite` | Groq, other Gemini models, OpenRouter, rules |
+| Commentary | `gemma-4-26b-a4b-it` | Groq, Flash-Lite, OpenRouter; the template line stands all along |
+| Innings summary | `gemini-3.8-flash` | Groq, other Gemini models, OpenRouter, rules |
+
+**Questions are shared.** Fans ask the same things. The model's choice of facts is kept for half an hour and shared by everybody asking; the sentences, and every number in them, are made afresh each time. A choice that depends on the moment, such as over 7 for "the over they just finished", is good for one ball only.
 
 **Moderation fails safely.** If the provider's own filter refuses even to show a message to the model, the message is blocked. If no model can judge it within 3 seconds, the message goes out, is judged again after 0, 20, 60, 180 and 600 seconds until there is a verdict, and is taken down should that be no.
 
-Models are raced, not queued. If the first fails, or has not answered in a second, the next is asked too and the first good answer wins. After 4 seconds the rules answer instead. Each model has its own circuit breaker: a busy one rests for seconds, a 429 is obeyed for as long as it asks, and a refused key is left alone.
+Models are raced, not queued. If the first fails, or has not answered in a second, the next is asked too and the first good answer wins. After 4 seconds the rules answer instead. Each model has its own circuit breaker: a busy one rests for seconds, a 429 is obeyed for as long as it asks, a refused key is left alone, and one request that was too long or came out garbled counts for nothing.
 
 ## Real matches
 

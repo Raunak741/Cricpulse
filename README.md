@@ -31,7 +31,7 @@ cp .env.example .env
 
 Two servers with Postgres and Redis: set `JWT_SECRET` in `.env`, run `docker compose up --build`, and open ports 8000 and 8001. `scripts/cluster_check.py` shows that a fan on either is equally well served, also when one is taken away.
 
-**Turn the AI on** by putting `GEMINI_API_KEY`, `GROQ_API_KEY` or `OPENROUTER_API_KEY` in `.env`. Without one, templates write the commentary and rules answer questions. A free Gemini key is enough: each job uses the models whose free limits suit it (Gemma 4 for a line on every ball, Flash-Lite for questions, a decision model for chat).
+**Turn the AI on** by putting `GEMINI_API_KEY`, `GROQ_API_KEY` or `OPENROUTER_API_KEY` in `.env`. Without one, templates write the commentary and rules answer questions. A free Gemini key is enough: each job uses the models whose free limits suit it (Gemma 4 for a line on every ball, Flash-Lite for questions, a decision model for chat, Flash for summaries). A free Groq key beside it keeps chat, questions, summaries and commentary on AI when Google is overloaded ([who does what](docs/ARCHITECTURE.md#ai)).
 
 **Turn real scores on** by putting a free [CricketData.org](https://cricketdata.org/) key in `CRICKET_API_KEY`. Without one, the Real matches page is hidden. The free plan allows 100 requests a day for non-commercial use, so the server makes at most 95 and shares each answer with every fan: about every 5 minutes through a T20, less often when nothing is on.
 

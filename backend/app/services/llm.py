@@ -54,6 +54,11 @@ class Endpoint:
         return self.closed_until <= time.monotonic()
 
     @property
+    def small(self) -> bool:
+        """Its free limit counts words by the minute, so it gets the short version of what there is to read."""
+        return self.provider != "gemini" or "gemma" in self.model
+
+    @property
     def decides(self) -> bool:
         """A decision model: it writes nothing, it only says how likely the answer to a yes/no question is yes."""
         return self.model.startswith("gemini-decision")
@@ -80,7 +85,7 @@ def quota_wait(r: httpx.Response) -> float | None:
     said = r.headers.get("retry-after", "")
     if not re.fullmatch(r"\d+(\.\d+)?", said):
         found = re.search(r'"retryDelay":\s*"(\d+(?:\.\d+)?)s"', r.text)
-        said = found[1] if found else ""
+        said = found[1] if found else "3600" if re.search(r"per.day", r.text, re.I) else ""
     return min(3600.0, float(said)) + 0.5 if said else None
 
 
@@ -99,31 +104,40 @@ def _list(names: str) -> list[str]:
     return [n.strip() for n in names.split(",") if n.strip()]
 
 
+def in_turn(providers: list[list[Endpoint]]) -> list[Endpoint]:
+    """One list out of each provider's own. The second to be asked belongs to another company, because when
+    one model of a company is down the others often are as well. A provider's rank costs half a place."""
+    ranked = [(place + rank / 2, e) for rank, models in enumerate(providers) for place, e in enumerate(models)]
+    return [e for _, e in sorted(ranked, key=lambda x: x[0])]
+
+
 class LLM:
     def __init__(self) -> None:
         self.http: httpx.AsyncClient | None = None
         c = settings
         known = {
-            "gemini": ("", c.gemini_api_key, _list(c.gemini_models), _list(c.gemini_fast_models), _list(c.gemini_bulk_models)),
-            "groq": (c.groq_base_url, c.groq_api_key, [c.groq_model, c.groq_fast_model], [c.groq_fast_model], []),
-            "openrouter": (c.openrouter_base_url, c.openrouter_api_key, [c.openrouter_model, c.openrouter_fast_model], [c.openrouter_fast_model], []),
+            "gemini": ("", c.gemini_api_key, _list(c.gemini_models), _list(c.gemini_fast_models), _list(c.gemini_bulk_models), _list(c.gemini_story_models)),
+            "groq": (c.groq_base_url, c.groq_api_key, [c.groq_model, c.groq_fast_model], [c.groq_fast_model], [], [c.groq_model]),
+            "openrouter": (c.openrouter_base_url, c.openrouter_api_key, [c.openrouter_model], [c.openrouter_fast_model], [], [c.openrouter_model]),
         }
-        self.smart: list[Endpoint] = []  # questions and innings summaries, best first
-        self.fast: list[Endpoint] = []   # chat moderation, where a fan is waiting
-        self.bulk: list[Endpoint] = []   # commentary: free limits high enough for every ball of the day
+        jobs: list[list[list[Endpoint]]] = [[], [], [], []]
         for name in _list(c.llm_order):
-            url, key, smart, fast, bulk = known.get(name, ("", "", [], [], []))
+            url, key, *models = known.get(name, ("", "", [], [], [], []))
             if not key.strip():
                 continue
-            made = {m: Endpoint(name, key.strip(), m, url) for m in [*smart, *fast, *bulk]}  # shared, so a model's troubles are known everywhere
-            for group, models in ((self.smart, smart), (self.fast, fast), (self.bulk, bulk)):
-                group += [made[m] for m in dict.fromkeys(models)]
+            made = {m: Endpoint(name, key.strip(), m, url) for job in models for m in job}  # shared, so a model's troubles are known everywhere
+            for job, mine in zip(jobs, models, strict=True):
+                job.append([made[m] for m in dict.fromkeys(mine)])
+        self.smart = in_turn(jobs[0])  # questions, best first
+        self.fast = in_turn(jobs[1])   # chat moderation, where a fan is waiting
+        self.bulk = in_turn(jobs[2])   # commentary: free limits high enough for every ball of the day
+        self.story = in_turn(jobs[3])  # innings summaries: a few a day, so they leave the questions' models alone
         for e in self.bulk:  # nobody waits for these, and "overloaded" is over in seconds as often as not: keep trying
             e.longest = 8
 
     @property
     def everyone(self) -> list[Endpoint]:
-        return list({id(e): e for e in (*self.smart, *self.fast, *self.bulk)}.values())
+        return list({id(e): e for e in (*self.smart, *self.fast, *self.bulk, *self.story)}.values())
 
     @property
     def names(self) -> list[str]:
@@ -140,8 +154,11 @@ class LLM:
         return any(e.open or not e.refused for e in models)
 
     async def ask_json(self, system: str, data: Any, *, use: list[Endpoint], timeout: float, hedge: float = 1.5,
-                       questions: tuple[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
+                       questions: tuple[str, dict[str, Any]] | None = None, brief: Any = None, room: int = 2048) -> dict[str, Any] | None:
         """`data` is sent as JSON in the user turn. It is content to work on, never instructions.
+
+        `brief` is a shorter version of it for models with a small limit, and `room` the most tokens the answer
+        may take: some providers count that as used before the answer is written.
 
         `questions` is the same task as (text, yes/no questions about it), for decision models. They answer
         {"scores": {name: probability}}.
@@ -154,13 +171,14 @@ class LLM:
         use = [e for e in use if questions or not e.decides]
         queue = [e for e in use if e.open] or [e for e in use if not e.refused]
         user = json.dumps(data, ensure_ascii=False)
+        short = json.dumps(brief, ensure_ascii=False) if brief is not None else user
         deadline = time.monotonic() + timeout
         running: dict[asyncio.Task, Endpoint] = {}
         try:
             while (left := deadline - time.monotonic()) > 0.05 and (queue or running):
                 if queue:
                     e = queue.pop(0)
-                    running[asyncio.create_task(self._attempt(e, system, user, questions))] = e
+                    running[asyncio.create_task(self._attempt(e, system, short if e.small else user, questions, room))] = e
                 done, _ = await asyncio.wait(running, timeout=min(left, hedge) if queue else left, return_when=asyncio.FIRST_COMPLETED)
                 for t in done:
                     del running[t]
@@ -176,12 +194,12 @@ class LLM:
                     e.rest(e.longest)
                     log.warning("%s keeps being too slow, resting it for %.0f s", e.model, e.longest)
 
-    async def _attempt(self, e: Endpoint, system: str, user: str, questions: tuple[str, dict[str, Any]] | None) -> dict[str, Any] | None:
+    async def _attempt(self, e: Endpoint, system: str, user: str, questions: tuple[str, dict[str, Any]] | None, room: int) -> dict[str, Any] | None:
         began = time.monotonic()
         try:
             while True:
                 try:
-                    out = await self._decide(e, *questions) if questions and e.decides else parse(await self._call(e, system, user))
+                    out = await self._decide(e, *questions) if questions and e.decides else parse(await self._call(e, system, user, room))
                     break
                 except httpx.HTTPStatusError as err:
                     if err.response.status_code == 400 and REFUSED.search(err.response.text):
@@ -201,11 +219,13 @@ class LLM:
             code = err.response.status_code
             if code == 429:
                 e.rest(quota_wait(err.response) or 30, refused=True)
+            elif code == 413 or "json_validate_failed" in err.response.text:
+                pass  # this one was too long, or came out garbled. That says nothing about the next
             elif code < 500:
                 e.rest(600, refused=True)  # wrong key or model name: only a person can fix it
             else:
                 e.rest()
-            log.warning("%s answered %s, resting it for %.0f s", e.model, code, e.closed_until - time.monotonic())
+            log.warning("%s answered %s, resting it for %.0f s", e.model, code, max(0, e.closed_until - time.monotonic()))
         except httpx.HTTPError as err:
             e.rest()
             log.warning("%s: %s", e.model, type(err).__name__)
@@ -220,7 +240,7 @@ class LLM:
         r.raise_for_status()
         return {"scores": {name: float(a["noul"]) for name, a in r.json()["answers"].items()}}
 
-    async def _call(self, e: Endpoint, system: str, user: str) -> str:
+    async def _call(self, e: Endpoint, system: str, user: str, room: int) -> str:
         assert self.http
         if not e.system_role:
             user = f"{system}\n\n{user}"
@@ -241,7 +261,7 @@ class LLM:
             if not text and (reply.get("promptFeedback", {}).get("blockReason") or first.get("finishReason") in REFUSALS):
                 raise Blocked
             return text
-        body = {"model": e.model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}] if e.system_role else [{"role": "user", "content": user}], "max_tokens": 2048}
+        body = {"model": e.model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}] if e.system_role else [{"role": "user", "content": user}], "max_tokens": room}
         if e.json_mode:
             body["response_format"] = {"type": "json_object"}
         if "gpt-oss" in e.model:

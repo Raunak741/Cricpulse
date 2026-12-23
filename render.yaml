@@ -21,6 +21,8 @@ services:
         value: "true"
       - key: GEMINI_API_KEY
         sync: false
+      - key: GROQ_API_KEY      # optional: a second AI company for when Google is overloaded
+        sync: false
       - key: CRICKET_API_KEY   # real scores; the page is hidden without it
         sync: false
 databases:

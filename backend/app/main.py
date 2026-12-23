@@ -69,7 +69,7 @@ async def lifespan(_: FastAPI):
     await commentary.allowance.load()
     if llm.everyone:
         tasks.append(asyncio.create_task(llm.report()))
-        log.info("AI models. Questions: %s. Moderation: %s. Commentary: %s", *(", ".join(e.model for e in group) or "none" for group in (llm.smart, llm.fast, llm.bulk)))
+        log.info("AI models. Questions: %s. Moderation: %s. Commentary: %s. Summaries: %s", *(", ".join(e.model for e in group) or "none" for group in (llm.smart, llm.fast, llm.bulk, llm.story)))
     log.info("ready. AI: %s. Events: %s. Real scores: %s", ", ".join(llm.names) or "off, using rules",
              "redis" if bus.redis else "in-process", real_scores.state)
     yield

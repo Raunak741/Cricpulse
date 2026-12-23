@@ -276,9 +276,16 @@ class Pick:
 
 
 PATIENCE = 4  # seconds. A fan, or a test with a 5 second limit, gets the rules' answer when the AI is later than this
-REMEMBER, REMEMBER_REFUSAL = 300, 60  # seconds
-_known: dict[tuple, tuple[float, Pick]] = {}
+REMEMBER, REMEMBER_REFUSAL = 1800, 60  # seconds
+_known: dict[tuple, tuple[float, int | None, Pick]] = {}  # until when, for which ball only, and what
 _asking: dict[tuple, asyncio.Task[Pick | None]] = {}
+
+
+def lasts(fact: str, q: str, words: tuple[tuple[str, str], ...]) -> bool:
+    """Whether this fact will still answer the same question later. "The over they just finished" is over 7 now and
+    over 8 in a minute, so an over or a player that the question does not name is good for this ball only."""
+    kind, *rest = fact.split(":")
+    return bool(OVER.search(q)) if kind == "over" else rest[0] in {k for _, k in words} if kind in ("bat", "bowl") else True
 
 
 class Spare:
@@ -310,11 +317,12 @@ def shortlist(facts: dict[str, str], q: str, words: tuple[tuple[str, str], ...])
 async def _ask_model(key: tuple, question: str, st: MatchState, facts: dict[str, str]) -> Pick | None:
     q = _plain(question)
     words = read(q, st.fixture)
-    use = llm.smart
+    use, short = llm.smart, shortlist(facts, q, words)
     if not llm.worth_a_try(use):
-        use, facts = llm.bulk, shortlist(facts, q, words)
+        use, facts = llm.bulk, short
     unknown = [w for w, kind in words if kind == "unknown"]
-    out = await llm.ask_json(SYSTEM, {"question": question, "unknown_words": unknown, "facts": facts}, use=use, timeout=PATIENCE, hedge=1)
+    ask = {"question": question, "unknown_words": unknown}
+    out = await llm.ask_json(SYSTEM, ask | {"facts": facts}, brief=ask | {"facts": short}, use=use, timeout=PATIENCE, hedge=1, room=600)
     if out is None or out.get("blocked"):
         return None
 
@@ -328,19 +336,19 @@ async def _ask_model(key: tuple, question: str, st: MatchState, facts: dict[str,
         pick = Pick([i for n, i in enumerate(picked) if not any(i.split(":")[0] == j.split(":")[0] and (":" in i) != (":" in j) for j in picked[:n])][:3])
     if len(_known) > 500:
         _known.clear()
-    _known[key] = (time.monotonic() + (REMEMBER if pick.facts else REMEMBER_REFUSAL), pick)
+    _known[key] = (time.monotonic() + (REMEMBER if pick.facts else REMEMBER_REFUSAL), None if all(lasts(i, q, words) for i in pick.facts) else st.last_seq, pick)
     return pick
 
 
 async def choose(question: str, st: MatchState, facts: dict[str, str]) -> Pick | None:
     """Which facts the model picks, none if it finds nothing that answers, None if it did not reply.
 
-    Fans ask the same things at the same moments, so a pick is shared by everybody asking and kept for a
-    few minutes. Only ids are kept. The sentences, and every number in them, are made afresh each time.
+    Fans ask the same things, so a pick is shared by everybody asking and kept for half an hour, also into the
+    next match if the same side bats. Only ids are kept. The sentences, and every number in them, are made afresh each time.
     """
-    key = (st.fixture.id, st.round, st.current.number, st.current.done, " ".join(re.findall(r"\w+", question.lower())))
-    until, pick = _known.get(key, (0.0, Pick([])))
-    if until > time.monotonic() and all(i in facts for i in pick.facts):
+    key = (st.fixture.id, st.current.number, st.current.batting, st.current.done, " ".join(re.findall(r"\w+", question.lower())))
+    until, ball, pick = _known.get(key, (0.0, None, Pick([])))
+    if until > time.monotonic() and ball in (None, st.last_seq) and all(i in facts for i in pick.facts):
         return pick
     if key not in _asking and not llm.worth_a_try(llm.smart) and not spare.take():
         return None

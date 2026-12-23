@@ -30,7 +30,7 @@ def model(monkeypatch):
     """Pretend an LLM is configured and answers with whatever the test sets."""
     box = {}
     ask._known.clear()
-    for group in ("smart", "fast", "bulk"):
+    for group in ("smart", "fast", "bulk", "story"):
         monkeypatch.setattr(llm, group, [Endpoint("fake", "k", "m")])
 
     async def ask_json(system, data, **_):
@@ -111,6 +111,39 @@ def test_a_crowd_asking_the_same_thing_costs_one_call(model):
     first, again, later = asyncio.run(go())
     assert len(calls) == 1 and len({a["answer"] for a in first}) == 1 and first[0]["source"] == "ai"
     assert again["answer"] == facts.build(later)["top_scorer"], "the pick is remembered, the numbers never are"
+
+
+def test_an_answer_about_the_moment_is_not_remembered_past_the_ball(model):
+    """"Describe the over they just finished" kept describing over 7 while they were in over 11."""
+    calls, st = [], match_at(40)
+
+    def reply(data):
+        calls.append(data["question"])
+        over = max((i for i in data["facts"] if i.startswith("over:")), key=lambda i: int(i.split(":")[2]))
+        return {"names": [], "answerable": True, "facts": ["top_scorer" if "shining" in data["question"] else "over:1:3" if "over 3" in data["question"] else over]}
+    model["reply"] = reply
+    for q, calls_wanted in (("describe the over they just finished", 2), ("tell me all about over 3", 1), ("who is shining out there", 1)):
+        calls.clear()
+        now, rng = st, random.Random(3)
+        first, twice = ask_q(q, now), ask_q(q, now)
+        assert first == twice and len(calls) == 1, "a crowd asking on the same ball still costs one call"
+        for _ in range(20):
+            now, _b = now.play(next_delivery(now, rng), at=0)
+        later = ask_q(q, now)
+        assert len(calls) == calls_wanted, q
+        if calls_wanted == 2:
+            assert later["facts"] != first["facts"] == ["over:1:" + str(st.current.over_number)]
+
+
+def test_a_question_is_remembered_into_the_next_match_when_the_same_side_bats(model):
+    calls = []
+    model["reply"] = lambda data: calls.append(1) or {"names": [], "answerable": True, "facts": ["top_scorer"]}
+    for round_no in range(1, 9):
+        st = MatchState(FIXTURES[0], round_no)
+        for _ in range(9):
+            st, _b = st.play(next_delivery(st, random.Random(round_no)), at=0)
+        assert ask_q("who is shining out there", st)["facts"] == ["top_scorer"]
+    assert len(calls) == 2, "once for each side batting first"
 
 
 def test_a_day_that_used_up_the_small_models_still_has_ai_for_odd_questions(monkeypatch):
@@ -466,6 +499,64 @@ def test_models_are_grouped_by_job_and_shared(monkeypatch):
     assert c.fast[0].decides and all(e.model.startswith("gemma-4") for e in c.bulk)
     assert c.bulk[0] in c.fast and c.smart[0] in c.fast, "one breaker per model, whoever asks, and Gemma as the last resort for chat"
     assert {e.key for e in c.everyone} == {"k"} and len(c.everyone) == 7
+
+
+def three_companies(monkeypatch, handler=None):
+    from app.services import llm as module
+    for name in ("gemini", "groq", "openrouter"):
+        monkeypatch.setattr(module.settings, name + "_api_key", name)
+    c = LLM()
+    if handler:
+        c.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return c
+
+
+def test_the_second_to_be_asked_is_another_company(monkeypatch):
+    c = three_companies(monkeypatch)
+    assert [e.provider for e in c.smart[:4]] == [e.provider for e in c.fast[:4]] == ["gemini", "groq", "gemini", "openrouter"]
+    assert [e.provider for e in c.story] == ["gemini", "groq", "gemini", "openrouter", "gemini"] and c.story[0].model == "gemini-3.8-flash"
+    assert {e.provider for e in c.bulk} == {"gemini"}, "a line for every ball is too much for 100 requests a day"
+    assert c.fast[0].decides, "the model with 10,000 free requests a day goes first for chat, not the one with 100"
+    assert all(e.model == "openrouter/free" for e in c.everyone if e.provider == "openrouter"), "a free key cannot pay for any other"
+
+
+@pytest.mark.parametrize("trouble", ["hangs", 503, 429, 500])
+def test_chat_and_questions_still_have_ai_when_all_of_google_is_in_trouble(monkeypatch, trouble):
+    asked = []
+
+    async def handler(req):
+        if "googleapis" in req.url.host:
+            if trouble == "hangs":
+                await asyncio.sleep(20)
+            return httpx.Response(trouble)
+        body = json.loads(req.content)
+        asked.append((req.url.host, body["model"], len(body["messages"][1]["content"]), body["max_tokens"]))
+        chat = "moderate" in body["messages"][0]["content"]
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"allow": False} if chat else {"names": [], "answerable": True, "facts": ["top_scorer"]})}}]})
+    c = three_companies(monkeypatch, handler)
+    monkeypatch.setattr(moderation, "llm", c)
+    monkeypatch.setattr(ask, "llm", c)
+    ask._known.clear()
+    st = match_at(200)
+
+    async def go():
+        t = time.monotonic()
+        verdict, answer = await asyncio.gather(moderation.check("someone should teach you a lesson with a bat"), ask.answer("who has been shining out there", st, None))
+        return verdict, answer, time.monotonic() - t
+    verdict, answer, took = asyncio.run(go())
+    assert verdict == (False, "ai") and answer["source"] == "ai" and answer["facts"] == ["top_scorer"] and took < 2.5
+    assert {h for h, *_ in asked} == {"api.groq.com"}
+    everything = len(json.dumps(facts.build(st)))
+    assert all(size < everything * 0.6 and room <= 600 for _, _, size, room in asked), "8,000 words a minute do not go far"
+
+
+def test_one_request_that_does_not_fit_does_not_bench_a_provider():
+    for reply in (httpx.Response(413, json={"error": {"message": "Request too large"}}), httpx.Response(400, json={"error": {"code": "json_validate_failed", "message": "Failed to generate JSON"}})):
+        c = client(lambda _, r=reply: r, "groq")
+        assert asyncio.run(c.ask_json("s", {}, use=c.fast, timeout=1)) is None and c.fast[0].open
+    c = client(lambda _: httpx.Response(429, json={"error": {"message": "Rate limit exceeded: free-models-per-day"}}), "openrouter")
+    asyncio.run(c.ask_json("s", {}, use=c.fast, timeout=1))
+    assert c.fast[0].closed_until - time.monotonic() > 3500
 
 
 def test_a_model_that_lacks_an_option_is_asked_again_without_it():

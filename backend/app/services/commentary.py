@@ -226,14 +226,14 @@ class Commentator:
     balls waiting for the next one, so coverage does not depend on any single call going well.
     """
     KEEP, BATCH, TRIES, LIVELY = 160, 16, 5, 2  # more than an innings can wait; after two lively tries that failed, a plain true sentence will do
-    AGAIN, OVERDUE = 5, 40  # seconds: until the next try after a failure, and how long an audience is kept waiting for one model
+    AGAIN, OVERDUE, LOAN = 5, 40, 30  # seconds: until the next try after a failure, how long an audience is kept waiting for one model, and between calls to borrowed ones
 
     def __init__(self, runner: Runner) -> None:
         self.runner = runner
         self.waiting: dict[int, tuple[Ball, float]] = {}  # by seq, oldest first, with the time it came in
         self.tries: dict[int, int] = {}
         self.wake = asyncio.Event()
-        self.next_call = 0.0
+        self.next_call = self.next_loan = 0.0
 
     async def add(self, _: Runner, ball: Ball) -> None:
         if settings.commentary_ai == "off" or (settings.commentary_ai == "key" and not engine.line_for(ball, self.runner.state.balls).requires_ai_insight):
@@ -277,14 +277,13 @@ class Commentator:
         batch = [b for b, _ in list(self.waiting.values())[-self.BATCH:]]
         overdue = now - next(iter(self.waiting.values()))[1] > self.OVERDUE
         use, pause = llm.bulk, settings.commentary_every if watching else settings.commentary_every_unwatched
-        if not llm.ready(llm.bulk) or overdue:
-            # Borrow the models that questions and chat live on: sparingly, and only for an audience.
-            others = [e for e in llm.fast if e not in llm.bulk and not e.decides]
-            if watching and overdue and llm.ready(others) and await allowance.take():
-                use = others
-            elif not llm.ready(llm.bulk):
-                self.next_call = now + self.AGAIN
-                return
+        # Borrow the models that questions and chat live on, another company's first: sparingly, and only for an audience.
+        others = [e for e in llm.fast if e not in llm.bulk and not e.decides]
+        if watching and overdue and now >= self.next_loan and llm.ready(others) and await allowance.take():
+            use, self.next_loan = others, now + self.LOAN
+        elif not llm.ready(llm.bulk):
+            self.next_call = now + self.AGAIN
+            return
         self.next_call = now + pause
         simple = {b["seq"] for b in batch if self.tries.get(b["seq"], 0) >= self.LIVELY}
         out = await llm.ask_json(SYSTEM, {"balls": [{k: v for k, v in ball_facts(b).items() if k in TOLD} | ({"tone": "simple"} if b["seq"] in simple else {}) for b in batch]}, use=use, timeout=25, hedge=12)
@@ -384,10 +383,10 @@ async def summarise(runner: Runner, ball: Ball) -> None:
 
 async def _ask_for_summary(runner: Runner, plain: str, options: dict[str, str], ball: Ball) -> tuple[str, list[str]] | None:
     """(headline, ids of 3 highlights) from the AI. Its headline is only used if it says nothing the sentences do not."""
-    use = llm.smart if watched(runner.id) and llm.worth_a_try(llm.smart) else llm.bulk
+    use = llm.story if watched(runner.id) and llm.worth_a_try(llm.story) else llm.bulk
     if not llm.worth_a_try(use):
         return None
-    out = await llm.ask_json(SUMMARY_SYSTEM, {"result": plain, "highlights": options}, use=use, timeout=20, hedge=4) or {}
+    out = await llm.ask_json(SUMMARY_SYSTEM, {"result": plain, "highlights": options}, use=use, timeout=20, hedge=4, room=800) or {}
     picks = list(dict.fromkeys(k for k in out.get("highlights") or [] if isinstance(k, str) and k in options))
     text = out.get("headline")
     if len(picks) < 3 or not isinstance(text, str):

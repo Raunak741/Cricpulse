@@ -88,7 +88,7 @@ def blocked_by_rules(text: str) -> bool:
 
 async def judge(text: str, timeout: float, hedge: float) -> bool | None:
     """The AI's verdict: may this stay? None if it did not come."""
-    out = await llm.ask_json(SYSTEM, {"message": text}, use=llm.fast, timeout=timeout, hedge=hedge, questions=(text, QUESTIONS))
+    out = await llm.ask_json(SYSTEM, {"message": text}, use=llm.fast, timeout=timeout, hedge=hedge, questions=(text, QUESTIONS), room=400)
     if out is None:
         return None
     if out.get("blocked"):  # so foul that the provider would not even show it to the model

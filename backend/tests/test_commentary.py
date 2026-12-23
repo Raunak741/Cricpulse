@@ -122,7 +122,7 @@ def test_when_the_bulk_model_is_down_an_audience_still_gets_ai_lines_from_the_ot
     seqs = desk.run(lambda n, model, balls: httpx.Response(503) if model == "gemma" else fine(n, model, balls))
     borrowed = [t for model, t, _ in desk.asked if model == "small-lite"]
     gaps = [b - a for a, b in zip(borrowed, borrowed[1:], strict=False)]
-    assert min(gaps) >= 10 and len(borrowed) < len(seqs) / 10, "sparingly"
+    assert min(gaps) >= 30 and len(borrowed) <= len(seqs) / 12, "sparingly: a free plan with 100 requests a day has to last"
     assert sum(s in desk.stored for s in seqs[:-20]) / len(seqs[:-20]) > 0.95
 
 
@@ -191,7 +191,7 @@ def test_the_innings_card_goes_out_at_once_and_the_ai_version_replaces_it(databa
         asked.append(use[0].model)
         return next(replies)
     llm = LLM()
-    llm.smart, llm.bulk = [Endpoint("gemini", "k", "small", refused=True, closed_until=1e12)], [Endpoint("gemini", "k", "gemma")]
+    llm.story, llm.bulk = [Endpoint("gemini", "k", "writer", refused=True, closed_until=1e12)], [Endpoint("gemini", "k", "gemma")]
     monkeypatch.setattr(llm, "ask_json", ask_json)
     monkeypatch.setattr(commentary, "llm", llm)
     monkeypatch.setattr(commentary, "watched", lambda _: True)
@@ -208,7 +208,7 @@ def test_the_innings_card_goes_out_at_once_and_the_ai_version_replaces_it(databa
         await commentary.summarise(type("R", (), {"id": "demo", "state": st, "publish": staticmethod(publish)})(), b)
     asyncio.run(go())
     assert [(s["source"], len(s["highlights"])) for s in out] == [("rules", 3), ("ai", 3)] and out[1]["headline"] == "A chase to remember for both sides"
-    assert asked == ["gemma"] * 3, "the small models are used up, so the big one is asked"
+    assert asked == ["gemma"] * 3, "the best writers are used up, so the one for commentary is asked"
 
 
 @pytest.mark.parametrize("winner,headline,fits", [

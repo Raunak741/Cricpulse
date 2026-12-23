@@ -36,14 +36,17 @@ class Settings(BaseSettings):
     # Questions send a whole match along, too much for Gemma's limit of words a minute; the rules stand in for them.
     gemini_models: str = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.8-flash,gemini-3.6-flash"  # questions
     gemini_fast_models: str = "gemini-decision-2,gemini-decision-1,gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemma-4-26b-a4b-it"  # chat moderation
+    gemini_story_models: str = "gemini-3.8-flash,gemini-3.6-flash,gemini-3.5-flash-lite"  # innings summaries: few, so the better writers can take them
     # Not gemma-4-31b-it as well: on a busy evening it answered none of 30 calls in time, and each held up the line for 25 seconds.
     gemini_bulk_models: str = "gemma-4-26b-a4b-it"  # commentary
+    # A second company, for when Google is overloaded or used up. In December 2026 its free plan allows 100 requests a day,
+    # 10 a minute and 8,000 words or so a minute, for each model. That makes it a good spare and a poor first choice.
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
     groq_fast_model: str = "openai/gpt-oss-20b"
     openrouter_api_key: str = ""
-    openrouter_model: str = "google/gemini-3.5-flash-lite"
-    openrouter_fast_model: str = "google/gemini-3.5-flash-lite"
+    openrouter_model: str = "openrouter/free"  # picks a free model by itself; 50 requests a day in all
+    openrouter_fast_model: str = "openrouter/free"
     groq_base_url: str = "https://api.groq.com/openai/v1"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     # Every ball has a line from the templates at once. Whose does the AI replace? "all" is what the assignment asks for,
