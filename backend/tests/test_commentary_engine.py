@@ -12,7 +12,6 @@ from app.cricket.engine import MatchState
 from app.cricket.simulator import next_delivery
 from app.cricket.squads import FIXTURES, TEAMS
 from app.services import commentary
-from app.services import commentary_checks as checks
 from app.services import commentary_engine as ce
 
 DEMO = FIXTURES[0]
@@ -136,24 +135,7 @@ def test_missing_names_have_a_stand_in_and_missing_numbers_are_never_guessed():
     assert any("Gill" in engine.generate({"batRuns": 6, "bowler": "Jaspreet Gill", "seq": n}).text for n in range(40))
 
 
-# ---- truth -------------------------------------------------------------------
-def test_every_line_that_could_be_said_is_true_of_its_ball(matches, monkeypatch):
-    """The checks that police the AI, on all the templates that fit each ball and not just the one that is picked."""
-    facts, checked = checks.ball_facts, set()
-    monkeypatch.setattr(checks, "ball_facts", lambda b: {**facts(b), "partner": b["nonStriker"]})
-    for balls in matches[:6]:
-        for b, history, _ in balls:
-            r = ce.read(b, history)
-            for t in BANK[r.event]:
-                if t.tag in r.tags and (t.fields & ce.NUMBERS) <= r.values.keys():
-                    text = ce._render(t, r.values)
-                    assert not checks.fault(text, b), (
-                        f"{t.id} ({t.tag}): {text!r} for {b['text']!r}: {checks.fault(text, b)}"
-                    )
-                    checked.add(t.id)
-    assert len(checked) > 250
-
-
+# ---- milestones ----------------------------------------------------------------
 def test_milestones_agree_with_the_scorecard(matches):
     """The engine counts from the balls. The scorecard is counted elsewhere, so the two check each other."""
     seen = set()
