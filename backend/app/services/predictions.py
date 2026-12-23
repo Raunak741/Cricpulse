@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import case, func, or_, select, update
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from ..config import settings
@@ -107,7 +107,8 @@ async def leaderboard(
     user_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Joining as a guest takes one tap, so the public table would fill up with names nobody uses any more.
-    A guest who has not played for a day is left out until the next go. Fans with an account always count."""
+    A guest who has not played for 12 hours is left out until the next go. Fans with an account always count, but not
+    one with an address at example.com. Nobody can have such an address: that is a test, and it is treated as a guest."""
     t = Prediction if game == "overs" else BallCall
     if game == "overs":
         lately = func.max(Prediction.created_at) > now_ms() - settings.guests_for * 1000
@@ -139,7 +140,8 @@ async def leaderboard(
         totals, User.name, func.rank().over(order_by=(totals.c.points.desc(), totals.c.correct.desc())).label("rank")
     ).join(User, User.id == totals.c.user_id)
     if not room_id:  # friends in a private room see each other for good
-        ranked = ranked.where(or_(User.password_hash.is_not(None), totals.c.lately, User.id == user_id))
+        regular = and_(User.password_hash.is_not(None), User.email.not_like("%@example.com"))
+        ranked = ranked.where(or_(regular, totals.c.lately, User.id == user_id))
     ranked = ranked.subquery()
     q = select(ranked).order_by(ranked.c.rank, ranked.c.since)
     q = q.where(ranked.c.user_id == user_id) if user_id else q.limit(limit)

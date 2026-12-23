@@ -96,7 +96,7 @@ Errors are `{ "error": "..." }`. Send `Authorization: Bearer <token>`. Interacti
 | `GET /api/matches/:id/scorecard` | |
 | `WS /ws?matchId=<id>&since=<seq>` | Missed balls in order, then live. `since=0` is the whole match being played, without `since` it is live only |
 | `POST /api/matches/:id/predictions` | `{ innings, over, bucket }`. 409 if locked, not open yet or already made. The answer includes what [the model](docs/ARCHITECTURE.md#the-forecasts-cricketforecastpy) picked |
-| `GET /api/matches/:id/leaderboard` | `?scope=round` for this match only, `?room=CODE`, `?game=balls`. A guest who has not played for a day is left out until the next go |
+| `GET /api/matches/:id/leaderboard` | `?scope=round` for this match only, `?room=CODE`, `?game=balls`. A guest who has not played for 12 hours is left out until the next go, and so is an account with an address at example.com, which only a test can have |
 | `POST /api/matches/:id/chat` | `{ text, room? }`. 429 over the limit, 422 if blocked |
 | `POST /api/matches/:id/ask` | `{ question }` gives `{ answer, answered, facts, source }` |
 | `POST /api/matches/:id/simulate` | Admin. Empty body bowls a ball; or `{ action, outcome?, speed? }` |

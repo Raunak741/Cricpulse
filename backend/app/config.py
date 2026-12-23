@@ -35,7 +35,7 @@ class Settings(BaseSettings):
 
     ball_speed: float = Field(1.0, gt=0)  # 2 = twice as fast; tests use a large number
     keep_rounds: int = Field(4, ge=2)  # full matches kept in the database, per fixture
-    guests_for: int = 24 * 3600  # seconds a guest without an account stays on the public leaderboard after playing
+    guests_for: int = 12 * 3600  # seconds a guest without an account stays on the public leaderboard after playing
     replay_rounds: int = Field(2, ge=1)  # the newest of those, also held in memory for instant replay
 
     llm_order: str = "gemini,groq,openrouter"  # first configured provider that answers wins

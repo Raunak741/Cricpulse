@@ -70,12 +70,9 @@ def test_nobody_can_sign_up_as_admin(server):
         json={"email": f"x{time.time_ns()}@example.com", "password": "password123", "name": "Eve", "role": "admin"},
     )
     assert r.json()["user"]["role"] == "fan"
-    assert (
-        httpx.post(
-            server.url + "/api/matches/demo/simulate", headers={"Authorization": "Bearer " + r.json()["token"]}
-        ).status_code
-        == 403
-    )
+    eve = httpx.Client(base_url=server.url, headers={"Authorization": "Bearer " + r.json()["token"]}, timeout=20)
+    assert eve.post("/api/matches/demo/simulate").status_code == 403
+    assert eve.post("/api/auth/delete-account", json={"password": "password123"}).status_code == 200
 
 
 def test_simulate_is_admin_only(server, fan, admin):

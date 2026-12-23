@@ -39,14 +39,15 @@ def test_an_idle_guest_leaves_the_public_table_and_is_back_after_the_next_go(tmp
             time.sleep(0.1)
 
     try:
-        regular = Fan(s.url, "Regular").http
+        regular, test = Fan(s.url, "Regular", at="fans.example.org").http, Fan(s.url).http
         token = httpx.post(s.url + "/api/auth/guest", json={"name": "Passing by"}).json()["token"]
         guest = httpx.Client(base_url=s.url, headers={"Authorization": f"Bearer {token}"}, timeout=20)
         room = guest.post("/api/rooms", json={"name": "Friends", "matchId": "demo"}).json()["room"]["code"]
-        play(guest, regular)
-        assert set(table()) == {"Passing by", "Regular"}
+        play(guest, regular, test)
+        assert set(table()) == {"Passing by", "Regular", "Test fan"}
         until(lambda: table() == ["Regular"])
         assert guest.get(M + "/leaderboard").json()["me"]["name"] == "Passing by", "the points are not lost"
+        assert test.get(M + "/leaderboard").json()["me"]["name"] == "Test fan", "an account of a test is like a guest"
         assert table(guest, room=room) == ["Passing by"], "friends still see each other"
         play(guest)
         assert set(table()) == {"Passing by", "Regular"}

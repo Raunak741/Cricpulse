@@ -110,13 +110,28 @@ def server(tmp_path_factory, request):
     s.stop()
 
 
+MADE = []  # every account that the tests have made
+
+
 class Fan:
-    def __init__(self, url: str, name: str = "Test fan"):
-        self.email, self.password = f"{uuid.uuid4().hex[:12]}@example.com", "password123"
+    """A fan with an account. Nobody can have an address at example.com, so the app knows it for a test's."""
+
+    def __init__(self, url: str, name: str = "Test fan", at: str = "example.com"):
+        self.email, self.password = f"{uuid.uuid4().hex[:12]}@{at}", "password123"
         r = httpx.post(url + "/api/auth/signup", json={"email": self.email, "password": self.password, "name": name})
         assert r.status_code == 201, r.text
         self.token, self.user = r.json()["token"], r.json()["user"]
         self.http = httpx.Client(base_url=url, headers={"Authorization": f"Bearer {self.token}"}, timeout=10)
+        MADE.append(self)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def nothing_left_behind():
+    """On a deployment the accounts of the tests are deleted when they are done. Servers of our own go with their database."""
+    yield
+    if os.environ.get("BASE_URL"):
+        for f in MADE:
+            f.http.post("/api/auth/delete-account", json={"password": f.password}, timeout=60)
 
 
 @pytest.fixture
