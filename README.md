@@ -60,7 +60,8 @@ sh backend/run_tests.sh                                   # rules, contract, sec
 cd frontend && python tests/make_fixture.py && npm test   # browser scorecard against the server's, reconnect logic
 npm run e2e -- http://127.0.0.1:8000                      # a fan's whole visit in a real browser (BROWSER_CHANNEL=chrome uses yours)
 python scripts/load_test.py http://localhost:8000 --clients 50 --seconds 30            # add --from-start to join from the first ball, or more servers
-python scripts/ai_check.py https://your-app               # more than 240 questions, chat and commentary, with the live AI
+python scripts/rush_test.py http://localhost:8000         # 50 people sign up, predict, chat and ask at the same moment, while 50 watch
+python scripts/ai_check.py https://your-app               # more than 250 questions, chat and commentary, with the live AI
 python scripts/commentary_check.py https://your-app       # faults in the AI's lines, and 40 of them to read yourself
 python scripts/forecast.py                                # plays 4,000 matches: does a win chance of 45% mean 45 of 100?
 BASE_URL=https://your-app pytest backend/tests/test_contract.py                        # the contract, against a deployment

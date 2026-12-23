@@ -100,7 +100,9 @@ def test_rules_answer_when_the_model_fails(model):
         ("how many wickets has gill taken", "bowl:ind10"),
         ("what was the turning point", "turning_point"),
         ("how many extras", "extras:{bat}"),
-        ("highest partnership", "best_partnership:{bat}"),
+        ("highest partnership", "best_partnership"),
+        ("highest partnership in this innings for Australia", "best_partnership:AUS"),
+        ("who got out first", "first_wicket"),
         ("how many wickets have fallen?", "wickets:{bat}"),
     ],
 )
@@ -109,6 +111,25 @@ def test_rules_route_common_questions(q, fact):
     assert st.current.number == 2
     f = facts.build(st)
     assert ask.by_rules(q, st, f)[:1] == [fact.replace("{bat}", st.current.batting)]
+
+
+def test_a_question_that_names_no_side_is_about_both():
+    """In the chase a fan was told of the best stand of the side batting, 81, although the other side had one of 89."""
+    st = match_at(170)
+    f = facts.build(st)
+    for q, kind in (
+        ("How many dot balls have there been?", "dots"),
+        ("how many wides so far", "extras"),
+        ("how many wides were bowled", "extras"),
+        ("How many sixes have been hit?", "boundaries"),
+        ("what was the powerplay score", "powerplay"),
+    ):
+        assert ask.by_rules(q, st, f) == [f"{kind}:AUS", f"{kind}:IND"], q
+        assert ask.by_rules(q + " in this innings", st, f) == [f"{kind}:AUS"], q
+        assert ask.by_rules(q + " for India", st, f)[0] in (f"{kind}:IND", "gave:IND"), q
+    st = match_at(60)
+    assert ask.by_rules("How many dot balls have there been?", st, facts.build(st)) == ["dots:IND"]
+    assert ask.by_rules("how many wides did India bowl", st, facts.build(st)) == ["gave:IND"]
 
 
 @pytest.mark.parametrize("balls", [1, 2, 8, 40, 125, 170, 220, 400])

@@ -19,7 +19,9 @@ from .config import settings
 from .db import Session, User
 
 EMAIL = re.compile(r"[^@\s\x00-\x20\x7f]{1,64}@[^@\s.\x00-\x20\x7f]+(\.[^@\s.\x00-\x20\x7f]+)+")
-_hasher = PasswordHasher(time_cost=2, memory_cost=19_456, parallelism=1)  # OWASP minimum for Argon2id
+# Of the settings for Argon2id that OWASP calls equally strong, the one with the least memory. It is also the fastest, by
+# a quarter: 50 people who sign up at once wait for each other. An older hash carries its own settings and stays valid.
+_hasher = PasswordHasher(time_cost=5, memory_cost=7_168, parallelism=1)
 _DUMMY = _hasher.hash("no such account")
 
 

@@ -36,8 +36,18 @@ def left(balls):
     return f"{many(balls, 'ball')} {'is' if balls == 1 else 'are'} left"
 
 
+def overs_to_go(balls):
+    if balls < 12:
+        return left(balls)
+    return f"{overs(balls).removesuffix('.0')} overs ({balls} balls) are left"
+
+
 def last(balls):
     return "the last ball" if balls == 1 else f"the last {balls} balls"
+
+
+def fall(w):
+    return f"{w['player']}, {w['how']}, at {w['at']['score']['runs']}/1 in over {w['at']['label']}"
 
 
 class Side:
@@ -115,17 +125,28 @@ def test_the_innings(seed):
             extra = Counter()
             for b in s.balls:
                 extra[b["extraType"]] += b["extras"]
-            assert f[f"extras:{s.bat}"] == (
-                f"{s.name} have been given {many(sum(extra.values()), 'extra')}: {many(extra['wide'], 'wide')}, "
+            given = (
+                f"{many(sum(extra.values()), 'extra')}: {many(extra['wide'], 'wide')}, "
                 f"{many(extra['noball'], 'no-ball')}, {many(extra['bye'], 'bye')} and {many(extra['legbye'], 'leg bye')}."
             )
-            falls = ", ".join(
-                f"{w['at']['score']['runs']}/{i} ({w['player']}, {w['at']['label']})" for i, w in enumerate(s.falls, 1)
+            assert f[f"extras:{s.bat}"] == f"{s.name}'s total includes {given}"
+            assert f[f"gave:{s.bowl}"] == f"{s.other}'s bowlers have given away {given}"
+            falls = [
+                f"{w['at']['score']['runs']}/{i} ({w['player']} {w['how']}, {w['at']['label']})"
+                for i, w in enumerate(s.falls, 1)
+            ]
+            lost = f"{s.name} have lost {many(len(falls), 'wicket')}{': ' * bool(falls)}{', '.join(falls)}."
+            assert f[f"wickets:{s.bat}"] == lost
+            assert f[f"first_wicket:{s.bat}"] == (
+                f"{s.name}'s first wicket was {fall(s.falls[0])}." if falls else f"{s.name} have not lost a wicket yet."
             )
-            assert (
-                f[f"wickets:{s.bat}"]
-                == f"{s.name} have lost {many(len(s.falls), 'wicket')}{': ' * bool(falls)}{falls}."
-            )
+            got = {}
+            for b in s.balls:
+                for mark in range(50, 301, 50):
+                    if sum(x["runs"] for x in s.balls if x["seq"] <= b["seq"]) >= mark:
+                        got.setdefault(mark, sum(x["isLegal"] for x in s.balls if x["seq"] <= b["seq"]))
+            told = re.findall(r"(\d+) after (\d+\.\d) overs \((\d+) balls\)", f[f"marks:{s.bat}"])
+            assert {int(m): (o, int(n)) for m, o, n in told} == {m: (overs(n), n) for m, n in got.items()}
             how = Counter(w["kind"] for w in s.falls)
             assert dict(
                 (kind, int(n)) for n, kind in re.findall(r"(\d+) ([a-z ]+?)(?=,|\.)", f[f"ways_out:{s.bat}"])
@@ -339,7 +360,7 @@ def test_where_the_match_stands(seed):
         minutes = many(max(1, round(to_come * pace / 60)), "minute")
         assert not to_come or f"At one every {pace:g} seconds that is about {minutes}, and" in f["time_left"]
         assert (
-            f["overs_left"].startswith(f"{left(120 - s.legal)} in {s.name}'s innings, with ")
+            f["overs_left"].startswith(f"{overs_to_go(120 - s.legal)} in {s.name}'s innings, with ")
             and f"{many(10 - len(s.falls), 'wicket')} in hand" in f["overs_left"]
         )
         assert f"({many(s.runs, 'run')} from {overs(s.legal)} overs)" in f["run_rate"]
@@ -512,3 +533,46 @@ def test_the_match_before():
     assert "previous_match" not in facts.build(st) and "previous_match" not in facts.build(
         st, over | {"round": st.round}
     )
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_the_whole_match(seed):
+    """What is said to a fan who names no side: the highest, the dearest, the cheapest and the first of both innings."""
+    for st, sides in matches([seed]):
+        f = facts.build(st)
+        stands = []
+        for s in sides:
+            ends = [w["at"]["seq"] for w in s.falls]
+            stands += [
+                sum(b["runs"] for b in s.balls if sum(e < b["seq"] for e in ends) == n) for n in range(len(ends) + 1)
+            ]
+        assert f" of the match is {many(max(stands), 'run')} between " in f["best_partnership"] or not max(stands)
+        cost = {(s.name, n): sum(b["runs"] for b in o) for s in sides for n, o in s.over.items()}
+        full = {(s.name, n): cost[s.name, n] for s in sides for n in s.full}
+        for fact, word, those, best in (
+            ("biggest_over", "most expensive", cost, max),
+            ("cheapest_over", "cheapest", full, min),
+        ):
+            if not those:
+                assert f[fact] == "Not one over of this match is finished yet."
+                continue
+            said = re.fullmatch(
+                rf"The {word} over of the match was over (\d+) of (.*)'s innings, (\d+) runs? off .*\.", f[fact]
+            )
+            assert those[said[2], int(said[1])] == int(said[3]) == best(those.values())
+        first = next((s for s in sides if s.falls), None)
+        assert f["first_wicket"] == (
+            f"The first wicket of the match was {fall(first.falls[0])}, when {first.name} were batting."
+            if first
+            else "No wicket has fallen in this match yet."
+        )
+        for kind, key in (("four", "isFour"), ("six", "isSix")):
+            b = next((b for b in st.balls if b[key]), None)
+            assert (
+                f"The first {kind} of the match was hit by {b['batter']} off {b['bowler']} at {b['label']}."
+                if b
+                else f"Nobody has hit a {kind} in this match yet."
+            ) in f["first_boundary"]
+        assert f["toss"].endswith(f"{sides[0].name} bat first.") or f["toss"] == (
+            f"{sides[0].name} won the toss and chose to bat first."
+        )

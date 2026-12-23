@@ -73,3 +73,26 @@ jobs:
       - run: python scripts/cluster_check.py http://localhost:8000 http://localhost:8001 --stop "docker compose stop app-1"
       - run: docker compose logs --tail 40
         if: failure()
+
+  # The same image, once, as weak as Render's free plan, and fifty people who do everything at the same moment.
+  weak:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_HOST_AUTH_METHOD: trust }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: "backend/requirements*" }
+      - run: pip install -r backend/requirements-dev.txt
+      - run: docker build -q -t cricpulse .
+      - run: >
+          docker run -d --name weak --cpus 0.15 --memory 512m --network host
+          -e DATABASE_URL=postgresql://postgres@127.0.0.1:5432/postgres
+          -e JWT_SECRET=only-for-this-run-0123456789abcdef cricpulse
+      - run: python scripts/rush_test.py http://127.0.0.1:8000 --starting
+      - run: docker logs --tail 40 weak
+        if: failure()

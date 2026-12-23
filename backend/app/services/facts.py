@@ -41,6 +41,11 @@ def _left(balls: int) -> str:
     return f"{plural(balls, 'ball')} {'is' if balls == 1 else 'are'} left"
 
 
+def _overs_left(balls: int) -> str:
+    whole, rest = divmod(balls, BALLS_PER_OVER)
+    return f"{overs_text(balls) if rest else whole} overs ({balls} balls) are left" if whole > 1 else _left(balls)
+
+
 def _last(n: int, what: str = "ball") -> str:
     return f"the last {what}" if n == 1 else f"the last {plural(n, what)}"
 
@@ -119,7 +124,8 @@ def _about(st: MatchState, previous: dict[str, Any] | None) -> Facts:
     fx = st.fixture
     f = {
         "teams": f"This is {T(fx.home)} against {T(fx.away)}, a simulated 20-over match at {fx.venue}.",
-        "toss": f"{T(st.toss['winner'])} won the toss and chose to {st.toss['decision']}.",
+        "toss": f"{T(st.toss['winner'])} won the toss and chose to "
+        + ("bat first." if st.toss["decision"] == "bat" else f"bowl, so {T(st.innings[0].batting)} bat first."),
     }
     if previous and previous["round"] != st.round:
         made = " and ".join(f"{T(i['battingTeam'])} made {i['runs']}/{i['wickets']}" for i in previous["innings"])
@@ -135,7 +141,7 @@ def _score(st: MatchState) -> Facts:
     f = {
         "score": f"{T(inn.batting)} are {inn.runs}/{inn.wickets} after {overs_text(inn.balls)} overs in innings {inn.number}.",
         "run_rate": f"{T(inn.batting)} are scoring at {sc['runRate']} an over ({plural(inn.runs)} from {overs_text(inn.balls)} overs).",
-        "overs_left": f"{_left(inn.balls_left)} in {T(inn.batting)}'s innings, with {plural(10 - inn.wickets, 'wicket')} in hand.",
+        "overs_left": f"{_overs_left(inn.balls_left)} in {T(inn.batting)}'s innings, with {plural(10 - inn.wickets, 'wicket')} in hand.",
         "projected": f"With their wickets and balls left, {T(inn.batting)} are on course for about {_projected(inn)}. That is an estimate.",
     }
     left, pace = (
@@ -316,11 +322,11 @@ def _lately(st: MatchState) -> Facts:
 def _sides(st: MatchState) -> Facts:
     f: Facts = {}
     for i in st.innings:
-        f |= _totals(i) | _stands(i) | _overs(i, running=i is st.current)
+        f |= _totals(i) | _stands(i) | _overs(i, running=i is st.current) | _marks(st, i)
     if len(st.innings) == 1:  # nobody has seen the other side yet
         bat, bowl = st.current.batting, st.current.bowling
         f[f"top_scorer:{bowl}"] = f"{T(bowl)} have not batted yet in this match."
-        f[f"top_bowler:{bat}"] = f"{T(bat)} have not bowled yet in this match."
+        f[f"top_bowler:{bat}"] = f[f"gave:{bat}"] = f"{T(bat)} have not bowled yet in this match."
     return f
 
 
@@ -349,7 +355,8 @@ def _ways_out(i: Innings) -> str:
 def _totals(i: Innings) -> Facts:
     c, team, top, e = i.batting, T(i.batting), _top(i), i.extras
     fours, sixes = sum(x.fours for x in i.bat.values()), sum(x.sixes for x in i.bat.values())
-    falls = ": " + ", ".join(f"{w['runs']}/{w['wicket']} ({w['player']}, {w['over']})" for w in i.fow) if i.fow else ""
+    fell = [f"{w['runs']}/{w['wicket']} ({w['player']} {i.bat[w['playerId']].out}, {w['over']})" for w in i.fow]
+    given = f"{plural(sum(e.values()), 'extra')}: {plural(e['wide'], 'wide')}, {plural(e['noball'], 'no-ball')}, {plural(e['bye'], 'bye')} and {plural(e['legbye'], 'leg bye')}."
     waiting = [p.name for p in TEAMS[c].players if p.id not in i.bat]
     best = _best_bowler(i)
     dots = sum(x.dots for x in i.bat.values())
@@ -358,10 +365,14 @@ def _totals(i: Innings) -> Facts:
         if top.runs
         else f"Nobody has scored a run for {team} yet.",
         f"top_bowler:{i.bowling}": f"{T(i.bowling)}'s best bowler is {best.name} with {best.wickets}/{best.runs} in {overs_text(best.balls)} overs.",
-        f"extras:{c}": f"{team} have been given {plural(sum(e.values()), 'extra')}: {plural(e['wide'], 'wide')}, {plural(e['noball'], 'no-ball')}, {plural(e['bye'], 'bye')} and {plural(e['legbye'], 'leg bye')}.",
+        f"extras:{c}": f"{team}'s total includes {given}",
+        f"gave:{i.bowling}": f"{T(i.bowling)}'s bowlers have given away {given}",
         f"boundaries:{c}": f"{team} have hit {plural(fours, 'four')} and {_sixes(sixes)}: {4 * fours + 6 * sixes} of their {plural(i.runs)}.",
         f"dots:{c}": f"{team}'s batters have faced {plural(dots, 'dot ball')} so far, out of {plural(sum(x.balls for x in i.bat.values()), 'ball')}.",
-        f"wickets:{c}": f"{team} have lost {plural(i.wickets, 'wicket')}{falls}.",
+        f"wickets:{c}": f"{team} have lost {plural(i.wickets, 'wicket')}{': ' * bool(fell)}{', '.join(fell)}.",
+        f"first_wicket:{c}": f"{team}'s first wicket was {_fell(i)}."
+        if i.fow
+        else f"{team} have not lost a wicket yet.",
         f"yet_to_bat:{c}": f"Still to bat for {team}: {', '.join(waiting)}."
         if waiting and not i.done
         else f"Nobody is left to bat for {team} in this innings.",
@@ -369,6 +380,23 @@ def _totals(i: Innings) -> Facts:
         f"attack:{i.bowling}": f"{T(i.bowling)}'s bowling: "
         + ", ".join(f"{b.name} {b.wickets}/{b.runs} ({overs_text(b.balls)})" for b in i.bowl.values())
         + ".",
+    }
+
+
+def _fell(i: Innings) -> str:
+    w = i.fow[0]
+    return f"{w['player']}, {i.bat[w['playerId']].out}, at {w['runs']}/1 in over {w['over']}"
+
+
+def _marks(st: MatchState, i: Innings) -> Facts:
+    """When a side got to 50, 100 and so on."""
+    scores = [b["score"] for b in st.balls if b["innings"] == i.number]
+    at = [(mark, next((s for s in scores if s["runs"] >= mark), None)) for mark in range(50, 301, 50)]
+    told = [f"{mark} after {s['overs']} overs ({s['balls']} balls)" for mark, s in at if s]
+    return {
+        f"marks:{i.batting}": f"{T(i.batting)} reached {', '.join(told[:-1])}{' and ' * (len(told) > 1)}{told[-1]}."
+        if told
+        else f"{T(i.batting)} {'did not reach 50' if i.done else 'have not reached 50 yet'}."
     }
 
 
@@ -513,6 +541,41 @@ def _best(st: MatchState) -> Facts:
     return f
 
 
+def _of_the_match(st: MatchState) -> Facts:
+    """For a question that names no side: the highest, the most expensive and the first of both innings."""
+    stand, side = max(((p, i) for i in st.innings for p in i.partnerships), key=lambda x: x[0]["runs"])
+    big, bat = max(((o, i) for i in st.innings for o in i.overs), key=lambda x: x[0]["runs"])
+    done = [(o, i) for i in st.innings for o in _finished(i)]
+    fell = next((i for i in st.innings if i.fow), None)
+    hits = {
+        kind: next((f"{b['batter']} off {b['bowler']} at {b['label']}" for b in st.balls if b[key]), None)
+        for kind, key in (("four", "isFour"), ("six", "isSix"))
+    }
+    f = {
+        "best_partnership": f"The highest partnership of the match is {plural(stand['runs'])} between "
+        f"{' and '.join(side.bat[x].name for x in stand['batters'])} for {T(side.batting)}."
+        if stand["runs"]
+        else "No pair has scored together in this match yet.",
+        "biggest_over": f"The most expensive over of the match was over {big['over']} of {T(bat.batting)}'s innings, "
+        f"{plural(big['runs'])} off {bat.bowl[big['bowler']].name}.",
+        "cheapest_over": "Not one over of this match is finished yet.",
+        "first_wicket": f"The first wicket of the match was {_fell(fell)}, when {T(fell.batting)} were batting."
+        if fell
+        else "No wicket has fallen in this match yet.",
+        "first_boundary": " ".join(
+            f"The first {kind} of the match was hit by {who}." if who else f"Nobody has hit a {kind} in this match yet."
+            for kind, who in hits.items()
+        ),
+    }
+    if done:
+        small, i = min(done, key=lambda x: x[0]["runs"])
+        f["cheapest_over"] = (
+            f"The cheapest over of the match was over {small['over']} of {T(i.batting)}'s innings, "
+            f"{plural(small['runs'])} off {i.bowl[small['bowler']].name}."
+        )
+    return f
+
+
 def _balls_to_fifty(st: MatchState) -> dict[str, int]:
     """Player -> balls faced for the first fifty runs."""
     runs, faced, reached = Counter[str](), Counter[str](), {}
@@ -603,6 +666,7 @@ PARTS: tuple[Callable[[MatchState], Facts], ...] = (
     _sides,
     _players,
     _best,
+    _of_the_match,
     _rare,
     _summary,
 )

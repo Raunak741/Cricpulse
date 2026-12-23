@@ -121,7 +121,7 @@ async def change(user_id: str, **new: Any) -> User:
 @router.post("/signup", **answers(SignedIn, 409, 429, status=201))
 async def signup(body: Signup, request: Request, me: OptionalUser) -> dict:
     """A new account. With a guest's token, the guest becomes the account and keeps the points."""
-    await enforce(f"signup:{client_ip(request)}", 200, 600, "Too many sign-ups from here. Try again in a few minutes")
+    await enforce(f"signup:{client_ip(request)}", 500, 600, "Too many sign-ups from here. Try again in a few minutes")
     hashed = await hash_password(body.password)
     async with WriteSession() as s:
         user = await s.get(User, me.id) if me and me.email is None else None
@@ -151,7 +151,7 @@ async def login(body: Login, request: Request) -> dict:
 @router.post("/guest", **answers(SignedIn, 429, status=201))
 async def guest(body: Guest, request: Request) -> dict:
     """Play with just a display name. A normal fan account that lives as long as its token."""
-    await enforce(f"signup:{client_ip(request)}", 200, 600, "Too many sign-ups from here. Try again in a few minutes")
+    await enforce(f"signup:{client_ip(request)}", 500, 600, "Too many sign-ups from here. Try again in a few minutes")
     user = User(name=body.name)
     async with WriteSession() as s:
         s.add(user)
