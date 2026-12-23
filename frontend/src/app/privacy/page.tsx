@@ -80,8 +80,8 @@ export default function Privacy() {
             <b>The address for wicket alerts,</b> if you turned them on, until that match ends.
           </li>
           <li>
-            <b>Your network address,</b> for about an hour and only in memory, to stop people from guessing passwords
-            or flooding the site.
+            <b>Your network address,</b> for about an hour and only in memory, to stop people from guessing passwords or
+            flooding the site.
           </li>
           <li>
             <b>In your own browser:</b> your sign-in, and the last match, so that the app opens without a network.
