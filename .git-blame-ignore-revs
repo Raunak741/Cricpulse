@@ -1,0 +1,2 @@
+# Commits that only changed the layout. Skip them with: git config blame.ignoreRevsFile .git-blame-ignore-revs
+a46102c99f4b8a0c50174979701f721c1694a22b
