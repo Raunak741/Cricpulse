@@ -41,14 +41,14 @@ Two servers with Postgres and Redis: set `JWT_SECRET` in `.env`, run `docker com
 sh backend/run_tests.sh                                   # rules, contract, security, sockets, predictions, commentary, AI guardrails, two servers, restart
 cd frontend && python tests/make_fixture.py && npm test   # browser scorecard against the server's, reconnect logic
 npm run e2e -- http://127.0.0.1:8000                      # a fan's whole visit in a real browser (BROWSER_CHANNEL=chrome uses yours)
-python scripts/load_test.py http://localhost:8000 --clients 50 --seconds 30            # add --from-start to join from the first ball
+python scripts/load_test.py http://localhost:8000 --clients 50 --seconds 30            # add --from-start to join from the first ball, or more servers
 python scripts/ai_check.py https://your-app               # 170 questions, chat and commentary, with the live AI
 python scripts/commentary_check.py https://your-app       # faults in the AI's lines, and 40 of them to read yourself
 python scripts/forecast.py                                # plays 4,000 matches: does a win chance of 45% mean 45 of 100?
 BASE_URL=https://your-app pytest backend/tests/test_contract.py                        # the contract, against a deployment
 ```
 
-GitHub runs all of it on every push: on SQLite, on real Postgres and Redis, in Chromium, and as two servers in docker compose with one taken away.
+GitHub runs all of it on every push: on SQLite, on real Postgres and Redis, in Chromium, and as two servers in docker compose with 2,000 fans, and with one taken away. It also counts how much of the server the tests run, and fails if that drops ([latest runs](https://github.com/Raunak741/Cricpulse/actions)).
 
 Measured with `scripts/load_test.py` on 23 December 2026: milliseconds from bowling a ball to a client having it. In each run a fifth of the clients drop out for 6 seconds and must then get everything they missed. No client ever had a gap, a repeat or a ball out of order.
 
@@ -112,7 +112,7 @@ The web app also uses `GET /api/auth/me`, `GET /api/rooms`, `DELETE /api/rooms/:
 * **Awake while it matters.** Let a free monitor open `/api/health` every 10 minutes. That address answers from memory: no database, no AI, no log line. On [cron-job.org](https://cron-job.org): *Create cronjob*, URL `https://<your-app>.onrender.com/api/health`, every 10 minutes, only the hours 8 to 22 in your time zone, and turn on the e-mail for failures, which makes it an alarm as well. The first call of the day may fail, because it is the one that wakes the server. Turn the job off when the site no longer has to be ready.
 * **Mind the hours.** Render gives 750 free hours a month to *all* free services of a workspace together, and suspends every one of them when they are used up. Day and night is up to 744 hours, so that only works with a single service. 15 hours a day is 465.
 * **Not with GitHub Actions.** Its timer is often hours late, which is no use against a limit of 15 minutes, and 100 runs a day would bury the test results.
-* **The database ends after 30 days,** with everything in it. The app creates its tables itself, so moving means setting `DATABASE_URL` to a new address, from any host, just as the host shows it. [Supabase](https://supabase.com) (use the *session pooler* address) fits better than Neon, whose free 100 compute hours a month last about 17 days for a match that never stops.
+* **The database ends after 30 days,** with everything in it. A backup is one file: `python scripts/copy_database.py "<external address>" backup.db`, and with the two swapped it goes into a new database, on any host. (On Render, first add your own network address under the database's *Access Control*, and take it out again afterwards.) Then set `DATABASE_URL` to the new address, just as the host shows it. Nobody has to log in again. [Supabase](https://supabase.com) (use the *session pooler* address) fits better than Neon, whose free 100 compute hours a month last about 17 days for a match that never stops.
 * **The clean way** is Render's smallest paid plan for the weeks that count: no sleep, more processor, no tricks.
 
 More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/SPEC.md](docs/SPEC.md).
