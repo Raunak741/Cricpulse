@@ -98,7 +98,8 @@ OWN_WORDS: list[tuple[str, tuple[str, ...]]] = [
     (r"(most|maximum|more) (dots\b|dot balls?)|bowl(s|ed|ing)? dot balls?", ("most_dots",)),
     (r"\bdots?( balls?)?\b", ("dots:{both}",)),
     (
-        r"(opening|first|openers'?) (pair|partnership|stand|wicket (stand|partnership))|\bopeners\b",
+        r"(opening|first|openers'?) (pair|partnership|stand|wicket (stand|partnership))|\bopeners\b|"
+        r"\b(came|come|comes|went|walked) (in |out )?to bat first\b|\bopen(ed|s)? (the )?(batting|innings)\b",
         ("opening_stand:{team}",),
     ),
     (r"catch(es)?\b(?! (me|us))|caught", ("catches",)),

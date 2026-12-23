@@ -53,6 +53,8 @@ QUESTIONS: list[tuple[str, list[str] | None]] = [
     ("Which over was the most expensive?", ["biggest_over"]),
     ("Who got out first?", ["first_wicket"]),
     ("Who has hit the most fours?", ["most_fours"]),
+    ("who came in to bat first for India", ["opening_stand:IND"]),
+    ("Who opened the batting for India?", ["opening_stand:IND"]),
     # from a blind test on 23 December: what the rules alone got wrong
     ("Tell me about Harsh Tiwari's bowling", ["bowl:ind7"]),
     ("How many runs came off Frost's bowling?", ["bowl:aus9"]),
