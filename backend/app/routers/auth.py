@@ -228,5 +228,6 @@ async def delete_account(body: Leave, user: CurrentUser, request: Request) -> di
         await forget(s, [user.id])
         await s.commit()
     for match_id, room_id, message_id in on_screen:
-        await runners[match_id].publish({"type": "chat_removed", "id": message_id}, room_id)
+        if match_id in runners:
+            await runners[match_id].publish({"type": "chat_removed", "id": message_id}, room_id)
     return {"ok": True}

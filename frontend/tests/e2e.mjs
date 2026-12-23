@@ -77,7 +77,20 @@ async function accessible(p, what) {
     `accessible: ${what}${violations.map((v) => `\n       ${v.id}: ${v.nodes[0].target.join(" ")}`).join("")}`,
   );
 }
-const sideways = (p) => p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+// Not innerWidth: on a phone that grows with a page that is too wide, and all would seem well.
+const sideways = (p) => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+/** Every section of the page on a screen of this width. */
+async function fitsAt(p, width) {
+  const wide = [];
+  await p.setViewportSize({ width, height: 700 });
+  for (const section of ["Scorecard", "Predict", "Match AI", "Watch room"]) {
+    await p.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: section }).click();
+    await p.waitForTimeout(250);
+    const why = await tooWide(p);
+    if (why) wide.push(`\n       ${section} by ${why}`);
+  }
+  return wide;
+}
 /** Why the page can be scrolled sideways, or null. A window that is still being resized gets a second look. */
 async function tooWide(p) {
   if ((await sideways(p)) <= 0) return null;
@@ -87,7 +100,7 @@ async function tooWide(p) {
     ? null
     : `${by} px: ${await p.evaluate(() => {
         const e = [...document.querySelectorAll("body *")]
-          .filter((x) => x.getBoundingClientRect().right > innerWidth + 0.5)
+          .filter((x) => x.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5)
           .at(-1);
         return e ? `${e.tagName} ${e.className} "${e.textContent.slice(0, 60)}"` : "nothing visible";
       })}`;
@@ -118,6 +131,8 @@ async function onPhone() {
     const why = await tooWide(p);
     if (why) note(false, `phone, ${section}: scrolls sideways by ${why}`);
   }
+  const wide = await fitsAt(p, 320);
+  note(!wide.length, `every section fits a screen of 320 pixels ${wide}`);
   // The longest things the sticky score can have to show, on the narrowest phones.
   const cut = [];
   for (const width of [320, 360])
@@ -190,6 +205,8 @@ async function predictions() {
     await p.locator("section[aria-label=Leaderboard]").getByText("The model to beat").first().isVisible(),
     "and is compared with the model on the overs both predicted",
   );
+  const wide = await fitsAt(p, 320);
+  note(!wide.length, `all of that fits a screen of 320 pixels ${wide}`);
 }
 
 async function questions() {

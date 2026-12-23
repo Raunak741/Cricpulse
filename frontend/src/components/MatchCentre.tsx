@@ -167,7 +167,7 @@ function Centre() {
               <Scoreboard live={live} />
             </div>
             <SimulatorControls matchId={matchId} />
-            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.92fr)]">
+            <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.92fr)]">
               <div className={`min-w-0 space-y-4 ${show("score")}`}>
                 <ScorecardTabs live={live} />
               </div>
