@@ -1,4 +1,26 @@
-# What we are building, and what changed from the first prompt
+# The assignment, point by point
+
+Where to see each point on the [live site](https://cricpulse-9md0.onrender.com), and what proves it. GitHub runs the tests at every push.
+
+| Point | See it | Proof |
+|---|---|---|
+| **M1** Sign up, log in, roles on the server | **Join**, then *Sign up*. Afterwards press your name | `test_contract.py` (nobody can sign up as admin, `simulate` is for admins), `test_accounts.py`, `test_security.py` |
+| **M2** Every ball stored with a number, the score right to the ball | The scoreboard and the *Scorecard* tab | `test_engine.py` counts whole matches again. `test_the_score_can_be_recounted_from_ball_one` does it from outside, over the API. `scorecard.test.ts` compares the browser with the server on every figure |
+| **M3** Every fan within a second, and nothing missed after a lost network | The number beside *Live* is the delay of each ball. Turn the network off for half a minute, and on again | `test_sockets.py`, `feed.test.ts`. `scripts/load_test.py`: 50 fans on the live link, slowest ball 0.33 s. On GitHub 2,000 fans on two servers, slowest 0.28 s. Nobody missed a ball |
+| **M4** Predict the next over: locked at its first ball, one each, 10 and 3 points | *How many runs in over …?* and the leaderboard | `test_predictions.py`: twenty taps at once make one prediction, and none lands after the ball that locks it |
+| **M5** Chat, 5 messages in 10 seconds, abuse gets 422 | *Fan chat*. Send six messages quickly, or an insult | `test_chat_realtime_rate_limit_and_moderation`. In `test_ai.py` abuse in English, Hindi and Hinglish, and banter that must pass |
+| **M6a** A line of AI commentary for every ball, from its data only | Lines with a star are the AI's. Every ball has a line from the start | 375 real lines sorted by hand are the tests of eight checks ([how](COMMENTARY.md)). `scripts/commentary_check.py` prints lines of a running app to read yourself |
+| **M6b** Questions, no invented number, refusal if the data has no answer | *Ask the match*: "Sum up the match in one line", then "How many runs did Kohli score?" | `test_ai.py` with 180 questions and a model that lies on purpose; `test_facts.py` counts the facts again |
+| **M7** Phones, loading, empty and error states, keyboard, screen readers | Any phone from 320 pixels. `Tab` through the page | `e2e.mjs`: every section on phone and laptop goes through axe (WCAG 2.2 AA), without a network and with a sleeping server too |
+| **G1** Two servers with Redis | `docker compose up --build`, ports 8000 and 8001 | `test_cluster.py`, `scripts/cluster_check.py`; GitHub takes one of the two away while fans watch |
+| **G2** Innings summary with 3 highlights | Under *Who's winning*, after an innings | `test_commentary.py`, `test_commentary_checks.py` |
+| **Bonus** Wicket alerts, also with the app closed | The bell at the top | `test_push.py` encrypts, signs, delivers and decrypts one |
+| **Bonus** Installs, and shows the scorecard offline | Install it, then switch to flight mode | `e2e.mjs`, parts `offline` and `asleep` |
+| **Bonus** Ask by voice | The microphone beside the question | `e2e.mjs`: a spoken question is answered on screen and out loud |
+
+Not asked for, but there: a [model to play against](ARCHITECTURE.md#the-forecasts-cricketforecastpy), a win chance that was measured, private watch rooms, "You missed 18 balls", real scores on a page of their own, and account care with a [privacy page](https://cricpulse-9md0.onrender.com/privacy).
+
+# What changed from the first prompt
 
 Two briefs came in: the assignment ("Krikbuzz Live", with a tested contract) and a product prompt ("CricPulse AI"). Where they disagree, **the contract wins**, because it is what gets tested. This file records each decision.
 

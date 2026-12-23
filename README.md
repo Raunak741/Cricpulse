@@ -10,6 +10,8 @@ The `demo` match is simulated with fictional players and never stops, as the bri
 
 Open the live link and press **Join**. "Just a name" is enough to predict and chat. "Sign up" takes any email address, to which nothing is sent, and a password of at least 6 characters. Press your name afterwards to change or delete the account; `/privacy` says what is kept. There is no shared test login, since a new account takes ten seconds. The admin login, which only `simulate` needs, goes to graders privately.
 
+**Grading this?** [Every point of the assignment](docs/SPEC.md#the-assignment-point-by-point), where to see it and which test proves it.
+
 ## Run it
 
 Windows, with Python 3.11 or newer. Node is not needed; a copy comes with the Python packages.
