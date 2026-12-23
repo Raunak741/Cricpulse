@@ -174,11 +174,15 @@ def _win(st: MatchState) -> Facts:
     inn, win = st.current, st.balls[-1]["win"]
     lead = max(win, key=win.get)
     other = next(c for c in win if c != lead)
+    if win[lead] == win[other]:
+        ahead = "Neither side is ahead: the win model gives both 50%."
+    else:
+        ahead = (
+            f"{T(lead)} are {'just ' if win[lead] < 55 else ''}ahead in the win model, {win[lead]}% to {win[other]}%."
+        )
     f = {
         "win_chance": f"The win model gives {T(lead)} {win[lead]}% and {T(other)} {win[other]}%. It is an estimate from runs, balls and wickets left.",
-        "why": f"{T(lead)} are ahead in the win model, {win[lead]}% to {win[other]}%. {_reason(st)}"
-        if not st.result
-        else f"{st.result['text']}. {_reason(st)}",
+        "why": f"{st.result['text'] + '.' if st.result else ahead} {_reason(st)}",
         "win_shift": "The match has only just begun, so the win chance has not moved yet.",
     }
     f["turning_point"] = f["win_shift"]
@@ -553,12 +557,14 @@ def _summary(st: MatchState) -> Facts:
     inn, sc, win = st.current, st.score(), st.balls[-1]["win"]
     lead, bat, top, ace = max(win, key=win.get), T(inn.batting), _top(inn), _best_bowler(inn)
     stars = f"{top.name} has {plural(top.runs)}, {ace.name} {ace.wickets}/{ace.runs}"
+    level = len(set(win.values())) == 1
+    model = "The win model has it level." if level else f"The win model says {T(lead)}, {win[lead]}%."
     if st.result:
         said = f"{st.result['text']}: {' and '.join(_innings_line(i) for i in st.innings)}. In the chase {stars}."
     elif inn.target and not inn.done:
-        said = f"{bat} need {plural(sc['need'])} from {plural(inn.balls_left, 'ball')} with {plural(10 - inn.wickets, 'wicket')} in hand. {stars}. The win model says {T(lead)}, {win[lead]}%."
+        said = f"{bat} need {plural(sc['need'])} from {plural(inn.balls_left, 'ball')} with {plural(10 - inn.wickets, 'wicket')} in hand. {stars}. {model}"
     else:
-        said = f"{bat} {'made' if inn.done else 'are'} {inn.runs}/{inn.wickets} {'in' if inn.done else 'after'} {overs_text(inn.balls)} overs, batting first. {stars}. The win model says {T(lead)}, {win[lead]}%."
+        said = f"{bat} {'made' if inn.done else 'are'} {inn.runs}/{inn.wickets} {'in' if inn.done else 'after'} {overs_text(inn.balls)} overs, batting first. {stars}. {model}"
     return {"summary": said}
 
 

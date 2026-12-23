@@ -151,6 +151,20 @@ def test_why_says_who_is_ahead_even_if_the_question_has_it_wrong():
         lead = max(st.balls[-1]["win"], key=st.balls[-1]["win"].get)
         for q in ("Why is India losing?", "why are australia losing", "why is india ahead"):
             f = facts.build(st)
-            assert ask.by_rules(q, st, f) == ["why"] and (
-                f["why"].startswith((f"{TEAMS[lead].name} are ahead", st.result["text"] if st.result else "-"))
-            )
+            assert ask.by_rules(q, st, f) == ["why"]
+            assert re.match(rf"{TEAMS[lead].name} are (just )?ahead" if not st.result else st.result["text"], f["why"])
+
+
+def test_nobody_is_ahead_at_fifty_fifty():
+    """A fan was told: "Australia are ahead in the win model, 50% to 50%."""
+    *_, st = played(1, balls=40)
+    home, away = st.fixture.home, st.fixture.away
+    name = TEAMS[home].name
+    for win, why, short in (
+        (50, "Neither side is ahead: the win model gives both 50%.", "The win model has it level."),
+        (53, f"{name} are just ahead in the win model, 53% to 47%.", f"The win model says {name}, 53%."),
+        (80, f"{name} are ahead in the win model, 80% to 20%.", f"The win model says {name}, 80%."),
+    ):
+        st.balls[-1]["win"] = {home: win, away: 100 - win}
+        f = facts.build(st)
+        assert f["why"].startswith(why) and short in f["summary"]
