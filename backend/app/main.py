@@ -35,8 +35,22 @@ from .services.real_scores import real_scores
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
-# Render looks every 5 seconds whether we are up. 17,000 lines a day about that would bury the ones worth reading.
-logging.getLogger("uvicorn.access").addFilter(lambda r: "/api/health " not in f"{r.getMessage()} ")
+
+
+class Discreet(logging.Filter):
+    """Who visits is nobody's business, so no addresses and no room codes in the log: the host keeps it for days, and the
+    privacy page says otherwise. Health checks and sockets that come and go would only bury the lines worth reading."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.name == "uvicorn.access":
+            _, method, path, *rest = record.args
+            record.args = ("-", method, path.partition("?")[0], *rest)
+            return path != "/api/health"
+        return not re.search(r'"WebSocket |^connection (open|closed)$', record.getMessage())
+
+
+for name in ("uvicorn.access", "uvicorn.error"):
+    logging.getLogger(name).addFilter(Discreet())
 log = logging.getLogger("cricpulse")
 
 

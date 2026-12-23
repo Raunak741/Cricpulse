@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import limits
 from ..config import settings
 from ..db import BallCall, ChatMessage, Prediction, Room, RoomMember, User, WriteSession, now_ms
 
@@ -71,10 +72,11 @@ async def tidy() -> tuple[int, int]:
     return messages, len(gone)
 
 
-async def run(every: float = 3600) -> None:
+async def run(every: float = 600) -> None:
     """On every server: a second one just finds nothing left to do."""
     while True:
         await asyncio.sleep(60)  # the first minute belongs to the match and the fans
+        limits.forget_old()
         try:
             while sum(done := await tidy()):
                 log.info("tidied up: %d old messages and %d guests whose sign-in had run out", *done)

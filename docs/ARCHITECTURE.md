@@ -123,7 +123,7 @@ There is no ball-by-ball for real matches: scores that are minutes old cannot dr
 
 ## What is kept (`services/accounts.py`)
 
-The page `/privacy` tells fans what is stored, for how long, and that chat and questions go to an AI company. The code keeps those promises: once an hour, messages that are no longer shown (6 hours in public, 7 days in a room) and guests whose sign-in has run out are deleted. A fan who deletes an account takes everything along at once, also from open screens. A room goes on if somebody else is in it. A guest who signs up stays the same row, so points, predictions and rooms come along.
+The page `/privacy` tells fans what is stored, for how long, and that chat and questions go to an AI company. The code keeps those promises: once an hour, messages that are no longer shown (6 hours in public, 7 days in a room) and guests whose sign-in has run out are deleted. A fan who deletes an account takes everything along at once, also from open screens. A room goes on if somebody else is in it. A guest who signs up stays the same row, so points, predictions and rooms come along. The server's log, which the host keeps for days, has no visitor's address and no room code in it.
 
 ## Changing the database (`migrations.py`)
 

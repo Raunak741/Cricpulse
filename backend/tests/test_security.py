@@ -1,12 +1,15 @@
 """What a hostile or broken client can and cannot do."""
 
+import asyncio
 import base64
 import json
+import re
 import time
 import uuid
 
 import httpx
 import pytest
+import websockets
 from conftest import ADMIN, Fan, Server
 
 from app.text import clean
@@ -304,9 +307,22 @@ def test_being_looked_after_does_not_fill_the_log(tmp_path):
             assert r.status_code == 200 and r.headers["x-app"] == "cricpulse"
         assert httpx.get(s.url + "/api/health").json() == {"status": "ok"}, "exactly what the contract says"
         httpx.get(s.url + "/api/matches")
+        httpx.get(s.url + "/api/matches/demo/chat?room=SECRET", headers={"X-Forwarded-For": "203.0.113.7"})
+
+        async def visit():
+            async with websockets.connect(s.url.replace("http", "ws") + "/ws?matchId=demo") as ws:
+                await ws.recv()
+
+        asyncio.run(visit())
         time.sleep(0.3)
         s.log.seek(0)
         said = s.log.read()
         assert "GET /api/matches" in said and "/api/health" not in said
+        requests = [
+            line for line in said.splitlines() if "HTTP/1.1" in line or "WebSocket" in line or "connection" in line
+        ]
+        assert requests and not re.search(
+            r"127\.0\.0\.1|203\.0\.113|SECRET|WebSocket|connection open", "\n".join(requests)
+        ), "the privacy page says that addresses are not kept"
     finally:
         s.stop()

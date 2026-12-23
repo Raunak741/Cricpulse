@@ -27,6 +27,16 @@ return ''
 _hits: dict[str, deque[float]] = defaultdict(deque)
 
 
+LONGEST = 3600  # seconds: no limit looks back further
+
+
+def forget_old() -> None:
+    """The keys hold visitors' addresses. Nothing needs them longer than the longest limit. (Redis does this by itself.)"""
+    past = time.time() - LONGEST
+    for key in [k for k, hits in _hits.items() if not hits or hits[-1] < past]:
+        del _hits[key]
+
+
 async def _hit(key: str, limit: int, window: float) -> tuple[float, tuple[str, float]]:
     """Record a hit. Returns (0, ticket) if allowed, else (seconds until the next slot, ticket)."""
     now, ticket = time.time(), new_id()

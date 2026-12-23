@@ -35,8 +35,8 @@ export default function Privacy() {
 
       <Part title="Do not write anything private in chat or a question" id="ai">
         <p>
-          An AI outside this app reads them. Every chat message, also in a private room, is checked for abuse before
-          others see it, and a question to “Ask the match” is read to find the facts that answer it.
+          An AI outside this app reads them. Every chat message, also in a private room, goes to it to be checked for
+          abuse, and a question to “Ask the match” goes to it to find the facts that answer it.
         </p>
         <List>
           <li>
@@ -80,7 +80,7 @@ export default function Privacy() {
             <b>The address for wicket alerts,</b> if you turned them on, until that match ends.
           </li>
           <li>
-            <b>Your network address,</b> for at most an hour and only in memory, to stop people from guessing passwords
+            <b>Your network address,</b> for about an hour and only in memory, to stop people from guessing passwords
             or flooding the site.
           </li>
           <li>

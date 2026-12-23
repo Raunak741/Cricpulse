@@ -54,9 +54,9 @@ Measured with `scripts/load_test.py` on 23 December 2026: milliseconds from bowl
 
 | Clients | Where | Median | 99% within | Slowest |
 |---|---|---|---|---|
-| 50 | Live link (Render free, 0.15 CPU) | 37 | 85 | 149 |
-| 50, all joining from the first ball | Live link, slowest of 3 runs | 35 | 376 | 485 |
-| 100 | Live link | 35 | 256 | 267 |
+| 50 | Live link (Render free, 0.15 CPU) | 40 | 230 | 329 |
+| 50, all joining from the first ball | Live link, slowest of 3 runs | 35 | 134 | 322 |
+| 200 | Live link | 54 | 335 | 335 |
 | 500 | A laptop | 35 | 58 | 59 |
 | 1,000 | A laptop | 73 | 211 | 212 |
 | 2,000 | Two servers sharing Postgres and Redis, [on GitHub](https://github.com/Raunak741/Cricpulse/actions), at every push | 75 | 275 | 284 |

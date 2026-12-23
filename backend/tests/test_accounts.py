@@ -257,6 +257,22 @@ def memory(monkeypatch):
     return run
 
 
+def test_addresses_are_forgotten_after_an_hour(monkeypatch):
+    from app import limits
+
+    clock = type("T", (), {"now": 1000.0, "time": staticmethod(lambda: clock.now)})
+    monkeypatch.setattr(limits, "time", clock)
+    monkeypatch.setattr(limits, "_hits", limits.defaultdict(limits.deque))
+    asyncio.run(limits.enforce("login:203.0.113.7:raju@example.com", 10, 300, "Slow down"))
+    clock.now += 1800
+    asyncio.run(limits.enforce("signup:198.51.100.4", 200, 600, "Slow down"))
+    limits.forget_old()
+    assert len(limits._hits) == 2
+    clock.now += 1801
+    limits.forget_old()
+    assert list(limits._hits) == ["signup:198.51.100.4"]
+
+
 def test_what_nobody_sees_any_more_is_deleted(memory):
     now, day = db.now_ms(), 24 * accounts.HOUR
 
