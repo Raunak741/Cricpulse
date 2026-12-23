@@ -47,6 +47,13 @@ async function accessible(p, what) {
   note(violations.length === 0, `accessible: ${what}${violations.map((v) => `\n       ${v.id}: ${v.nodes[0].target.join(" ")}`).join("")}`);
 }
 const sideways = (p) => p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+/** Why the page can be scrolled sideways, or null. A window that is still being resized gets a second look. */
+async function tooWide(p) {
+  if (await sideways(p) <= 0) return null;
+  await p.waitForTimeout(700);
+  const by = await sideways(p);
+  return by <= 0 ? null : `${by} px: ${await p.evaluate(() => { const e = [...document.querySelectorAll("body *")].filter((x) => x.getBoundingClientRect().right > innerWidth + 0.5).at(-1); return e ? `${e.tagName} ${e.className} "${e.textContent.slice(0, 60)}"` : "nothing visible"; })}`;
+}
 
 async function laptop() {
   const p = await open(await context());
@@ -58,7 +65,8 @@ async function laptop() {
   for (const width of [320, 360, 414, 768, 1099, 1100, 1280, 1920]) {
     await p.setViewportSize({ width, height: 800 });
     await p.waitForTimeout(120);
-    if (await sideways(p) > 0) wide.push(width);
+    const why = await tooWide(p);
+    if (why) wide.push(`\n       at ${width} by ${why}`);
   }
   note(!wide.length, `no sideways scrolling from 320 to 1920 pixels ${wide}`);
 }
@@ -69,8 +77,24 @@ async function onPhone() {
     await p.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: section }).click();
     await p.waitForTimeout(250);
     await accessible(p, `phone, ${section}`);
-    if (await sideways(p) > 0) note(false, `phone, ${section}: scrolls sideways`);
+    const why = await tooWide(p);
+    if (why) note(false, `phone, ${section}: scrolls sideways by ${why}`);
   }
+  // The longest things the sticky score can have to show, on the narrowest phones.
+  const cut = [];
+  for (const width of [320, 360]) for (const status of ["Live", "Reconnecting", "Checking every 3 s"]) {
+    await p.setViewportSize({ width, height: 812 });
+    const by = await p.evaluate((words) => {
+      const bar = document.querySelector("section[aria-label=Score]"), [score, overs] = bar.querySelectorAll("p .num"), badge = bar.querySelector(".rounded-full .truncate");
+      [score.textContent, overs.textContent, badge.textContent] = ["258/10", "19.5", words];
+      return Math.max(document.documentElement.scrollWidth, bar.querySelector(".rounded-full").getBoundingClientRect().right + 8) - innerWidth;
+    }, status);
+    if (by > 0) cut.push(`${status} at ${width}`);
+  }
+  note(!cut.length, `the sticky score fits the narrowest phones, whatever it shows ${cut}`);
+  await p.reload();  // the page's own text again
+  await p.setViewportSize(phone.viewport);
+  await board(p).waitFor();
   await p.getByRole("button", { name: "Join" }).first().click();
   await accessible(p, "phone, join dialog");
   await p.keyboard.press("Escape");

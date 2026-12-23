@@ -11,13 +11,13 @@ export function StatusPill({ status, latency }: { status: FeedStatus; latency: n
     polling: ["Checking every 3 s", "bg-amber"], offline: ["Offline", "bg-coral"],
   }[status] as [string, string];
   return (
-    <span className="inline-flex h-7 items-center gap-2 whitespace-nowrap rounded-full bg-raised px-3 text-xs font-semibold" title={status === "live" ? "Time from the ball being bowled on the server to reaching this screen" : undefined}>
-      <span aria-hidden className="relative flex size-2">
+    <span className="inline-flex h-7 min-w-0 max-w-full items-center gap-2 whitespace-nowrap rounded-full bg-raised px-3 text-xs font-semibold" title={status === "live" ? "Time from the ball being bowled on the server to reaching this screen" : undefined}>
+      <span aria-hidden className="relative flex size-2 shrink-0">
         {status === "live" && <span className={`ring-live absolute inset-0 rounded-full ${tone}`} />}
         <span className={`relative size-2 rounded-full ${tone}`} />
       </span>
-      {text}
-      {status === "live" && latency !== null && <span className="num min-w-[5ch] text-right font-medium text-muted">{latency} ms</span>}
+      <span className="truncate">{text}</span>
+      {status === "live" && latency !== null && <span className="num min-w-[5ch] shrink-0 text-right font-medium text-muted max-[359px]:hidden">{latency} ms</span>}
     </span>
   );
 }
@@ -44,7 +44,7 @@ export function MiniScore({ live, className = "" }: { live: LiveMatch; className
   return (
     <section aria-label="Score" className={`border-b border-line bg-card/95 px-4 py-2 backdrop-blur ${className}`}>
       <div className="flex items-center justify-between gap-3">
-        <p className="flex items-baseline gap-2 whitespace-nowrap">
+        <p className="flex shrink-0 items-baseline gap-2 whitespace-nowrap">
           {match.simulated && <DemoTag />}<span className="text-sm font-semibold">{last.battingTeam}</span>
           <span className="num text-xl font-bold">{s.runs}/{s.wickets}</span>
           <span className="num text-sm text-muted">{s.overs}</span>
@@ -79,7 +79,7 @@ export function Scoreboard({ live }: { live: LiveMatch }) {
         <div>
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-lg font-bold tracking-tight lg:text-xl">{name(inn.battingTeam)}</h2>
-            <span className="lg:hidden"><StatusPill status={live.status} latency={live.latency} /></span>
+            <span className="flex min-w-0 lg:hidden"><StatusPill status={live.status} latency={live.latency} /></span>
           </div>
           <p className="mt-1 flex flex-wrap items-baseline gap-x-4">
             <span className="num text-[3.5rem] font-extrabold leading-none tracking-[-0.06em] lg:text-[5.25rem]">{s.runs}<span className="text-muted">/</span>{s.wickets}</span>
