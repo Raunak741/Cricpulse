@@ -6,11 +6,14 @@ The `demo` match is simulated with fictional players and never stops, as the bri
 
 **Live: https://cricpulse-9md0.onrender.com** (Render's free plan sleeps after 15 quiet minutes, so the first visit can take about a minute)
 
-[![The match centre on a laptop: scoreboard, commentary for every ball, the over prediction and questions to the match](docs/screens/match.png)](docs/demo.mp4)
+[![Half a minute of CricPulse: commentary, a prediction against the model, a question the AI must refuse, abuse in the chat, and a lost network with every missed ball coming back](docs/screens/film.webp)](https://github.com/Raunak741/Cricpulse/raw/main/docs/demo.mp4)
 
-**[Watch the film](docs/demo.mp4)** (a little over two minutes, without sound, recorded on the live site): a fan predicts an over against the model, asks the match, chats in a private room, loses the network for half a minute, and gets every ball back with a word on what happened.
+Half a minute from the live site. **[The whole film](https://github.com/Raunak741/Cricpulse/raw/main/docs/demo.mp4)** (a little over two minutes without sound, a 4 MB download) also shows joining with just a name, a private room and the page with real matches.
 
-![On a phone: scorecard, prediction, questions and chat](docs/screens/phone.png)
+<p>
+  <img src="docs/screens/match.png" width="42%" alt="On a laptop: scoreboard, commentary for every ball, the over prediction and questions to the match">
+  <img src="docs/screens/phone.png" width="56%" alt="On a phone: scorecard, prediction, questions and chat">
+</p>
 
 ## What is different here
 
