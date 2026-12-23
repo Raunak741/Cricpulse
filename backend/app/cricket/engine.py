@@ -63,6 +63,39 @@ class Bowling:
     maidens: int = 0
 
 
+@dataclass(frozen=True)
+class Delivery:
+    """What happened, before anybody has counted anything."""
+    bowler_id: str
+    bat_runs: int
+    extras: int
+    extra: str | None  # wide, noball, bye or legbye
+    wicket: dict[str, Any] | None
+
+    @classmethod
+    def read(cls, d: dict[str, Any]) -> Delivery:
+        return cls(d["bowlerId"], int(d.get("batRuns", 0)), int(d.get("extras", 0)), d.get("extraType"), d.get("wicket"))
+
+    @property
+    def runs(self) -> int:
+        return self.bat_runs + self.extras
+
+    @property
+    def legal(self) -> bool:
+        """Counts as one of the six."""
+        return self.extra not in ("wide", "noball")
+
+    @property
+    def conceded(self) -> int:
+        """Byes and leg byes are not the bowler's fault."""
+        return 0 if self.extra in ("bye", "legbye") else self.runs
+
+    @property
+    def ran(self) -> int:
+        """Runs the batters ran, which decide who faces next. The first run of a wide is a gift."""
+        return {None: self.bat_runs, "noball": self.bat_runs, "wide": self.extras - 1}.get(self.extra, self.extras)
+
+
 @dataclass
 class Innings:
     number: int
@@ -108,6 +141,67 @@ class Innings:
 
     def next_batter(self) -> str | None:
         return next((p.id for p in TEAMS[self.batting].players if p.id not in self.bat), None)
+
+    # ---- one delivery, step by step ---------------------------------------
+    def start_over(self, bowler_id: str) -> None:
+        self.over_open, self.bowler = True, bowler_id
+        self.overs.append({"over": self.over_number, "bowler": bowler_id, "runs": 0, "wickets": 0, "balls": [], "conceded": 0})
+        self.bowl.setdefault(bowler_id, Bowling(bowler_id, TEAMS[self.bowling].player(bowler_id).name))
+
+    def count(self, d: Delivery) -> None:
+        """The runs, to everybody they belong to."""
+        bat, bowl, over, stand = self.bat[self.striker], self.bowl[self.bowler], self.overs[-1], self.partnerships[-1]
+        self.runs += d.runs
+        over["runs"] += d.runs
+        stand["runs"] += d.runs
+        bowl.runs += d.conceded
+        over["conceded"] += d.conceded
+        if d.extra:
+            self.extras[d.extra] += d.extras
+        if d.extra == "wide":
+            bowl.wides += d.extras
+        else:  # nobody faces a wide
+            bat.balls += 1
+            stand["balls"] += 1
+            bat.runs += d.bat_runs
+            bat.dots += d.bat_runs == 0
+        bat.fours += d.bat_runs == 4
+        bat.sixes += d.bat_runs == 6
+        bowl.noballs += d.extra == "noball"
+        if d.legal:
+            self.balls += 1
+            bowl.balls += 1
+            bowl.dots += d.conceded == 0
+        self.free_hit = d.extra == "noball" or (d.extra == "wide" and self.free_hit)
+
+    def take_wicket(self, wicket: dict[str, Any], when: str) -> dict[str, Any]:
+        """The wicket with its story: who is out, how, and for how many."""
+        victim, bowl = self.bat[wicket["playerId"]], self.bowl[self.bowler]
+        self.wickets += 1
+        self.overs[-1]["wickets"] += 1
+        bowl.wickets += wicket["kind"] != "run out"
+        victim.out = describe_dismissal(wicket, bowl.name)
+        self.fow.append({"wicket": self.wickets, "runs": self.runs, "over": when, "playerId": victim.id, "player": victim.name})
+        return {**wicket, "player": victim.name, "how": victim.out, "runs": victim.runs, "balls": victim.balls}
+
+    def change_ends(self, d: Delivery) -> None:
+        """Who faces the next ball: the ends change with every run that was run, and the next batter takes the end of the one who is out."""
+        if d.ran % 2:
+            self.striker, self.non_striker = self.non_striker, self.striker
+        if d.wicket:
+            incoming, out = self.next_batter(), d.wicket["playerId"]
+            if incoming:
+                self.bat[incoming] = Batting(incoming, TEAMS[self.batting].player(incoming).name)
+            self.striker, self.non_striker = (incoming if x == out else x for x in (self.striker, self.non_striker))
+
+    def finish_over(self) -> None:
+        self.bowl[self.bowler].maidens += self.overs[-1]["conceded"] == 0
+        self.striker, self.non_striker = self.non_striker, self.striker
+        self.over_open, self.last_bowler, self.bowler = False, self.bowler, None
+
+    def finish_if_done(self) -> None:
+        self.done = self.wickets == 10 or self.balls >= MAX_BALLS or (self.target is not None and self.runs >= self.target)
+        self.over_open = self.over_open and not self.done
 
 
 class MatchState:
@@ -204,103 +298,33 @@ class MatchState:
         dup.balls = list(self.balls)
         return dup
 
-    def _apply(self, d: dict[str, Any], at: int) -> Ball:
+    def _apply(self, delivery: dict[str, Any], at: int) -> Ball:
+        """Count one delivery in, and return the ball with everything that follows from it."""
         if self.finished:
             raise ValueError("match is over")
         if self.current.done:
-            prev = self.current
-            self.innings.append(Innings(2, prev.bowling, prev.batting, target=prev.runs + 1))
-        inn = self.current
-        bat_team, bowl_team = TEAMS[inn.batting], TEAMS[inn.bowling]
-
-        extra: str | None = d.get("extraType")
-        bat_runs, extras = int(d.get("batRuns", 0)), int(d.get("extras", 0))
-        legal = extra not in ("wide", "noball")
-        total = bat_runs + extras
-        wicket = d.get("wicket")
-        striker, partner = inn.striker, inn.non_striker
-        over_no = inn.over_number
-        ball_no = inn.balls % BALLS_PER_OVER + 1
-        was_free_hit = inn.free_hit
-
+            first = self.current
+            self.innings.append(Innings(2, first.bowling, first.batting, target=first.runs + 1))
+        inn, d = self.current, Delivery.read(delivery)
+        striker, partner, over_no, ball_no, was_free_hit = inn.striker, inn.non_striker, inn.over_number, inn.balls % BALLS_PER_OVER + 1, inn.free_hit
         if not inn.over_open:
-            inn.over_open = True
-            inn.bowler = d["bowlerId"]
-            inn.overs.append({"over": over_no, "bowler": inn.bowler, "runs": 0, "wickets": 0, "balls": [], "conceded": 0})
-        assert inn.bowler == d["bowlerId"], "bowler cannot change during an over"
-        over = inn.overs[-1]
+            inn.start_over(d.bowler_id)
+        assert inn.bowler == d.bowler_id, "bowler cannot change during an over"
 
-        bat = inn.bat[striker]
-        bowl = inn.bowl.setdefault(inn.bowler, Bowling(inn.bowler, bowl_team.player(inn.bowler).name))
-        stand = inn.partnerships[-1]
-
-        # totals
-        inn.runs += total
-        if extra:
-            inn.extras[extra] += extras
-        conceded = total if extra in (None, "wide", "noball") else 0
-        bowl.runs += conceded
-        over["runs"] += total
-        over["conceded"] += conceded
-        stand["runs"] += total
-        if extra == "wide":
-            bowl.wides += extras
-        else:
-            bat.balls += 1
-            bat.runs += bat_runs
-            stand["balls"] += 1
-            bat.dots += bat_runs == 0
-        if extra == "noball":
-            bowl.noballs += 1
-        is_four, is_six = bat_runs == 4, bat_runs == 6
-        bat.fours += is_four
-        bat.sixes += is_six
-        if legal:
-            inn.balls += 1
-            bowl.balls += 1
-            bowl.dots += conceded == 0
-        inn.free_hit = extra == "noball" or (extra == "wide" and was_free_hit)
-
-        # ends change on every run the batters actually ran
-        ran = {None: bat_runs, "noball": bat_runs, "wide": extras - 1}.get(extra, extras)
-        on, off = (partner, striker) if ran % 2 else (striker, partner)
-
-        wicket_out = None
-        if wicket:
-            victim = wicket["playerId"]
-            inn.wickets += 1
-            over["wickets"] += 1
-            if wicket["kind"] != "run out":
-                bowl.wickets += 1
-            how = describe_dismissal(wicket, bowl.name)
-            inn.bat[victim].out = how
-            inn.fow.append({"wicket": inn.wickets, "runs": inn.runs, "over": f"{over_no - 1}.{ball_no}",
-                            "playerId": victim, "player": inn.bat[victim].name})
-            wicket_out = {**wicket, "player": inn.bat[victim].name, "how": how,
-                          "runs": inn.bat[victim].runs, "balls": inn.bat[victim].balls}
-            incoming = inn.next_batter()
-            if incoming:
-                inn.bat[incoming] = Batting(incoming, bat_team.player(incoming).name)
-            on, off = (incoming if on == victim else on), (incoming if off == victim else off)
-
-        over["balls"].append(ball_symbol(bat_runs, extras, extra, bool(wicket)))
-        over_end = legal and inn.balls % BALLS_PER_OVER == 0
+        inn.count(d)
+        wicket = inn.take_wicket(d.wicket, f"{over_no - 1}.{ball_no}") if d.wicket else None
+        inn.overs[-1]["balls"].append(ball_symbol(d.bat_runs, d.extras, d.extra, bool(d.wicket)))
+        inn.change_ends(d)
+        over_end = d.legal and inn.balls % BALLS_PER_OVER == 0
         if over_end:
-            on, off = off, on
-            bowl.maidens += over["conceded"] == 0
-            inn.over_open, inn.last_bowler, inn.bowler = False, inn.bowler, None
-
-        inn.striker, inn.non_striker = on, off
-        chased = inn.target is not None and inn.runs >= inn.target
-        inn.done = inn.wickets == 10 or inn.balls >= MAX_BALLS or chased
-        if inn.done:
-            inn.over_open = False
-        elif wicket:
+            inn.finish_over()
+        inn.finish_if_done()
+        if d.wicket and not inn.done:
             inn._new_partnership()
-        match_end = inn.done and inn.number == 2
-        if match_end:
+        if inn.done and inn.number == 2:
             self.result = self._result()
 
+        bat, bowl = inn.bat[striker], inn.bowl[d.bowler_id]
         ball: Ball = {
             "type": "ball", "matchId": self.fixture.id, "seq": self.last_seq + 1, "round": self.round,
             "innings": inn.number, "over": over_no, "ball": ball_no, "label": f"{over_no - 1}.{ball_no}",
@@ -308,17 +332,17 @@ class MatchState:
             "batterId": striker, "batter": bat.name,
             "nonStrikerId": partner, "nonStriker": inn.bat[partner].name,
             "bowlerId": bowl.id, "bowler": bowl.name,
-            "runs": total, "batRuns": bat_runs, "extras": extras, "extraType": extra,
-            "isLegal": legal, "isFour": is_four, "isSix": is_six, "freeHit": was_free_hit,
-            "isWicket": bool(wicket), "wicket": wicket_out,
-            "symbol": over["balls"][-1],
+            "runs": d.runs, "batRuns": d.bat_runs, "extras": d.extras, "extraType": d.extra,
+            "isLegal": d.legal, "isFour": d.bat_runs == 4, "isSix": d.bat_runs == 6, "freeHit": was_free_hit,
+            "isWicket": bool(d.wicket), "wicket": wicket,
+            "symbol": inn.overs[-1]["balls"][-1],
             "batterScore": {"runs": bat.runs, "balls": bat.balls},
             "score": self.score(),
-            "overRuns": over["runs"], "overEnd": over_end or inn.done, "inningsEnd": inn.done, "matchEnd": match_end,
-            "next": {"strikerId": on, "nonStrikerId": off},
+            "overRuns": inn.overs[-1]["runs"], "overEnd": over_end or inn.done, "inningsEnd": inn.done, "matchEnd": self.finished,
+            "next": {"strikerId": inn.striker, "nonStrikerId": inn.non_striker},
             "result": self.result, "at": at,
         }
-        ball["text"] = instant_text(ball, d)
+        ball["text"] = instant_text(ball, delivery)
         self.balls.append(ball)
         ball["win"] = self.win_chance()
         self.last_seq = ball["seq"]
