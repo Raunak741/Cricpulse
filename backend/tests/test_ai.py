@@ -122,6 +122,11 @@ def test_rules_alone_do_well_on_the_whole_question_list(balls):
     assert len(silent) <= 3, silent  # these need the AI: "is anyone batting like a maniac?"
 
 
+def test_no_pattern_can_swallow_a_name():
+    """The words of a match count as understood. A pattern with a gap in it would take somebody's name for understood too."""
+    assert not [pattern for pattern, _ in ask.OWN_WORDS if ".*" in pattern or "\\w" in pattern]
+
+
 def test_a_crowd_asking_the_same_thing_costs_one_call(model):
     calls, st = [], match_at(150)
 

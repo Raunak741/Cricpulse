@@ -185,6 +185,10 @@ QUESTIONS: list[tuple[str, list[str] | None]] = [
     ("what was the best over", ["biggest_over:"]),
     ("how many balls did Denham face", ["bat:aus4"]),
     ("did kohli get run out", None),
+    ("how many times was kohli run out", None),
+    ("did anyone from pakistan get run out", None),
+    ("who from england was stumped", None),
+    ("has anyone been bowled", ["ways_out:"]),
 ]
 
 

@@ -51,7 +51,8 @@ OWN_WORDS: list[tuple[str, tuple[str, ...]]] = [
         ("cheapest_over:{team}",),
     ),
     (
-        r"\brun.?outs?\b|(any(one|body)|who|many) .*?\b(bowled out|stumped|run out|lbw)\b|how (did|have) .*?\bwickets\b (fall|fallen|go|gone)",
+        r"\brun.?outs?\b|(any(one|body)|who|how many)( of them| batters| batsmen| players)? (was|were|got|get|gets|(has |have )?been) "
+        r"(caught|bowled( out)?|stumped|lbw)\b|how (did|have) (the |their |all the )?wickets (fall|fallen|go|gone)",
         ("ways_out:{team}",),
     ),
     (r"hat.?tricks?", ("hat_trick",)),
