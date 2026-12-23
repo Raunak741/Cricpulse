@@ -114,7 +114,7 @@ async def play(url, since, extra, live=2):
 @pytest.mark.parametrize("kind", CLIENTS)
 def test_every_client_gets_every_ball_from_anywhere(busy, kind):
     m = httpx.get(busy.url + "/api/matches/demo").json()["match"]
-    assert m["roundStartSeq"] > 100, "the first match has left memory"
+    assert m["round"] >= 2, "the first match has left memory"
     starts = {
         "newcomer": 0,
         "away since the last match": 7,
