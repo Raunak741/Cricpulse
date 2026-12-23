@@ -5,7 +5,7 @@ import random
 
 import pytest
 
-from app.cricket.engine import MAX_BALLS, MatchState, bucket_for
+from app.cricket.engine import MAX_BALLS, MatchState, bucket_for, strike_rate
 from app.cricket.forecast import expected_runs, points_for
 from app.cricket.simulator import next_delivery
 from app.cricket.squads import FIXTURES, TEAMS
@@ -205,12 +205,26 @@ def test_whole_matches_hold_every_invariant():
             assert all(x.balls <= 24 for x in i.bowl.values()), "nobody bowls more than 4 overs"
             order = [o["bowler"] for o in i.overs]
             assert all(x != y for x, y in zip(order, order[1:])), "nobody bowls two overs running"
+            for pid, x in i.bowl.items():  # every figure of a bowler, counted again from the balls
+                his = [b for b in mine if b["bowlerId"] == pid]
+                cost = [b["batRuns"] + (b["extras"] if b["extraType"] in ("wide", "noball") else 0) for b in his]
+                got = [b for b in his if b["isWicket"] and b["wicket"]["kind"] != "run out"]
+                assert (x.runs, x.wickets, x.balls) == (sum(cost), len(got), sum(b["isLegal"] for b in his))
+                assert x.dots == cost.count(0), "a bye is no run off the bowler"
         # Replaying stored balls (as a restart does) gives the identical scorecard.
         again = MatchState(DEMO, n + 1)
         for b in balls:
             again.replay(json.loads(json.dumps(b)))
         assert [vars(i) for i in again.innings] == [vars(i) for i in st.innings] and again.result == st.result
     assert seen_open > 1000
+
+
+def test_rates_by_hand():
+    assert strike_rate(49, 28) == 175.0 and strike_rate(1, 3) == 33.3 and strike_rate(0, 0) == 0.0
+    st = MatchState(DEMO)
+    assert st.play({"bowlerId": first_free_bowler(st), "batRuns": 1}, at=0)[1]["seq"] == 1, "balls are numbered from 1"
+    st.innings[0].target, st.innings[0].runs, st.innings[0].balls = 196, 143, 94
+    assert st.score()["requiredRate"] == 12.23, "53 from 26, with two decimals"
 
 
 def test_expected_runs_fall_with_wickets_and_balls():
