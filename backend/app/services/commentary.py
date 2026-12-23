@@ -70,10 +70,10 @@ def told(b: Ball, turn: int = 0, *, simple: bool = False) -> dict[str, Any]:
     if simple and not b["inningsEnd"]:
         return ball | {"tone": "simple"}
     # Whatever a fact is called here comes back in half the lines, so the over has two names.
-    cost = plural(b["overRuns"])
+    cost = plural(b["overRuns"]) if b["overRuns"] else "nothing"
     over = (
         (f"the over has cost {cost}", f"{cost} off the over so far"),
-        (f"the over went for {cost}", f"end of the over, {cost} from it"),
+        (f"the over went for {cost}", f"{cost} came off the over"),
     )
     facts = {
         "batter_now": f"{bat} has {b['batterScore']['runs']} from {plural(b['batterScore']['balls'], 'ball')}",

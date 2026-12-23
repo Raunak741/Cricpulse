@@ -16,6 +16,7 @@ from typing import Any
 from ..cricket.engine import Ball, plural
 from ..cricket.forecast import PAR_SCORE
 from ..cricket.squads import TEAMS
+from .commentary_claims import false_claim
 
 LONGEST = 180
 WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
@@ -216,6 +217,10 @@ _BATS = (
     r"finds? (?:a|the) (?:gap|rope|boundary|fence)|sends? (?:a|an|it|that|this|one)|hits? (?:a|an|it|that|this|one|out|for|back)|makes? \d+|adds? (?:a|an|one|two|\d+)|"
     r"misses?(?! (?:his|the|a) (?:line|length|mark|target|yorker))|departs?|falls?|walks? (?:back|off)|moves? (?:to|on)|has \d+|(?:(?:is|now|on|at|still) )*\d+ (?:from|off)"
 )
+_SHOT_VERBS = (
+    r"finds? (?:a|the) (?:gap|rope|boundary|fence)|nudg\w+|dabs?|driv\w+|drove|cuts?|pulls?|flicks?|glanc\w+|sweeps?|slogs?|lofts?|clips?|tucks?|guid\w+|blocks?|defends?|smash\w*|cracks?|hammers?|"
+    r"scores|scampers?|gets? off the mark|(?:takes?|steals?|picks? up) (?:a|an|one|two|three)(?: \w+)? (?:runs?|single|two|boundary)"
+)
 # What only a bowler does.
 _BOWLS = r"bowls\b|delivers?|oversteps?|(?:refuses to )?(?:concedes?|leaks?|gives? away|give \w+ away)|beats? the bat|(?:gets?|takes?) his man|traps?|cleans? up|strikes(?= at|[!,.]|$)"
 _SOON = r"(?: (?:has|is|was|just|now|then|also|simply|barely|nearly|almost|quickly|neatly|calmly|easily|gently|only|still|duly|finally|carefully|solidly|safely))*"
@@ -245,6 +250,9 @@ def players(line: str, b: Ball) -> str:
         rf"\bBATTER{_SOON} (?:{_BOWLS})(?!\w)|\bBATTER's (?:delivery|yorker|over|spell|no-ball|line and length)\b", t
     ):
         return f"the batter did not bowl: {m[0]!r}"
+    # "Gill misses his mark and finds the gap": what follows the "and" is still about the bowler.
+    if m := re.search(rf"\bBOWLER\b(?:(?!BATTER|\bhe\b)[^.!?,;])* (?:and|but|then) (?:{_SHOT_VERBS})\b", t):
+        return f"the bowler did not bat: {m[0]!r}"
     if re.search(r"\bBATTER is (?:blocked|pushed|driven|cut|pulled|tucked|nudged|dabbed|flicked|worked|clipped)\b", t):
         return "that happened to the ball, not to the batter"
     runs, balls = b["batterScore"]["runs"], b["batterScore"]["balls"]
@@ -338,7 +346,10 @@ _PLACES = tuple(
         (r"\bmid-on\b|\b(?:to|over|past|at|towards?) mid on\b", "mid-on"),
         (r"\bthird.man\b", "third man"),
         (r"\b(?:to|at|through|past|over|the|extra) covers?\b|\bcover drive\b", "cover"),
-        (r"\b(?:to|at|behind|past|through|over|near|towards?|backward) point\b", "point"),
+        (
+            r"\b(?:to|at|behind|past|through|over|near|towards?|backward) point\b|\bpoint (?:region|area|boundary)\b",
+            "point",
+        ),
         (r"\b(?:to|at|through|past|over) (?:the )?(?:(?:first|second) )?slips?\b|\bgully\b", "slip"),
         (r"\bleg.side\b|\bon-side\b|\bthe on side\b", "fine leg|square leg|midwicket|cow corner|long-on"),
         (r"\boff.?side\b", "cover|point|third man|mid-off|long-off|slip|off stump"),
@@ -360,10 +371,15 @@ def places(line: str, b: Ball) -> str:
     return ""
 
 
+def claims(line: str, b: Ball) -> str:
+    """What else the words say about the ball, the over and the match: a table in `commentary_claims.py`."""
+    return false_claim(in_roles(line, b), b)
+
+
 _STILL = r"(?:still|stays?|stayed|staying|remains?|remaining|stuck|holds?|holding|unmoved|unchanged)"
 _MOVED = r"(?:moves?|moved|moving|climbs?|climbing|jumps?|rises?|races?|surges?|creeps?|goes|gets|reach(?:es|ed)?|brings?|lifts?|bumps?|pushes|advances?)"
 _PROGRESS = re.compile(
-    r"\bticking\b|\brotat(?:es|ed|ing)\b|\bfinds (?:a|the) gap\b|\bcollects?\b|\bscampers?\b|\bgets? off the mark\b|\badds? (?:a|an|one|\d+)\b|\btakes? the run\b|"
+    r"\bticking\b|\brotat(?:es|ed|ing)\b|\bfinds (?:a|the) gap\b|\bcollects?\b|\bscampers?\b|\bgets? off the mark\b|\bscor(?:es|ing) freely\b|\bmov(?:es|ing) along\b|\bin full flow\b|\badds? (?:a|an|one|\d+)\b|\btakes? the run\b|"
     r"\bkeep\w* (?:things|the (?:score|scoreboard|board|total|runs)) (?:moving|flowing|climbing|going)\b|(?<!required )(?<!asking )\brun rate (?:climbs|rises|goes up|improves|jumps)\b",
     re.I,
 )
@@ -494,7 +510,7 @@ def _match_over(low: str, b: Ball) -> str:
 
 _OUT = re.compile(
     r"\b(out|gone|wicket|dismiss\w*|departs?|castled|timber|lbw|stumped|breakthrough|cleans? up|cleaned up|holes? out|has to go|walks? back|"
-    r"(?:is|gets|was|been|has been|clean) (?:bowled|caught|trapped|run out)|bowled him)\b",
+    r"(?:is|gets|was|been|has been|clean) (?:bowled|caught|trapped|run out)|bowled him|caught (?:at|in|by|behind|out))\b",
     re.I,
 )
 # Ways of getting out, and the words that belong to one of them only.
@@ -530,13 +546,21 @@ def wickets(line: str, b: Ball) -> str:
             return f"it was {w['kind']}, not {kind}"
     t = in_roles(line, b)
     if w["kind"] == "run out" and re.search(
-        r"\bBOWLER (?:strikes|gets (?:his|the) man|takes|claims|breaks through|removes|dismisses)", t
+        r"\bBOWLER (?:strikes|gets (?:his|the) man|takes|claims|breaks through|removes|dismisses)|\b(?:wicket|success) for BOWLER",
+        t,
     ):
         return "a run out is not the bowler's"
-    if w["player"] != b["batter"] and re.search(
-        r"\bBATTER (?:departs?|is (?:gone|out)|has to go|goes for|falls|walks|run out)", t
-    ):
+    out = r"(?:departs?|(?:is|has been) (?:run out|gone|out|dismissed)|has to go|goes for|falls|walks (?:back|off)|run out)\b"
+    if w["player"] != b["batter"] and re.search(rf"\bBATTER {out}", t):
         return "the other batter is out"
+    if w["player"] == b["batter"] and re.search(r"\bBATTER surviv", t):
+        return "he did not survive"
+    if re.search(rf"\bFIELDER (?:{out}|strikes|bowls|gets his man)", t):
+        return "the fielder neither bowled nor got out"
+    if not own_catch and re.search(
+        r"\bBOWLER (?:\w+ )?(?:takes|holds|grabs|completes) (?:the|a|his own) (?:\w+ )?catch\b", t
+    ):
+        return "somebody else took the catch"
     return ""
 
 
@@ -576,7 +600,7 @@ _NO_SUBJECT = re.compile(r"^(?:keeps|adds|lifts|gives|takes|brings|pushes|moves)
 # What becomes of "14 runs, and the over is finished" in a tired model. Nobody speaks like that.
 _ODD = re.compile(
     rf"\b{_NUM} (?:runs? )?(?:(?:finish(?:es)?|conclude|complete) the over|(?:is|are|have been) (?:recorded|completed|finished|registered|noted|logged|away|on the board (?:this|in the) over)\b)|"
-    r"\b(?:this|the) finished over\b|\bover,? which is finished\b",
+    r"\b(?:this|the) finished over\b|\bover,? which is finished\b|\bthe over shows\b|\b0 runs?\b",
     re.I,
 )
 
@@ -621,6 +645,7 @@ CHECKS: tuple[Callable[[str, Ball], str], ...] = (
     players,
     shots,
     places,
+    claims,
     standing,
     moment,
     wickets,

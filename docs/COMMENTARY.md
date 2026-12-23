@@ -45,7 +45,7 @@ When the AI's line arrives it replaces what happened and **keeps the milestone**
 On 23 December 2026 a second model joined, and for a few hours about a quarter of the AI's lines were wrong or unreadable. Of 260 random lines read by hand, 27 were false and about 40 were notes instead of sentences. Two causes:
 
 * **What it was told.** "Gill to Nash, 1 run" and a score without a name. The new model took Gill, the bowler, for the batter: "Gill nudges a single". Now `told` names the bowler and the batter as such. It also gives each ball only a fact or two, in turn, because a model that hears the score every time does little more than read it out.
-* **What was checked.** Whether a name belongs to the ball, but not whether that player could have done it. Now `commentary_checks.py` asks nine questions of every line, and says in plain words what is wrong:
+* **What was checked.** Whether a name belongs to the ball, but not whether that player could have done it. Now `commentary_checks.py` asks ten questions of every line, and says in plain words what is wrong:
 
 | Check | Refuses, for example |
 |---|---|
@@ -54,6 +54,7 @@ On 23 December 2026 a second model joined, and for a few hours about a quarter o
 | `players` | "Gill's single brings Nash to 20" when Gill bowled |
 | `shots` | a drive that was a cut, "lovely shot" for an edge, a four that was none |
 | `places` | "works it to fine leg" for a ball that went to midwicket |
+| `claims` | "comes back for two" after a single, "finds the fence" for two runs, "a free hit" after a dot, "the required rate drops" when it rose, "cruising" at a win chance of 40% |
 | `standing` | "stays on 20" after a run, "keeps the scoreboard ticking" after a dot |
 | `moment` | a chase in the first innings, the end of an over or innings that goes on, a side that is "reeling" at 177/5 |
 | `wickets` | a wicket that did not fall, or fell in another way |
@@ -62,6 +63,8 @@ On 23 December 2026 a second model joined, and for a few hours about a quarter o
 After that went live, 70 new lines read by hand had 2 false ones ("the debutant", "a dead ball") and 5 that only read out the score. The checks had also refused good lines, such as "Reddy's yorker is dug out", for the word "out". Both are fixed.
 
 The next 70 again had 2 false ones: a ball to midwicket was said to have gone to fine leg. Nobody had thought of asking where the ball went, so `places` does now. And they were true but all alike: every eighth line said "finds the gap". A model does not remember what it wrote ten seconds ago. So it is told the words of the last twelve lines, and a line that uses one of their phrases again is sent back (`phrases`, and `_worn` in `commentary.py`). Facts are no phrases: "35 needed from 20" may be said as often as it is true.
+
+Then 300 lines, all of them read: about 9 false ones, 3 in 100, and again of kinds nobody had thought of, such as "a brace of runs" for a single. Reading only finds the mistakes that were made already. So the next step went the other way: 157 false lines, written to get past the checks, for fifteen kinds of ball. 87 got through. Now `commentary_claims.py` holds a table with one row for each kind of claim: the words, the test of the ball, and the reason for the log. None of the 157 gets through any more, and of the 300 real lines it refuses the 20 that are wrong or garbled, and no good one.
 
 The lines in `backend/tests/commentary_lines.jsonl` are real, more than 400 of them, sorted by hand into good, false and broken, and every one is a test. All 814 templates pass the same checks. `python scripts/commentary_check.py https://your-app` does the same for a running app and prints lines to read, because checks only find the mistakes that somebody has thought of.
 

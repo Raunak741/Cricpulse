@@ -429,7 +429,7 @@ def chase_ball(**over):
         "Nash finds a gap. 53 from 26 is the task ahead.",
         "53 from 26 still to go.",
         "He has 20 from 13 and looks set.",
-        "Huge effort, and the required rate drops.",
+        "Huge effort, but the required rate climbs.",
         "India are 81% to win now, and it shows.",
         "Only a single, with 12.23 an over needed. Gill will take that.",
     ],
