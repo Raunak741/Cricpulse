@@ -220,6 +220,47 @@ def test_each_check_refuses_the_false_line_and_keeps_the_true_one(line, b, ok):
     assert (checks.fault(line, b) == "") is ok, checks.fault(line, b) or "nothing found"
 
 
+BEATEN, PUSHED, SINGLE = (
+    "Gill to Nash, no run, beaten outside off stump",
+    "Gill to Nash, no run, pushed to mid-off",
+    "Gill to Nash, 1 run, driven to long-off",
+)
+
+
+@pytest.mark.parametrize(
+    "what,line,ok",
+    [
+        (BEATEN, "Gill beats the edge, and Nash has no idea.", True),
+        (BEATEN, "Gill beats him with that one, just past the edge.", True),
+        (BEATEN, "Nash gets an edge, and it runs away.", False),
+        (PUSHED, "Sturdy defence from Nash as he pushes it to mid-off.", True),
+        (PUSHED, "Nash plays a lovely drive there.", False),
+        (SINGLE, "Nash drives it to long-off to take a single from Gill.", True),
+        (SINGLE, "A single from Gill, and the crease changes hands.", False),
+        ("Gill to Nash, out! Nash b Gill, 20 (13)", "Gone! Gill takes the wicket, and the door is wide open.", True),
+        (SINGLE, "Gill drifts, and that is a wide.", False),
+    ],
+)
+def test_true_lines_that_the_live_site_refused(what, line, ok):
+    """Refusing a good line costs a fan a line. These were in the log of 23 December, beside false ones that look alike."""
+    b = (
+        ball(what)
+        if "out!" not in what
+        else ball(
+            what,
+            wicket={
+                "player": "Cooper Nash",
+                "kind": "bowled",
+                "how": "b Gill",
+                "runs": 20,
+                "balls": 13,
+                "fielder": None,
+            },
+        )
+    )
+    assert (checks.fault(line, b) == "") is ok, checks.fault(line, b) or "nothing found"
+
+
 def test_odd_hyphens_and_quotes_hide_nothing():
     """The bowler's "no\u2011run" went past every check, because it was not written with an ordinary hyphen."""
     assert checks.plain("Gill\u2019s no\u2011run \u2013 20\u202ffrom 13") == "Gill's no-run - 20 from 13"

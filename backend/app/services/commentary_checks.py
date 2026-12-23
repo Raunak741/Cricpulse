@@ -236,7 +236,8 @@ def players(line: str, b: Ball) -> str:
         rf"(?<!\bfrom )(?<!\boff )(?<!\bby )(?<!\bof )(?<!\bto )(?<!\bfor )\bBOWLER{_SOON} (?:{_BATS})\b", t
     ):
         return f"the bowler did not bat: {m[0]!r}"
-    if re.search(r"\b(?:four|six|two|three|single|boundary) from (?:the )?BOWLER\b(?!')", t, re.I):
+    taken = r"\bBATTER\b[^.!?]*\b(?:takes?|taking|steals?|picks? up|collects?|finds?|gets?) (?:a|an|the|another) \w+ from (?:the )?BOWLER\b"
+    if re.search(r"\b(?:four|six|two|three|single|boundary) from (?:the )?BOWLER\b(?!')", re.sub(taken, "", t), re.I):
         return "the runs are the batter's"
     if m := re.search(rf"\bBOWLER's? (?:(?:[\w-]+ )?{_HIT}\b(?!-)|(?!{_BOWLERS_OWN})[\w-]+)", t):
         return f"that is not the bowler's: {m[0]!r}"
@@ -263,7 +264,7 @@ _EVENTS = re.compile(
 # What a line may call a shot, by the word in the description. Soft shots may stand for each other.
 _SHOTS = {
     "block": "block|defend|dug",
-    "defen": "block|defend|dug",
+    "defen": "block|defend|dug|pushed to mid-off",
     "cut": "cut",
     "driv": "driv",
     "drove": "driv",
@@ -291,10 +292,11 @@ _PRAISE = re.compile(
 def shots(line: str, b: Ball) -> str:
     """Only what the description says: the shot that was played, and what came of it."""
     low, what = line.lower(), b["text"].lower().replace("beaten", "beaten missed")
-    missed_line = (
-        r"\bmiss\w* (?:his|the) (?:line|mark|target)\b" if "wide" in what else r"(?!)"
-    )  # that is what a wide is
-    for e in _EVENTS.findall(re.sub(missed_line, "", low)):
+    # A wide has missed the line, and "beaten" is a ball past the edge.
+    true = r"\bmiss\w* (?:his|the) (?:line|mark|target)\b" if "wide" in what else r"(?!)"
+    if "beaten" in what:
+        true = r"\b(?:beat\w*|past|miss\w*) (?:the |his )?(?:outside |inside )?edge\b"
+    for e in _EVENTS.findall(re.sub(true, "", low)):
         if e[:4] not in what:
             return f"there was no {e!r}"
     for s in re.findall(rf"\b({'|'.join(_SHOTS)})", low):
@@ -312,7 +314,7 @@ def shots(line: str, b: Ball) -> str:
         and not (b["runs"] == 1 and re.search(r"bye|wide|no.?ball", low))
     ):
         return "it was no single"
-    if "wide" not in what and re.search(r"\bwides?\b(?! (?:of|on)\b)", low):
+    if "wide" not in what and re.search(r"\bwides?\b(?! (?:of|on|open)\b)", low):
         return "it was no wide"
     if "dead ball" in low:
         return "it was no dead ball"
