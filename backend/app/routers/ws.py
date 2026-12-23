@@ -94,9 +94,8 @@ async def _read(ws: WebSocket, client: Client) -> None:
             client.push(json.dumps({"type": "pong", "t": msg.get("t") if isinstance(msg.get("t"), (int, float)) else None, "serverTime": now_ms()}))
         elif kind == "look":
             client.looking = msg.get("on") is not False
-        elif kind == "auth" and isinstance(msg.get("token"), str):
-            user = await user_from_token(msg["token"])
-            if user:
-                async with Session() as s:
-                    client.rooms = set((await s.execute(select(RoomMember.room_id).where(RoomMember.user_id == user.id))).scalars())
-                client.user_id = user.id
+        elif kind == "auth":  # without a valid token, the fan has logged out: no more messages from private rooms
+            user = await user_from_token(msg["token"]) if isinstance(msg.get("token"), str) else None
+            async with Session() as s:
+                client.rooms = set((await s.execute(select(RoomMember.room_id).where(RoomMember.user_id == user.id))).scalars()) if user else set()
+            client.user_id = user.id if user else None

@@ -222,7 +222,7 @@ async function slowNetwork() {
 
   await late(p, "**/api/auth/me", 2500);
   await p.reload();
-  await p.getByRole("button", { name: "Log out" }).click();
+  await myAccount(p, "Log out");
   await p.waitForTimeout(3000);
   note(await p.getByRole("button", { name: "Join", exact: true }).isVisible(), "logging out holds when the server confirms the sign-in late");
 }
@@ -287,30 +287,91 @@ async function offline() {
   note(true, "and catches up by itself afterwards");
 }
 
+/** The name at the top opens everything about the account. */
+async function myAccount(p, button) {
+  await p.getByRole("button", { name: /your account/ }).click();
+  await p.locator("dialog[open]").getByRole("button", { name: button }).click();
+}
+
 async function accounts() {
-  const p = await open(await context()), email = `test-${Date.now()}@example.com`, form = p.locator("dialog form");
+  const p = await open(await context()), email = `test-${Date.now()}@example.com`, box = p.locator("dialog[open]"), form = box.locator("form"), named = (n) => p.getByRole("button", { name: new RegExp(`${n}.*your account`) });
+  const logIn = async (password) => {
+    await p.getByRole("button", { name: "Join" }).click();
+    await p.getByRole("button", { name: "Log in" }).first().click();
+    await box.getByLabel("Email").fill(email);
+    await box.getByLabel("Password").fill(password);
+    await form.getByRole("button", { name: "Log in" }).click();
+  };
   await p.getByRole("button", { name: "Join" }).click();
-  await p.getByRole("button", { name: "Sign up" }).click();
-  await p.getByLabel("Display name").fill("Test Four");
-  await p.getByLabel("Email").fill(email);
-  await p.getByLabel("Password").fill("password123");
+  await box.getByLabel("Display name").fill("Test Four");
+  await form.getByRole("button", { name: "Start playing" }).click();
+  await named("Test Four").waitFor({ timeout: 15_000 });
+  const me = () => p.evaluate(() => JSON.parse(localStorage.getItem("cricpulse:session")).user), guest = await me();
+  await named("Test Four").click();
+  await accessible(p, "a guest's account");
+  await p.getByRole("button", { name: "Sign up and keep your points" }).click();
+  await box.getByLabel("Display name").fill("Test Five");
+  await box.getByLabel("Email").fill(email);
+  await box.getByLabel("Password").fill("password123");
   await form.getByRole("button", { name: "Create account" }).click();
-  await p.getByText("Test Four").waitFor({ timeout: 15_000 });
-  await p.getByRole("button", { name: "Log out" }).click();
+  await named("Test Five").waitFor({ timeout: 15_000 });
+  note((await me()).id === guest.id && !(await me()).guest, "a guest who signs up stays the same fan, points and all");
+
+  await myAccount(p, "Log out");
+  await logIn("not-the-password");
+  await p.getByText("Email or password is wrong").waitFor({ timeout: 15_000 });
+  await box.getByLabel("Password").fill("password123");
+  await form.getByRole("button", { name: "Log in" }).click();
+  await named("Test Five").waitFor({ timeout: 15_000 });
+  note(true, "log out, a wrong password, log in");
+
+  await myAccount(p, "Make a recovery code");
+  await box.getByLabel("Your password").fill("password123");
+  await form.getByRole("button", { name: "Show the code" }).click();
+  const code = await box.locator(".select-all").innerText();
+  await accessible(p, "a recovery code");
+  await p.getByRole("button", { name: "I have it" }).click();
+  await box.getByRole("button", { name: "Log out" }).click();
   await p.getByRole("button", { name: "Join" }).click();
   await p.getByRole("button", { name: "Log in" }).first().click();
-  await p.getByLabel("Email").fill(email);
-  await p.getByLabel("Password").fill("not-the-password");
-  await form.getByRole("button", { name: "Log in" }).click();
+  await p.getByRole("button", { name: "Use a recovery code" }).click();
+  await box.getByLabel("Email").fill(email);
+  await box.getByLabel("Recovery code").fill(code.toLowerCase());
+  await box.getByLabel("New password").fill("password456");
+  await form.getByRole("button", { name: "Set the new password" }).click();
+  await named("Test Five").waitFor({ timeout: 15_000 });
+  await myAccount(p, "Change password");
+  await box.getByLabel("Current password").fill("password456");
+  await box.getByLabel("New password").fill("password789");
+  await form.getByRole("button", { name: "Change it" }).click();
+  await p.getByText("Password changed").waitFor({ timeout: 15_000 });
+  note(true, "a forgotten password is replaced with the recovery code, and then changed");
+
+  const other = await open(await context());
+  await other.evaluate((s) => localStorage.setItem("cricpulse:session", s), await p.evaluate(() => localStorage.getItem("cricpulse:session")));
+  await other.reload();
+  await other.getByRole("button", { name: /your account/ }).waitFor({ timeout: 8000 });
+  await myAccount(p, "Sign out on all other devices");
+  await p.getByText("Every other device is signed out").waitFor({ timeout: 8000 });
+  await other.reload();
+  await other.getByText(/Your sign-in has ended/).waitFor({ timeout: 8000 });
+  note(await other.getByRole("button", { name: "Join" }).isVisible() && await named("Test Five").isVisible(), "signing out everywhere else leads the other device back to joining, and not this one");
+
+  await myAccount(p, "Delete account");
+  await accessible(p, "deleting an account");
+  await box.getByLabel("Your password").fill("password789");
+  await p.getByRole("button", { name: "Delete for good" }).click();
+  await p.getByText(/everything in it is gone/).waitFor({ timeout: 8000 });
+  await logIn("password789");
   await p.getByText("Email or password is wrong").waitFor({ timeout: 15_000 });
-  await p.getByLabel("Password").fill("password123");
-  await form.getByRole("button", { name: "Log in" }).click();
-  await p.getByText("Test Four").waitFor({ timeout: 15_000 });
-  note(true, "sign up, log out, a wrong password, log in");
-  await p.route("**/api/**", (r) => { const headers = { ...r.request().headers() }; if (headers.authorization) headers.authorization = "Bearer ended"; return r.continue({ headers }); });
-  await p.getByRole("group", { name: "Next ball" }).getByRole("button").first().click();
-  await p.getByText(/Your sign-in has ended/).waitFor({ timeout: 8000 });
-  note(await p.getByRole("button", { name: "Join" }).isVisible(), "a sign-in that ends while the page is open leads back to joining");
+  note(true, "a deleted account is gone");
+
+  await p.goto(`${U}/privacy`);
+  await accessible(p, "the privacy page");
+  note(await p.getByRole("heading", { name: "What we keep and who sees it" }).isVisible() && await tooWide(p) === null, "the privacy page says what is kept");
+  await p.evaluate(() => navigator.serviceWorker.ready.then(() => 0));
+  await p.goto(U);
+  note(await p.evaluate(async () => (await (await caches.match("/")).text()).includes("Skip to the match")), "and is never kept in place of the app");
 }
 
 async function gettingAround() {

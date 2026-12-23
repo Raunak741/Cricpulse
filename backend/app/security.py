@@ -51,16 +51,17 @@ async def check_password(hashed: str | None, password: str) -> bool:
 
 def make_token(user: User) -> str:
     now = int(time.time())
-    return jwt.encode({"sub": user.id, "iat": now, "exp": now + settings.token_days * 86_400}, settings.jwt_secret, "HS256")
+    return jwt.encode({"sub": user.id, "n": user.sign_in, "iat": now, "exp": now + settings.token_days * 86_400}, settings.jwt_secret, "HS256")
 
 
 async def user_from_token(token: str) -> User | None:
     try:
-        sub = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"], options={"require": ["exp", "sub"]})["sub"]
+        said = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"], options={"require": ["exp", "sub"]})
     except jwt.PyJWTError:
         return None
     async with Session() as s:
-        return await s.get(User, sub)
+        user = await s.get(User, said["sub"])
+    return user if user and user.sign_in == said.get("n", 0) else None  # "sign out everywhere" and a new password raise the number
 
 
 async def optional_user(request: Request) -> User | None:

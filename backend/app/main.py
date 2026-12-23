@@ -21,12 +21,13 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .bus import bus
 from .config import settings
-from .db import User, WriteSession, create_tables, engine
+from .db import User, WriteSession, engine
 from .edge import Edge
 from .hub import hub
+from .migrations import migrate
 from .routers import auth, matches, real, social, ws
 from .security import hash_password
-from .services import commentary, presence, push
+from .services import accounts, commentary, presence, push
 from .services.live import handle_event, runners
 from .services.llm import llm
 from .services.real_scores import real_scores
@@ -57,7 +58,7 @@ async def ensure_admin() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    await create_tables()
+    await migrate()
     await ensure_admin()
     await push.setup()
     await bus.start(handle_event)
@@ -67,7 +68,7 @@ async def lifespan(_: FastAPI):
         writer = commentary.Commentator(r)
         r.after_ball = [writer.add, commentary.summarise, push.on_ball]
         tasks += [asyncio.create_task(r.run()), asyncio.create_task(writer.run())]
-    tasks.append(asyncio.create_task(presence.run(list(runners))))
+    tasks += [asyncio.create_task(presence.run(list(runners))), asyncio.create_task(accounts.run())]
     await commentary.allowance.load()
     if llm.everyone:
         tasks.append(asyncio.create_task(llm.report()))

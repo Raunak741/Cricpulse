@@ -1,4 +1,7 @@
-"""Async engine and tables. SQLite out of the box, Postgres when DATABASE_URL says so."""
+"""Async engine and tables. SQLite out of the box, Postgres when DATABASE_URL says so.
+
+A change to a table that exists already also needs a step in migrations.py.
+"""
 from __future__ import annotations
 
 import time
@@ -54,6 +57,8 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(40))
     password_hash: Mapped[str | None] = mapped_column(String(200))
     role: Mapped[str] = mapped_column(String(10), default="fan")
+    sign_in: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # tokens carry it. Raising it ends every sign-in made so far
+    recovery_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[int] = mapped_column(BigInteger, default=now_ms)
 
 
@@ -174,7 +179,3 @@ class Kv(Base):
     key: Mapped[str] = mapped_column(String(40), primary_key=True)
     value: Mapped[str] = mapped_column(Text)
 
-
-async def create_tables() -> None:
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)

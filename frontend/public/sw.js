@@ -28,12 +28,12 @@ self.addEventListener("fetch", (e) => {
   if (url.pathname.startsWith("/_next/static")) {
     e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => store(r, e.request))));
   } else {
-    const page = e.request.mode === "navigate", key = page ? "/" : e.request;
+    const page = e.request.mode === "navigate", key = page && url.pathname === "/" ? "/" : e.request;  // "/?match=..." is the same page
     e.respondWith(fetch(e.request).then(async (r) => {
       // While a sleeping server starts, its host answers with a page of its own. The app we have kept is of more use, and must not be replaced by it.
-      if (page && r.headers.get("x-app") !== "cricpulse") return (await caches.match(key)) || r;
+      if (page && r.headers.get("x-app") !== "cricpulse") return (await caches.match(key)) || (await caches.match("/")) || r;
       return store(r, key);
-    }).catch(async () => (await caches.match(key)) || Response.error()));
+    }).catch(async () => (await caches.match(key)) || (page && (await caches.match("/"))) || Response.error()));
   }
 });
 

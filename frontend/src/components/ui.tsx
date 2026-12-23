@@ -1,5 +1,6 @@
 "use client";
-import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 /** One delivery. Colour is backed up by the letter or number inside it. */
 export function BallBubble({ symbol, fresh = false, small = false }: { symbol: string; fresh?: boolean; small?: boolean }) {
@@ -56,6 +57,22 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
           className={`min-h-9 rounded-md px-3 text-[13px] font-semibold ${o.id === value ? "bg-raised text-ink" : "text-muted hover:text-ink"}`}>{o.label}</button>
       ))}
     </div>
+  );
+}
+
+export function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null), id = useId();
+  useEffect(() => { const d = ref.current; if (open && !d?.open) d?.showModal(); if (!open && d?.open) d.close(); }, [open]);
+  return (
+    <dialog ref={ref} onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }} aria-labelledby={id} className="w-[min(26rem,calc(100vw-2rem))] rounded-2xl border border-line bg-card p-0">
+      <div className="p-5">
+        <div className="flex items-start justify-between gap-3">
+          <h2 id={id} className="mb-1 text-xl font-bold tracking-tight">{title}</h2>
+          <button onClick={onClose} aria-label="Close" className="-mr-2 -mt-2 flex size-11 items-center justify-center text-muted hover:text-ink"><X className="size-5" /></button>
+        </div>
+        {children}
+      </div>
+    </dialog>
   );
 }
 

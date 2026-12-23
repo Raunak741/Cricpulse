@@ -109,13 +109,23 @@ There is no ball-by-ball for real matches: scores that are minutes old cannot dr
 ## Security
 
 * **Passwords** are hashed with Argon2id, one at a time on a low-priority thread, so a rush of sign-ups does not hold up the balls. Roles are read from the database on every request, never from the token, and nobody can sign up as admin.
+* **Signing in** gives a token that is good for 7 days. It carries a number that is also in the account. A new password, a recovery code or "sign out on all other devices" raises the number, and every older token stops working at the next request.
+* **A forgotten password** is replaced with a recovery code, since the app sends no e-mail. A fan makes one under their name, with their password; it has 79 random bits, is stored as a hash and works once. Changing or deleting an account asks for the password again, so a phone left on a table is not enough.
 * **Guessing** is limited per account and address, and per account from anywhere. Only wrong passwords count. The address is the one our own proxy saw: on Render `CF-Connecting-IP`, which Cloudflare always overwrites; elsewhere the last entry of `X-Forwarded-For`. Everything before it is written by the visitor.
 * **Input:** requests over 32 KB and socket messages over 16 KB are refused, sockets that flood are closed, and invisible or direction-changing characters are removed before anything is stored.
 * **Pages** allow exactly the scripts that were built, by hash. Push subscriptions are only accepted for real push services, so the server cannot be made to call other addresses.
+
+## What is kept (`services/accounts.py`)
+
+The page `/privacy` tells fans what is stored, for how long, and that chat and questions go to an AI company. The code keeps those promises: once an hour, messages that are no longer shown (6 hours in public, 7 days in a room) and guests whose sign-in has run out are deleted. A fan who deletes an account takes everything along at once, also from open screens. A room goes on if somebody else is in it. A guest who signs up stays the same row, so points, predictions and rooms come along.
+
+## Changing the database (`migrations.py`)
+
+New tables are made from the models at start-up. A change to a table that exists is also a step in a numbered list. An older database takes the steps it has not had, in one transaction with the number it has reached, before the server answers its first request; a lock lets one server do it while the others wait. A test makes sure that an old database and a new one end up the same. There is no tool such as Alembic behind it: with a handful of changes, one page of code that everybody can read is easier to trust. With many tables and people that would change.
 
 ## Known limits
 
 * Balls are kept for the last 4 matches per fixture (30 to 40 minutes of `demo`). A fan away longer starts at the current match. Results, predictions and chat are kept.
 * `demo` loops, so `seq` keeps rising from one match to the next and each match has a `round` number.
-* Tables are created at start-up. There are no migrations yet.
+* No e-mail is ever sent, so nobody proves that an address is theirs, and a password is lost with it if no recovery code was made.
 * Guests can make new accounts to get around the per-fan chat limit. Account creation is itself limited per address.

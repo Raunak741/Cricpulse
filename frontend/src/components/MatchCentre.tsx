@@ -85,7 +85,7 @@ function Centre() {
                 <div className={`max-lg:order-2 ${show("predict")}`}><Leaderboard live={live} /></div>
               </div>
             </div>
-            <footer className="pt-2 text-center text-[13px] text-muted">{match ? `${match.venue}. ` : ""}This demo match never stops, so there's always something to watch.</footer>
+            <footer className="pt-2 text-center text-[13px] text-muted">{match ? `${match.venue}. ` : ""}This demo match never stops, so there's always something to watch. <a href="/privacy" className="inline-block py-1 font-semibold text-ink underline underline-offset-2">What we keep and who sees it</a></footer>
           </>
         )}
       </main>

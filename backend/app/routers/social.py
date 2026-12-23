@@ -14,14 +14,13 @@ from ..db import ChatMessage, Room, RoomMember, Session, WriteSession, now_ms
 from ..limits import enforce
 from ..security import AdminUser, CurrentUser, OptionalUser
 from ..services import moderation
+from ..services.accounts import PUBLIC_FOR, ROOM_FOR
 from ..services.live import Runner, runners
 from ..text import clean
 from .auth import Name
 from .matches import LiveMatch, member_room
 
 router = APIRouter(prefix="/api", tags=["chat and rooms"])
-HOUR = 3_600_000
-PUBLIC_FOR, ROOM_FOR = 6 * HOUR, 7 * 24 * HOUR  # how long messages stay on show: a match lasts ten minutes, a group of friends longer
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I/L: codes get read aloud
 
 

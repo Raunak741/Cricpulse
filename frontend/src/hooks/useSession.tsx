@@ -6,12 +6,15 @@ import { useToast } from "./useToast";
 
 const KEY = "cricpulse:session";
 
+export type JoinMode = "guest" | "signup" | "login" | "recover";
+
 interface SessionApi {
   session: Session | null;
-  dialogOpen: boolean;
+  /** How the fan is asked to join, or null while nobody is asked. */
+  dialog: JoinMode | null;
   /** Runs `action` with a session, asking the fan to join first if they have not. */
   withSession: (action: (s: Session) => void | Promise<void>) => void;
-  openDialog: () => void;
+  openDialog: (mode?: JoinMode) => void;
   closeDialog: () => void;
   signIn: (s: Session) => void;
   signOut: () => void;
@@ -20,7 +23,7 @@ const Ctx = createContext<SessionApi | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
-  const [dialogOpen, setOpen] = useState(false);
+  const [dialog, setDialog] = useState<JoinMode | null>(null);
   const waiting = useRef<((s: Session) => void | Promise<void>) | null>(null);
   const current = useRef(session);
   current.current = session;
@@ -56,11 +59,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [save, toast]);
 
   const value: SessionApi = {
-    session, dialogOpen,
-    withSession: (action) => { if (session) void action(session); else { waiting.current = action; setOpen(true); } },
-    openDialog: () => { waiting.current = null; setOpen(true); },
-    closeDialog: () => { waiting.current = null; setOpen(false); },
-    signIn: (s) => { save(s); setOpen(false); const next = waiting.current; waiting.current = null; if (next) void next(s); },
+    session, dialog,
+    withSession: (action) => { if (session) void action(session); else { waiting.current = action; setDialog("guest"); } },
+    openDialog: (mode = "guest") => { waiting.current = null; setDialog(mode); },
+    closeDialog: () => { waiting.current = null; setDialog(null); },
+    signIn: (s) => { save(s); setDialog(null); const next = waiting.current; waiting.current = null; if (next) void next(s); },
     signOut: () => save(null),
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

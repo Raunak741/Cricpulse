@@ -10,7 +10,8 @@ import http_ece
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from app.db import PushSub, create_tables, engine
+from app.db import PushSub, engine
+from app.migrations import migrate
 from app.services import push
 
 
@@ -29,7 +30,7 @@ def test_alert_reaches_the_browser_and_can_be_read():
     threading.Thread(target=server.handle_request, daemon=True).start()
 
     async def go():
-        await create_tables()
+        await migrate()
         await push.setup()
         first = push.public_key
         await push.setup()

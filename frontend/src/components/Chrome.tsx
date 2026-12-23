@@ -1,11 +1,12 @@
 "use client";
-import { Bell, BellRing, ChartNoAxesColumn, Globe, ListOrdered, LogOut, MessagesSquare, Settings2, Target, UserRound } from "lucide-react";
+import { Bell, BellRing, ChartNoAxesColumn, Globe, ListOrdered, MessagesSquare, Settings2, Target, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, message } from "@/lib/api";
 import type { LiveMatch } from "@/hooks/useMatch";
 import { useSession } from "@/hooks/useSession";
 import { useToast } from "@/hooks/useToast";
 import type { MatchSummary } from "@/types";
+import { AccountDialog } from "./AccountDialog";
 import { DemoTag, StatusPill } from "./Scoreboard";
 import { Segmented } from "./ui";
 
@@ -28,7 +29,9 @@ export interface Switcher { live: LiveMatch; matches: MatchSummary[]; matchId: s
 
 export function Header(p: Switcher) {
   const { live, matchId, real } = p;
-  const { session, openDialog, signOut } = useSession();
+  const { session, openDialog } = useSession();
+  const [account, setAccount] = useState(false);
+  useEffect(() => { if (!session) setAccount(false); }, [session]);
   return (
     <header className="border-b border-line">
       <div className="mx-auto flex max-w-[1680px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5 lg:flex-nowrap lg:px-6">
@@ -38,9 +41,9 @@ export function Header(p: Switcher) {
           {!real && <><span className="hidden lg:block"><StatusPill status={live.status} latency={live.latency} /></span>
           <WicketAlerts matchId={matchId} round={live.match?.round} /></>}
           {session ? (
-            <span className="flex items-center gap-1"><span className="flex items-center gap-2 text-sm font-semibold"><UserRound aria-hidden className="size-4 text-muted" /><span className="max-w-24 truncate">{session.user.name}</span></span>
-              <button onClick={signOut} aria-label="Log out" className="flex size-11 items-center justify-center text-muted hover:text-ink"><LogOut className="size-4" /></button></span>
-          ) : <button onClick={openDialog} className="btn btn-main !min-h-10 !px-4 !text-sm">Join</button>}
+            <button onClick={() => setAccount(true)} aria-haspopup="dialog" title="Your account" className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold hover:bg-raised"><UserRound aria-hidden className="size-4 text-muted" /><span className="max-w-28 truncate">{session.user.name}</span><span className="sr-only">, your account</span></button>
+          ) : <button onClick={() => openDialog()} className="btn btn-main !min-h-10 !px-4 !text-sm">Join</button>}
+          <AccountDialog open={account && session !== null} onClose={() => setAccount(false)} />
         </div>
       </div>
     </header>

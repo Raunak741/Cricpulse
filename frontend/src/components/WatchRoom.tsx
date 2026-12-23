@@ -168,7 +168,8 @@ function Chat({ live, room }: { live: LiveMatch; room: string | null }) {
           <input id="chat-input" className="field" value={text} onChange={(e) => { setText(e.target.value); setError(null); }} maxLength={300} placeholder={room ? "Message the room" : "Message everyone"} autoComplete="off" enterKeyHint="send" />
           <button className="btn btn-main w-11 shrink-0 !px-0" disabled={busy || !text.trim()} aria-label="Send"><SendHorizontal className="size-5" /></button>
         </div>
-        {error && <p role="alert" className="mt-2 text-sm text-coral">{error}</p>}
+        {error ? <p role="alert" className="mt-2 text-sm text-coral">{error}</p>
+        : <p className="mt-2 text-xs text-muted">An AI checks every message{room && ", also in here"}. <a href="/privacy#ai" className="underline underline-offset-2 hover:text-ink">Keep private things out</a></p>}
       </form>
     </>
   );

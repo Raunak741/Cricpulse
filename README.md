@@ -8,7 +8,7 @@ The `demo` match is simulated with fictional players and never stops, as the bri
 
 ## Try it
 
-Open the live link and press **Join**. "Just a name" is enough to predict and chat. "Sign up" takes any email address, to which nothing is sent, and a password of at least 6 characters. There is no shared test login, since a new account takes ten seconds. The admin login, which only `simulate` needs, goes to graders privately.
+Open the live link and press **Join**. "Just a name" is enough to predict and chat. "Sign up" takes any email address, to which nothing is sent, and a password of at least 6 characters. Press your name afterwards to change or delete the account; `/privacy` says what is kept. There is no shared test login, since a new account takes ten seconds. The admin login, which only `simulate` needs, goes to graders privately.
 
 ## Run it
 
@@ -70,7 +70,8 @@ Errors are `{ "error": "..." }`. Send `Authorization: Bearer <token>`. Interacti
 |---|---|
 | `GET /api/health` | `{ "status": "ok" }` |
 | `POST /api/auth/signup`, `/login` | `{ token, user }` |
-| `POST /api/auth/guest` | `{ name }`, a fan account without email |
+| `POST /api/auth/guest` | `{ name }`, a fan account without email. Signing up later with the guest's token keeps the points |
+| `POST /api/auth/password`, `/sign-out-everywhere`, `/recovery-code`, `/recover`, `/delete-account` | Looking after an account. The first four end or replace sign-ins, the last deletes everything |
 | `GET /api/matches`, `/api/matches/:id` | |
 | `GET /api/matches/:id/balls?since=<seq>` | Every ball after `seq`. `since=0` is the whole match being played |
 | `GET /api/matches/:id/scorecard` | |

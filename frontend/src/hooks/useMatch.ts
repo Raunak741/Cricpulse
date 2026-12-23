@@ -127,7 +127,7 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
     };
   }, [matchId, attempt]);
 
-  const refreshRooms = useCallback(() => { if (tokenRef.current) feed.current?.send({ type: "auth", token: tokenRef.current }); }, []);
+  const refreshRooms = useCallback(() => feed.current?.send({ type: "auth", token: tokenRef.current }), []);  // without a token: logged out, no more room messages
   useEffect(refreshRooms, [token, refreshRooms]);
 
   // Keep the scorecard for offline use. Every few balls is plenty.
