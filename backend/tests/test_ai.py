@@ -320,7 +320,7 @@ def test_the_model_cannot_swap_players_or_overs(model):
     assert ask_q("How many runs has Kabir Iyer scored?", st)["facts"] == ["bat:ind3"], "the rules know whom it is about"
     model["reply"] = {"answerable": True, "facts": ["over:2:4"]}
     assert ask_q("what happened in over 3", st)["facts"] == ["over:2:3"]
-    assert not ask_q("what went down in over 19", st)["answered"]
+    assert not ask_q("what unfolded in over 19", st)["answered"], "the model said over 4, and that is not over 19"
 
 
 def test_no_famous_cricketer_is_mistaken_for_one_of_ours():

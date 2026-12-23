@@ -263,11 +263,19 @@ def _lately(st: MatchState) -> Facts:
         else f["last_over"]
     )
     hit = next((b for b in reversed(st.balls) if b["innings"] == inn.number and (b["isFour"] or b["isSix"])), None)
-    f["last_boundary"] = (
-        f"The last boundary was a {'six' if hit['isSix'] else 'four'} by {hit['batter']} off {hit['bowler']} at {hit['label']}."
-        if hit
-        else f"{T(inn.batting)} have not hit a boundary yet."
-    )
+    f["last_boundary"] = f"{T(inn.batting)} have not hit a boundary yet."
+    if hit:  # and the last of the other kind, for "when was the last six"
+        kind, other = ("six", "isFour") if hit["isSix"] else ("four", "isSix")
+        old = next((b for b in reversed(st.balls) if b["innings"] == inn.number and b[other]), None)
+        before = (
+            f" The last {'four' if kind == 'six' else 'six'} was by {old['batter']} off {old['bowler']} at {old['label']}."
+            if old
+            else ""
+        )
+        none = "" if old else f" {T(inn.batting)} have not hit a {'four' if kind == 'six' else 'six'} yet."
+        f["last_boundary"] = (
+            f"The last boundary was a {kind} by {hit['batter']} off {hit['bowler']} at {hit['label']}.{before or none}"
+        )
     if inn.fow:
         w = inn.fow[-1]
         f["last_wicket"] = (
