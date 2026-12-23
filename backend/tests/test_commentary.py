@@ -150,6 +150,30 @@ def test_half_the_calls_fail_and_still_no_ball_goes_without(desk):
     assert covered > 0.97, f"{covered:.0%}"
 
 
+def test_on_a_bad_afternoon_a_plain_ai_line_is_better_than_none(desk):
+    """23 December, 3 pm: Google's big free model answered 17 of 68 calls, and of 16 lines 3 were false and 5 dull.
+    Lines were still sent back for being dull, so 4 of 10 balls never got one."""
+    rng = random.Random(4)
+    desk.llm.loan = []
+
+    def reply(n, _, balls):
+        if rng.random() < 0.75:
+            return httpx.Response(503)
+        lines = {r["seq"]: r["text"] for r in fine(n, _, balls)}
+        for b in balls:
+            luck = rng.random()
+            if luck < 0.2:
+                lines[b["seq"]] = "Kohli smashes it 110 metres!"
+            elif luck < 0.5:
+                lines[b["seq"]] = f"That ball goes from {b['bowler']} to {b['batter']}."
+        return [{"seq": s, "text": x} for s, x in lines.items()]
+
+    seqs = desk.run(reply)
+    covered = sum(s in desk.stored for s in seqs[:-20]) / len(seqs[:-20])
+    print(f"covered {covered:.0%} with {len(desk.asked)} calls")
+    assert covered > 0.9, f"{covered:.0%}"
+
+
 def test_made_up_lines_are_tried_again_and_then_left_plain(desk):
     def liar(n, _, balls):
         return [{"seq": b["seq"], "text": "Kohli smashes it 110 metres!"} for b in balls]

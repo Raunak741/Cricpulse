@@ -238,6 +238,14 @@ BEATEN, PUSHED, SINGLE = (
         (SINGLE, "Nash drives it to long-off to take a single from Gill.", True),
         (SINGLE, "A single from Gill, and the crease changes hands.", False),
         ("Gill to Nash, out! Nash b Gill, 20 (13)", "Gone! Gill takes the wicket, and the door is wide open.", True),
+        (PUSHED, "Nash is stuck on 20 after that.", True),
+        (PUSHED, "Nash remains stuck on 7 after that.", False),  # 7 is how many wickets are down
+        (SINGLE, "Australia are chasing 53 more from 26 balls.", True),
+        (SINGLE, "One run, with Australia chasing 53.", False),
+        (PUSHED, "Mid-off gathers, and Australia stay at 143/7.", True),
+        (PUSHED, "Mid-off gathers it as Australia reach 143/7.", False),
+        (SINGLE, "Nash drives it away, and Australia reach 143/7.", True),
+        (PUSHED, "Nash continues to toil while who remains on 20.", False),
         (SINGLE, "Gill drifts, and that is a wide.", False),
     ],
 )

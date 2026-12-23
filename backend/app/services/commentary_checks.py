@@ -180,8 +180,13 @@ def _misused(low: str, b: Ball) -> str:
         (r"(\d+) balls? (?:left|remaining|to go|to play|to get)", {(left,)}),
         (r"(\d+(?:\.\d+)?) an over", {(s["runRate"],), (s["requiredRate"],)}),
         (r"\badd(?:s|ed|ing) to (?:the |his |their )?(\d+)", set()),  # every figure has this ball's runs in it already
+        (
+            r"\b(?:stuck|stranded|marooned|sits?|sitting|remains?|stays?|still|currently) (?:stuck )?on (\d+)(?![/\d]|\.\d)",
+            {(runs,) for runs, _ in scores} | {(s["runs"],)},
+        ),
     ]
     if target := s["target"] or (b.get("inningsEnd") and s["runs"] + 1):
+        meanings.append((r"\bchas(?:e|es|ing) (?:down )?(\d+)\b(?! (?:more|from|off|in)\b)", {(target,)}))
         # What is left to get is not the target. "18 from 8 is the target now" explains itself.
         for p in (
             r"(?<!from )(?<!off )\b(\d+) is the target\b(?! (?:from|off))",
@@ -423,6 +428,12 @@ def standing(line: str, b: Ball) -> str:
         and "his total" not in low
     ):
         return "that is the batter's score, not the total"
+    if (
+        not b["runs"]
+        and not b["isWicket"]
+        and re.search(r"\b(?:reach\w*|(?:mov|climb|rac|surg|advanc|go|get)\w* to) TOTAL", low)
+    ):
+        return "the total did not change"
     if b["runs"] and re.search(r"\bunchanged\b|\bno change\b|\bstatic\b|\bstands still\b", low):
         return "something did change"
     if (
@@ -622,6 +633,8 @@ def sentence(line: str, b: Ball) -> str:
     """Spoken English, not notes such as "Nash still 15 from 14; 86/5"."""
     if not re.search(r"[.!?]['\")]?$", line):
         return "it does not end"
+    if re.search(r"\b(?:while|as|and|but) who\b", line, re.I):  # "continues to toil while who remains on 0"
+        return "that is no sentence"
     if re.search(r"\bno-run\b|\bball beaten\b|\b(?:cutt|driv|push|defend|block|pull)ing no runs?\b", line, re.I):
         return "notes"
     t = in_roles(line, b)
@@ -735,7 +748,7 @@ _CLOSE = re.compile(
     re.I,
 )
 _EASY = re.compile(
-    r"\b(dominant|dominat\w*|crush\w*|thrash\w*|rout\w*|eas(?:y|ily)|comfortabl\w*|cruis\w*|stroll\w*|romp\w*|hammer\w*|demolish\w*|one.sided|emphatic\w*|big win|huge win)\b",
+    r"\b(dominant|dominat\w*|crush\w*|thrash\w*|rout\w*|eas(?:y|ily)|comfortabl\w*|cruis\w*|stroll\w*|romp\w*|hammer\w*|demolish\w*|one.sided|emphatic\w*|big win|huge win|with ease|at a canter|without (?:any )?trouble)\b",
     re.I,
 )
 _BIG_TOTAL = re.compile(
@@ -744,9 +757,12 @@ _BIG_TOTAL = re.compile(
 _SMALL_TOTAL = re.compile(r"\b(modest|low|small|below.par|sub.?par|disappointing|meagre|paltry)\b", re.I)
 # How the innings went from over to over is not among the facts the headline is made from.
 _COURSE = re.compile(
-    r"\b(rally|rallied|recover\w*|fight.?back|come.?back|(?:late|strong|flying) (?:surge|flourish|charge|burst|finish|start)|finish\w* strong\w*)\b",
+    r"\b(rally|rallied|recover\w*|fight.?back|come.?back|(?:late|strong|flying) (?:surge|flourish|charge|burst|finish|start)|finish\w* strong\w*|starts?|started|early (?:wickets|blows|strikes)|middle overs|(?:last|final).over)\b",
     re.I,
 )
+_ELSEWHERE = re.compile(
+    r"\b(?:(?:semi.?)?finals?|cup|trophy|title|series|tournament|league)\b", re.I
+)  # one match is all there is
 
 
 def how_close(b: Ball) -> str:
@@ -774,6 +790,8 @@ def headline_fault(text: str, plain_text: str, options: dict[str, str], b: Ball)
         return f"{name} is not in the highlights"
     if _COURSE.search(text):
         return "how the innings went is not among the facts"
+    if _ELSEWHERE.search(text):
+        return "nobody said anything about a tournament"
     won, lost, winner = _WINNING.search(text), _LOSING.search(text), b["result"] and b["result"].get("winner")
     if not b["result"]:
         return _half_way(low, b, bool(won or lost or _CLOSE.search(text)))
@@ -784,9 +802,16 @@ def headline_fault(text: str, plain_text: str, options: dict[str, str], b: Ball)
 
 def _half_way(low: str, b: Ball, decided: bool) -> str:
     """After the first innings: a total to judge, but no winner and no chase yet."""
-    runs = b["score"]["runs"]
+    runs, fielding = b["score"]["runs"], TEAMS[b["bowlingTeam"]].name.lower()
     if decided:
         return "nothing is decided yet"
+    if re.search(rf"\b{fielding}(?: \w+)?? (?:bat|post|set|scor|mak|made|reach|pil|put up|finish|end|clos)\w*\b", low):
+        return "the other side has batted"
+    if (
+        re.search(rf"\b{fielding}(?: \w+)?? (?:dominat|restrict|contain|strangl|chok|shin|stifl|tam|keep)\w*\b", low)
+        and runs > PAR_SCORE - 5
+    ):
+        return f"{runs} is no triumph for the bowlers"
     if re.search(r"\bchas\w*|\bpursuit\b", low) and not re.search(r"\bset\w*\b.*\bchase\b|\bto chase\b", low):
         return "nobody has chased yet"
     if (_BIG_TOTAL.search(low) and runs < PAR_SCORE - 5) or (
@@ -809,10 +834,15 @@ def _after_the_match(text: str, won: bool, lost: bool, winner: str, b: Ball) -> 
         return f"the win was {how}"
     if _EASY.search(text) and how == "close":
         return "the win was close"
+    by = re.search(r"\bby (?:a few|some|several|a handful of|a couple of|many) (runs|wickets)\b", low)
+    if by and (by[1] == "wickets") != (winner == chasers):
+        return f"the win was not by {by[1]}"
     if re.search(r"\bdefend\w*", low) and winner == chasers:
         return "the winners chased"
     if (
-        re.search(r"\bchase[sd]? down\b|\bcomplet\w* (?:the|a|their) chase\b|\bsuccessful chase\b", low)
+        re.search(
+            r"\bchas\w+ (?:it |them |that )?down\b|\bcomplet\w* (?:the|a|their) chase\b|\bsuccessful chase\b", low
+        )
         and winner != chasers
     ):
         return "the chase failed"

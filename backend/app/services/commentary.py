@@ -149,18 +149,16 @@ class Commentator:
     was tried TRIES times, so coverage does not depend on any single call going well.
     """
 
-    KEEP, BATCH, FEW = (
-        160,
-        16,
-        8,
-    )  # balls that may wait (more than an innings), in one call, and in a call that should be back soon
+    # Balls that may wait (more than an innings), in one call, and in a call that should be back soon.
+    KEEP, BATCH, FEW = 160, 16, 8
+    CROWD, LARGE = (
+        24,
+        24,
+    )  # so many balls waiting mean that most calls fail. Then more go into one call, and plain lines will do
     TRIES, LIVELY = 5, 2  # in all, and of those the ones for a lively line; then a plain true sentence will do
     FRESH = 12  # balls before a turn of speech may come back
-    QUICK, BIG, AGAIN = (
-        10,
-        5,
-        5,
-    )  # seconds between quick calls, sooner than that for a wicket or a six, and until the next try after a failure
+    # Seconds between quick calls, sooner than that for a wicket or a six, and until the next try after a failure.
+    QUICK, BIG, AGAIN = 10, 5, 3
 
     def __init__(self, runner: Runner) -> None:
         self.runner = runner
@@ -170,7 +168,7 @@ class Commentator:
         self.said: dict[
             int, tuple[set[str], list[str]]
         ] = {}  # the turns of speech and the wording of the last lines, by seq
-        self.wakes = asyncio.Event(), asyncio.Event()
+        self.wakes = asyncio.Event(), asyncio.Event(), asyncio.Event()
         self.next_quick = self.next_steady = self.quick_works_until = 0.0
 
     async def add(self, _: Runner, ball: Ball) -> None:
@@ -219,7 +217,7 @@ class Commentator:
         except Exception:
             log.exception("could not take up the balls that were waiting")
         async with asyncio.TaskGroup() as lanes:
-            for look, wake in zip((self.quick, self.steady), self.wakes, strict=True):
+            for look, wake in zip((self.quick, self.steady, self.catch_up), self.wakes, strict=True):
                 lanes.create_task(self._lane(look, wake))
 
     @staticmethod
@@ -262,7 +260,8 @@ class Commentator:
         if not free:
             return
         # The model writes 50 words a second, so half as many balls are back in half the time.
-        batch = free[-(self.FEW if looking and len(free) <= self.BATCH else self.BATCH) :]
+        size = self.LARGE if self.crowded else self.FEW if looking and len(free) <= self.BATCH else self.BATCH
+        batch = free[-size:]
         self.next_steady = now + (settings.commentary_every if looking else settings.commentary_every_unwatched)
         if not await self._ask(
             batch, llm.bulk, timeout=25, hedge=12
@@ -270,6 +269,15 @@ class Commentator:
             self.next_steady = time.monotonic() + (self.AGAIN if looking else 2 * self.AGAIN)
         elif len(free) - len(batch) >= self.FEW:  # a backlog, after a failed call or two
             self.next_steady = min(self.next_steady, time.monotonic() + self.AGAIN)
+
+    @property
+    def crowded(self) -> bool:
+        return len(self.waiting) >= self.CROWD
+
+    async def catch_up(self) -> None:
+        """A second slow call beside the first, while many balls are waiting: a good answer takes 13 seconds."""
+        if self.crowded:
+            await self.steady()
 
     async def _ask(self, batch: list[Ball], use: list[Endpoint], *, timeout: float, hedge: float) -> bool:
         """One call for these balls. Lines that pass every check are shown and stored. False if no model answered."""
@@ -292,7 +300,7 @@ class Commentator:
         rows = await self._check(
             out.get("lines") or [],
             {b["seq"]: b for b in batch},
-            {seq for seq, n in tries.items() if n >= self.LIVELY},
+            {seq for seq, n in tries.items() if n >= self.LIVELY or self.crowded},
             ", ".join(writer) or "nobody",
         )
         for seq in self.waiting.keys() & seqs:

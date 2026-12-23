@@ -178,7 +178,7 @@ class LLM:
             [*small, *writers], key=lambda e: (e.provider == "openrouter", e in self.smart[:1], e in writers)
         )
         for e in self.bulk:  # nobody waits for these, and "overloaded" is over in seconds as often as not: keep trying
-            e.longest = 8
+            e.longest = 3
 
     @property
     def everyone(self) -> list[Endpoint]:

@@ -6,9 +6,9 @@ what might a careless commentator say that is not true?
 """
 
 import pytest
-from test_commentary_checks import ball, whole
+from test_commentary_checks import HIGHLIGHTS, ball, last, whole
 
-from app.services.commentary_checks import fault
+from app.services.commentary_checks import fault, headline_fault
 
 
 def out(text, player, kind, how, fielder=None, pid="aus7", runs=20, balls=13):
@@ -293,3 +293,111 @@ def test_how_a_side_is_doing_is_what_the_win_model_says(line, win, ok):
 def test_the_rates_move_the_way_the_line_says(what, line, ok):
     b = ball(f"Gill to Nash, {what}")
     assert (fault(line, b) == "") is ok, fault(line, b) or "nothing found"
+
+
+# ---- false headlines, made up in the same way -----------------------------------------------
+HEADLINES = (
+    (  # India made 182/5, the chase is to come
+        last((182, 5)),
+        "India finish on 182/5",
+        """
+        India win a thriller.
+        India seal the match.
+        Australia crumble under pressure.
+        A massive total from India.
+        India collapse in the middle.
+        Australia chase hard.
+        India recover from a poor start.
+        India finish strongly.
+        A low total for India.
+        India post 182.
+        Virat shines for India.
+        India in the final.
+        A record total for India.
+        India bowl first.
+        Australia bat well.
+        Australia set a target.
+        India need a big chase.
+        Australia post a good total.
+        India lose early wickets.
+        India's openers put on a hundred.
+        A slow start for India.
+        India win the toss.
+        """,
+    ),
+    (  # India 210/4, a big total
+        last((210, 4)),
+        "India finish on 210/4",
+        """
+        A modest total from India.
+        India struggle to a low score.
+        India fold.
+        Australia dominate with the ball.
+        India fall short.
+        India defend a big total.
+        """,
+    ),
+    (  # Australia chased 182 with 8 wickets and 20 balls left
+        last((182, 5), (185, 2), balls=100),
+        "Australia won by 8 wickets",
+        """
+        India defend their total.
+        Australia win a nail-biter.
+        India cruise home.
+        Australia fall short.
+        Australia scrape home.
+        India beat Australia.
+        A last-over finish.
+        Australia win by a few runs.
+        A thriller goes to Australia.
+        India win easily.
+        Australia defend well.
+        Australia hold their nerve in a close finish.
+        """,
+    ),
+    (  # Australia fell 3 short
+        last((182, 5), (179, 8)),
+        "India won by 3 runs",
+        """
+        Australia win a thriller.
+        India win with ease.
+        India crush Australia.
+        Australia chase it down.
+        A one-sided win for India.
+        India chase down the target.
+        Australia get home in the last over.
+        India thrash Australia.
+        """,
+    ),
+    (  # Australia fell 60 short
+        last((182, 5), (122, 10), balls=100),
+        "India won by 60 runs",
+        """
+        India win a close one.
+        Australia win.
+        India just hold on.
+        A nervy finish for India.
+        India scrape through.
+        India complete the chase.
+        A tight finish in Pune.
+        """,
+    ),
+    (  # a tie
+        last((182, 5), (182, 7)),
+        "Match tied",
+        """
+        India win a thriller.
+        Australia win.
+        India beat Australia.
+        Australia fall short.
+        India lose a close one.
+        """,
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    "b,plain,line", [(b, plain, x.strip()) for b, plain, text in HEADLINES for x in text.strip().split("\n")]
+)
+def test_a_false_headline_does_not_get_through(b, plain, line):
+    assert headline_fault(line, plain, HIGHLIGHTS, b), plain

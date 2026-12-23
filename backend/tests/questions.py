@@ -169,6 +169,11 @@ QUESTIONS: list[tuple[str, list[str] | None]] = [
     ("सबसे अच्छा गेंदबाज़ कौन है", ["top_bowler", "top_bowler:"]),
     ("dhoni khel raha hai kya", None),
     ("sharma ji ka score", None),
+    # The third blind test, 23 December, 3:20 pm: 38 of 40 right. These were the other two.
+    ("how many catches did Iyer take", ["held:ind3"]),
+    ("has denham taken a catch", ["held:aus4"]),
+    ("who is bowling from the other end", ["last_over", "attack:"]),
+    ("how many catches did kohli take", None),
     ("how did kohli's second wicket fall", None),
     ("kohli ne kitne run banaye", None),
     ("kya pakistan jeet sakta hai", None),

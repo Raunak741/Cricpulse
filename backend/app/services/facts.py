@@ -258,7 +258,7 @@ def _lately(st: MatchState) -> Facts:
         better = T(inn.batting) if o["runs"] >= rate + 2 else T(inn.bowling) if o["runs"] <= rate - 2 else None
         verdict = f"a good one for {better}" if better else "an ordinary one"
         f["last_over"] = (
-            f"The last completed over, over {o['over']}, went for {plural(o['runs'])}: {', '.join(o['balls'])}. That makes it {verdict}: {T(inn.batting)} score at {rate} an over."
+            f"The last completed over, over {o['over']}, bowled by {inn.bowl[o['bowler']].name}, went for {plural(o['runs'])}: {', '.join(o['balls'])}. That makes it {verdict}: {T(inn.batting)} score at {rate} an over."
         )
     five = finished[-5:]
     f["last_5_overs"] = (
@@ -605,6 +605,13 @@ def not_bowled(st: MatchState, over: int, side: str | None) -> Facts:
         if i.done
         else f"Over {over} of {T(i.batting)}'s innings has not been bowled yet."
     }
+
+
+def held(st: MatchState, pid: str) -> Facts:
+    """For a question about one player's catches."""
+    name = next(p.name for c in (st.fixture.home, st.fixture.away) for p in TEAMS[c].players if p.id == pid)
+    n = sum(b["isWicket"] and b["wicket"]["kind"] == "caught" and b["wicket"]["fielder"] == name for b in st.balls)
+    return {f"held:{pid}": f"{name} has taken {f'{n} catch' + 'es' * (n > 1) if n else 'no catch'} in this match."}
 
 
 def between(st: MatchState, a: str, b: str) -> Facts:

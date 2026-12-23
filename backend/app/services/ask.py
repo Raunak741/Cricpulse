@@ -175,7 +175,7 @@ RULES: list[tuple[str, tuple[str, ...]]] = [
         r"(most expensive|biggest|best|highest|productive|costliest) over|over .*(expensive|costliest|biggest|highest|productive|most runs)",
         ("biggest_over:{team}",),
     ),
-    (r"(?<!before the )last (completed )?over|previous over|over before (this|that)", ("last_over",)),
+    (r"(?<!before the )last (completed )?over|previous over|over before (this|that)|\bother end\b", ("last_over",)),
     (r"(this|current) over", ("this_over",)),
     (r"last (12|twelve) balls|recent(ly)?|last few", ("last_12_balls", "win_shift")),
     (r"last (ball|delivery)|latest ball|just happen", ("last_ball",)),
@@ -202,6 +202,7 @@ RULES: list[tuple[str, tuple[str, ...]]] = [
     ),
     (r"who('s| is| are)? playing(?! well)|which teams|teams", ("teams",)),
 ]
+CAUGHT_BY = r"\b(take|takes|took|taken|held|hold|holds|many|any) (a |the |his )?(catch|catches)\b"  # and not "how was he caught"
 # A question made only of these words (plus names and numbers from the match) is one the rules may
 # answer alone. One unknown word, such as another player's name, and they stay silent.
 KNOWN = set(
@@ -218,7 +219,7 @@ crr rrr run-rate ing s t re xi eleven update course better performing performanc
     being came come coming given give gives real fake demo simulated simulation both together sides
     st nd rd th face faced facing average par each top-scorer whos between made
     ago went goes go facing
-    whose chose chosen elected
+    whose chose chosen elected catch catches other held
     here ahead behind still close tight per man men total long well contest down each gave leaked conceded finish finishes finished ends time minutes start starts begin begins stop
     anyone anybody someone nobody powerplays asking look looks looked losing trailing trouble struggling together added add adds pair opening put against off both altogether overall yet comes""".split()
 )
@@ -226,7 +227,7 @@ crr rrr run-rate ing s t re xi eleven update course better performing performanc
 PLAIN = set(
     """somebody everyone everybody person people man men guy guys woman women boy boys lad lads captain skipper keeper wicketkeeper wicket-keeper
 striker non-striker partner partners opener openers line sentence spinner spinners pacer pacers seamer seamers allrounder all-rounder tailender tailenders tail order fifty fifties half-century half-centuries hundred hundreds century centuries ton duck ducks
-golden maiden maidens hat-trick hattrick collapse death slog asking yorker yorkers bouncer bouncers catch catches caught drop dropped hitting smash smashed smashing hammered batted bowls bats plays struggling dangerous threat form good bad
+golden maiden maidens hat-trick hattrick collapse death slog asking yorker yorkers bouncer bouncers caught drop dropped hitting smash smashed smashing hammered batted bowls bats plays struggling dangerous threat form good bad
 great well better slow slower slowest fast faster fastest quick quickest quickly describe rate review summarise summarize summary recap brief briefly detail details discuss stats statistics stat information info data record list
 hows wheres whens whys didnt doesnt isnt wasnt hasnt havent arent cant couldnt wont dont im hello hii namaste sir bhai bhaiya dost accha please pls plz thanks thank ok okay yes no think feel say said know let help need also too very
 really actually even only still already ever never always again once twice since while because but not or if then else like t20""".split()
@@ -537,7 +538,7 @@ def _over_asked(q: str) -> int | None:
 def about(fact: str) -> set[str]:
     """The players a fact is about."""
     kind, *who = fact.split(":")
-    return set(who) if kind in ("bat", "bowl", "quota", "stand", "duel") else set()
+    return set(who) if kind in ("bat", "bowl", "quota", "stand", "duel", "held") else set()
 
 
 def by_rules(question: str, st: MatchState, facts: dict[str, str]) -> list[str]:
@@ -576,6 +577,9 @@ def _on_players(q: str, players: list[str], facts: dict[str, str]) -> list[str]:
             return [pair]
     ids: list[str] = []
     for pid in players:
+        if f"held:{pid}" in facts:
+            ids.append(f"held:{pid}")
+            continue
         if re.search(r"\bovers?\b.*\b(left|remain\w*|more)\b|\b(left|remaining|more) overs?\b", q):
             ids.append(f"quota:{pid}" if f"quota:{pid}" in facts else f"bowl:{pid}")
             continue
@@ -744,7 +748,8 @@ def _made_for(q: str, st: MatchState) -> dict[str, str]:
     words = read(q, st.fixture)
     two, over = _named(words), _over_asked(q)
     side = next((k for _, k in words if k in TEAMS), None)
-    return (F.between(st, *two) if len(two) == 2 else {}) | (F.not_bowled(st, over, side) if over else {})
+    catches = F.held(st, two[0]) if len(two) == 1 and re.search(CAUGHT_BY, q) else {}
+    return (F.between(st, *two) if len(two) == 2 else {}) | (F.not_bowled(st, over, side) if over else {}) | catches
 
 
 async def answer(question: str, st: MatchState, previous: dict[str, Any] | None) -> dict[str, Any]:
