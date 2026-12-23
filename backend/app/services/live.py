@@ -18,6 +18,7 @@ from ..cricket.engine import Ball, MatchState, bucket_for
 from ..cricket.simulator import next_delivery
 from ..cricket.squads import FIXTURES, Fixture
 from ..db import BallRow, InningsSummary, Match, Prediction, RoundResult, Session, WriteSession, now_ms
+from ..door import door
 from ..hub import hub
 from . import predictions, presence
 from .commentary_engine import engine
@@ -221,6 +222,18 @@ class Runner:
             await s.commit()
 
     async def bowl(self, force: str | None = None) -> Ball:
+        with door.ball():
+            ball = await self._bowl(force)
+            hub.ball_added(self.id)
+            for _ in range(2):
+                await asyncio.sleep(0)  # now it goes out to every fan
+        await bus.publish({"matchId": self.id, "data": {"type": "ball", "ball": ball}})
+        for hook in (self._announce_settlement, *self.after_ball):
+            self.spawn(hook(self, ball))
+        return ball
+
+    async def _bowl(self, force: str | None) -> Ball:
+        """One ball, saved in the database together with everything that follows from it."""
         async with self._busy:
             state = self.state
             if state.finished:
@@ -260,10 +273,6 @@ class Runner:
                     )
                 await s.commit()
             self._take(ball, nxt)
-        hub.ball_added(self.id)
-        await bus.publish({"matchId": self.id, "data": {"type": "ball", "ball": ball}})
-        for hook in (self._announce_settlement, *self.after_ball):
-            self.spawn(hook(self, ball))
         return ball
 
     def spawn(self, coro: Awaitable[None]) -> None:

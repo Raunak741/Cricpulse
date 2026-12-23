@@ -80,7 +80,7 @@ Measured with `scripts/load_test.py` on 23 December 2026: milliseconds from bowl
 | 1,000 | A laptop | 73 | 211 | 212 |
 | 2,000 | Two servers sharing Postgres and Redis, [on GitHub](https://github.com/Raunak741/Cricpulse/actions), at every push | 75 | 275 | 284 |
 
-Each live figure is the worst of three runs. The last of them, at 4:55 pm: 38, 97 and 98 ms for 50 fans, 40, 150 and 243 ms for 50 who join from the first ball, 87, 289 and 402 ms for 200. On the live link, 30 more people opening the page at the same moment made the slowest ball for the 50 watching 239 ms late.
+Each live figure is the worst of three runs. The last of them, at 4:55 pm: 38, 97 and 98 ms for 50 fans, 40, 150 and 243 ms for 50 who join from the first ball, 87, 289 and 402 ms for 200. With 50 people who sign up, log in, predict, chat and ask all at the same moment, in a container as weak as the free server, the slowest ball takes 0.2 to 0.4 seconds; GitHub repeats this at every push too. On the live link, 30 more people opening the page at the same moment made the slowest ball for the 50 watching 239 ms late.
 
 ## API
 

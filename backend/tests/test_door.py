@@ -1,0 +1,66 @@
+"""A ball goes before every request that has not begun yet."""
+
+import asyncio
+import time
+
+from app.door import Door
+
+
+def test_nobody_comes_in_while_a_ball_is_on_its_way():
+    async def go():
+        door, order = Door(), []
+
+        async def visitor(n):
+            await door.enter()
+            order.append(n)
+
+        with door.ball(), door.ball():  # both matches can bowl at the same moment
+            visitors = [asyncio.create_task(visitor(n)) for n in range(5)]
+            await asyncio.sleep(0.05)
+            order.append("balls")
+        await asyncio.gather(*visitors)
+        return order
+
+    assert asyncio.run(go()) == ["balls", 0, 1, 2, 3, 4]
+
+
+def test_a_rush_does_not_stand_in_line_before_the_ball():
+    """Fifty requests of 4 ms each arrive just before a ball. Without the door it would wait for all of them."""
+
+    async def go():
+        door, began = Door(), time.perf_counter()
+
+        async def visitor():
+            await door.enter()
+            time.sleep(0.004)  # reading the request is work for the processor
+            await asyncio.sleep(0)
+
+        visitors = [asyncio.create_task(visitor()) for _ in range(50)]
+        await asyncio.sleep(0)
+        with door.ball():
+            for _ in range(5):  # a ball needs the database a few times
+                await asyncio.sleep(0)
+            late = time.perf_counter() - began
+        await asyncio.gather(*visitors)
+        return late, time.perf_counter() - began
+
+    late, all_done = asyncio.run(go())
+    assert late < 0.05 < 0.2 <= all_done
+
+
+def test_a_ball_that_hangs_does_not_lock_everybody_out():
+    async def go():
+        door = Door()
+        door.PATIENCE = 0.1
+        began = time.perf_counter()
+        with door.ball():
+            await asyncio.gather(*(door.enter() for _ in range(50)))
+            waited = time.perf_counter() - began
+        with door.ball():  # and the next ball goes first again
+            visitor = asyncio.create_task(door.enter())
+            await asyncio.sleep(0.02)
+            assert not visitor.done()
+        await visitor
+        return waited
+
+    assert 0.09 < asyncio.run(go()) < 0.5

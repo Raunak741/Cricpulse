@@ -1,4 +1,4 @@
-"""The outermost layer for plain HTTP: size limit, safety headers, and an answer even when our code fails."""
+"""The outermost layer: the door, and for plain HTTP a size limit, safety headers, and an answer even when our code fails."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ from collections.abc import Callable
 
 from fastapi import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from .door import door
 
 log = logging.getLogger("cricpulse")
 MAX_BODY = 32 * 1024  # the largest thing anyone sends us is a push subscription, under 1 KB
@@ -25,6 +27,8 @@ class Edge:
         self.app, self.page_headers = app, page_headers
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "lifespan":
+            await door.enter()
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         headers = dict(scope["headers"])

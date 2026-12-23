@@ -30,11 +30,15 @@ Each match has one append-only log. Each connection is a cursor into it with one
 
 **A crowd joining at once.** 50 fans who each need the last 400 balls are 20,000 messages. Sent and compressed one by one, that took the free server (0.15 of a processor core) 8 seconds, and live balls waited. So a replay is built once: the balls as finished WebSocket frames, compressed as one stream, 140 bytes a ball instead of 1,000. Everybody who starts from the same ball is sent those same bytes, and each connection then continues with a copy of the compressor as it stood at the end (RFC 7692 allows it, since the stream only refers back to itself). A fan costs under 1 ms instead of 6. Clients without compression get the plain frames, also built once.
 
+**A ball goes first (`door.py`).** 50 requests at the same moment are a line of a second on 0.15 of a processor, and a ball whose time comes would stand at the end of it. So requests are let in one after the other, and nobody while a ball is on its way to the fans. In a container of that size, with 50 people signing up, logging in and predicting at once, the slowest ball took 0.4 to 1.1 seconds without the door and 0.2 to 0.4 with it (`scripts/rush_test.py`, four runs each).
+
 **One ball, many fans.** Without compression every fan gets the same bytes, so a live ball or a chat message is packed once for the whole crowd as well.
 
 **How far back.** `since=0` means "I have nothing" and gives the match being played, from its first ball. Any other `seq` gets everything after it: from memory for the last two matches, and before that from the database, which holds four.
 
 **Proxies.** Render's strips WebSocket compression, so there a socket's replay travels at full size, about 1 KB a ball. The web app therefore fetches its history over HTTP, gzipped once and shared in the same way, and opens its socket from the last ball of that. The same proxy keeps a closing handshake to itself: a fan learns of it only when the connection itself ends. So a server that stops also says goodbye in a plain message, and the page need not wait for that. In a deploy of the live app an open page was back within a second, with every ball.
+
+**The first visit.** The page asks for the match and its balls while its program is still loading (`app/page.tsx`), and what stands in for the scoreboard until then is exactly as tall, so nothing jumps.
 
 **When the network is lost,** the page says so at once if the browser knows. A connection that merely goes silent, as when a phone changes networks, is given up after 8 to 10 seconds without a ball or an answer to a ping.
 
