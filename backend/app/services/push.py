@@ -11,7 +11,6 @@ from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from pywebpush import WebPushException, webpush
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
@@ -79,6 +78,11 @@ async def setup() -> None:
 
 
 def _deliver(sub: PushSub, body: str) -> int:
+    from pywebpush import (
+        WebPushException,
+        webpush,
+    )  # takes a small server two seconds to load, so not before there is an alert
+
     try:
         webpush(
             {"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh, "auth": sub.auth}},

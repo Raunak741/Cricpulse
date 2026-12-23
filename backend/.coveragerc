@@ -4,6 +4,8 @@ source = app
 branch = true
 parallel = true
 patch = subprocess
+# A server that is told to stop ends itself with the same signal, and would take its numbers along.
+sigterm = true
 relative_files = true
 
 [report]

@@ -12,6 +12,8 @@ WORKDIR /app
 COPY backend/requirements.lock ./
 RUN pip install --no-cache-dir --no-deps -r requirements.lock
 COPY backend/app ./app
+# Compiled now, once. Otherwise every start on a small server would spend 4 seconds on it.
+RUN python -m compileall -q app
 COPY --from=web /web/out ./web
 RUN useradd --system --home /app fan && chown -R fan /app
 USER fan

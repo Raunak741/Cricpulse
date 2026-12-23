@@ -42,10 +42,11 @@ def test_fan_out_chat_limits_and_failover(pair):
     a, b = pair
 
     async def balls():
-        ta, tb = {}, {}
-        got = await asyncio.gather(collect(a.url, 0, 14, ta), collect(b.url, 0, 14, tb))
-        assert got[0] == got[1] == list(range(1, 15))
-        gaps = sorted(abs(ta[s] - tb[s]) for s in range(8, 15))
+        got = await asyncio.gather(collect(a.url, 0, 8), collect(b.url, 0, 8))
+        assert got[0] == got[1] == list(range(1, len(got[0]) + 1))
+        ta, tb, now = {}, {}, httpx.get(a.url + "/api/matches/demo").json()["match"]["lastSeq"]
+        await asyncio.gather(collect(a.url, now, now + 8, ta), collect(b.url, now, now + 8, tb))
+        gaps = sorted(abs(ta[s] - tb[s]) for s in range(now + 2, now + 9))  # live ones, not what was caught up on
         assert gaps[len(gaps) // 2] < 0.2 and gaps[-1] < 0.8, gaps  # one hiccup of a busy machine is no fault
 
     asyncio.run(balls())

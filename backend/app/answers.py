@@ -17,7 +17,8 @@ Outcome = Literal["dot", "runs", "boundary", "wicket"]
 
 
 class Answer(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # Built when somebody opens the page, not at every start: on a small server that would take a second.
+    model_config = ConfigDict(extra="forbid", defer_build=True)
 
 
 class Error(Answer):
