@@ -1,10 +1,11 @@
 """The WebSocket transport, tuned for one job: the same balls to a crowd, from a small server.
 
 uvicorn sends every message to the network on its own and compresses it again for every fan.
-That is fine for one ball. It is not when 50 fans each need the last 400 balls at once. Here:
+On a small server that is too much work, above all when 50 fans each need the last 400 balls at once. Here:
 
 * messages sent in the same turn of the event loop leave in one write;
-* a replay is compressed once, and the same bytes go to everybody who starts from the same ball.
+* a replay is compressed once, and the same bytes go to everybody who starts from the same ball;
+* without compression, as behind Render's proxy, every message is packed once for the whole crowd.
 
 Both sit below the ASGI interface. Under any other server the app still works, only slower.
 """
@@ -20,6 +21,7 @@ from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIO
 from websockets.extensions.permessage_deflate import PerMessageDeflate
 
 REPLAY = "cricpulse.replay"     # where the app finds `Protocol.replay` in the ASGI scope
+PLAIN = "cricpulse.plain"       # and whether this fan's messages go out uncompressed
 WINDOW_BITS, MEM_LEVEL = 12, 5  # what uvicorn negotiates: 32 KB of state per fan instead of 256
 CHUNK = 64 * 1024
 
@@ -100,6 +102,7 @@ class Protocol(WebSocketsSansIOProtocol):
         super().handle_connect(event)
         if self.response.status_code == 101:  # the app starts on the next turn, so it will see this
             self.scope[REPLAY] = self.replay  # type: ignore[typeddict-unknown-key]
+            self.scope[PLAIN] = not any(isinstance(x, PerMessageDeflate) for x in self.conn.extensions)  # type: ignore[typeddict-unknown-key]
 
     async def replay(self, pack: Pack) -> bool:
         """Write a whole pack. False means this fan's compression settings do not allow it."""

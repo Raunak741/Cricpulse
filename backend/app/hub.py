@@ -21,12 +21,12 @@ from typing import Any
 
 from starlette.websockets import WebSocket, WebSocketState
 
-from .sockets import REPLAY, Pack
+from .sockets import PLAIN, REPLAY, Pack
 
 log = logging.getLogger("cricpulse.hub")
 SEND_TIMEOUT = 15
 BATCH = 64
-WORTH_PACKING = 12  # fewer balls than this are sent one by one
+WORTH_PACKING = 12  # fewer balls than this are sent one by one to a fan with compression, whose own compressor does better
 
 
 class MatchLog:
@@ -98,20 +98,21 @@ class Client:
     def __init__(self, ws: WebSocket, match_log: MatchLog, cursor: int) -> None:
         self.ws, self.log, self.cursor = ws, match_log, cursor
         self.wake = asyncio.Event()
-        self.extras: deque[str] = deque(maxlen=200)  # chat, commentary... droppable, unlike balls
+        self.extras: deque[Pack] = deque(maxlen=200)  # chat, commentary... droppable, unlike balls
         self.user_id: str | None = None
         self.rooms: set[str] = set()
 
-    def push(self, raw: str) -> None:
-        self.extras.append(raw)
+    def push(self, message: str | Pack) -> None:
+        self.extras.append(message if isinstance(message, Pack) else Pack([message], 0))
         self.wake.set()
 
     async def write(self) -> None:
-        replay = self.ws.scope.get(REPLAY)
+        replay, plain = self.ws.scope.get(REPLAY), self.ws.scope.get(PLAIN, False)
+        enough = 1 if plain else WORTH_PACKING
         while True:
             self.wake.clear()
             async with asyncio.timeout(SEND_TIMEOUT):
-                if replay and self.log.last - self.cursor >= WORTH_PACKING:
+                if replay and self.log.last - self.cursor >= enough:
                     pack = self.log.pack(self.cursor)
                     if await replay(pack):
                         self.cursor = pack.last
@@ -122,7 +123,9 @@ class Client:
                     await self.ws.send_text(raw)
                     self.cursor = first + i
                 while self.extras:
-                    await self.ws.send_text(self.extras.popleft())
+                    message = self.extras.popleft()
+                    if not (replay and plain and await replay(message)):
+                        await self.ws.send_text(message.messages[0])
             if self.cursor >= self.log.last and not self.extras:
                 await self.wake.wait()
 
@@ -146,10 +149,10 @@ class Hub:
             c.wake.set()
 
     def send(self, match_id: str, event: dict[str, Any], room_id: str | None = None) -> None:
-        raw = json.dumps(event, separators=(",", ":"))
+        message = Pack([json.dumps(event, separators=(",", ":"))], 0)  # one for all
         for c in self.clients[match_id]:
             if room_id is None or room_id in c.rooms:
-                c.push(raw)
+                c.push(message)
 
     async def close_all(self) -> None:
         """Send every fan to the next server. Render's proxy does not pass a closing handshake on, so it is also

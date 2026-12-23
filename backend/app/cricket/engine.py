@@ -191,7 +191,7 @@ class MatchState:
 
     def copy(self) -> MatchState:
         dup = copy.copy(self)
-        dup.innings = copy.deepcopy(self.innings)
+        dup.innings = [*self.innings[:-1], copy.deepcopy(self.innings[-1])]  # a finished innings never changes, so it is shared
         dup.balls = list(self.balls)
         return dup
 

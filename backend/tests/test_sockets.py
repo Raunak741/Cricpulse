@@ -184,3 +184,26 @@ def test_a_server_that_stops_says_goodbye_in_a_message_too():
     began = time.monotonic()
     asyncio.run(hub.close_all())
     assert said == {"quick": ["bye", 1012], "stuck": []} and time.monotonic() - began < 2, "one stuck fan holds up nobody"
+
+
+@pytest.mark.parametrize("compression", ["deflate", None])
+def test_live_balls_and_events_reach_every_kind_of_client_alike(busy, compression):
+    """Without compression, as behind Render's proxy, one packed message serves the whole crowd. Nobody may notice."""
+    async def fan(ws, balls, others):
+        while len(balls) < 8:
+            m = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            (balls if m["type"] == "ball" else others).append(m)
+
+    async def go():
+        url = busy.url.replace("http", "ws") + "/ws?matchId=demo"
+        async with websockets.connect(url, compression=compression) as a, websockets.connect(url, compression=compression) as b, websockets.connect(url, compression="deflate") as c:
+            got = [([], []) for _ in range(3)]
+            await a.send(json.dumps({"type": "ping", "t": 5}))
+            await asyncio.gather(*(fan(ws, *g) for ws, g in zip((a, b, c), got, strict=True)))
+            return got
+    got = asyncio.run(go())
+    for balls, others in got:
+        assert [x["seq"] for x in balls] == list(range(balls[0]["seq"], balls[0]["seq"] + 8)) and others[0]["type"] == "hello" and any(m["type"] == "viewers" for m in others)
+    assert any(m["type"] == "pong" and m["t"] == 5 for m in got[0][1]) and not any(m["type"] == "pong" for m in got[1][1])
+    common = {x["seq"]: x["text"] for x in got[0][0]}
+    assert all(common.get(x["seq"], x["text"]) == x["text"] for x in got[2][0])

@@ -48,7 +48,7 @@ async def live(ws: WebSocket) -> None:
             cursor = reached
             reached, older = await runner.older(cursor)  # again if a match ended meanwhile and memory moved on
         client = Client(ws, runner.log, cursor)
-        client.extras.append(json.dumps({"type": "viewers", "count": presence.total(match_id) + 1}))
+        client.push(json.dumps({"type": "viewers", "count": presence.total(match_id) + 1}))
         hub.add(match_id, client)
         writer, reader = asyncio.create_task(client.write()), asyncio.create_task(_read(ws, client))
         done, _ = await asyncio.wait({writer, reader}, return_when=asyncio.FIRST_COMPLETED)
