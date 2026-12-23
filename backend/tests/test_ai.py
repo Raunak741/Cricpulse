@@ -211,7 +211,6 @@ def test_commentary_filter():
         if st.finished:
             break
         st, b = st.play(next_delivery(st, rng), at=0)
-        assert commentary.plain_line(b) and "None" not in commentary.plain_line(b)
         bat, bowl = b["batter"].split()[-1], b["bowler"].split()[-1]
         if b["isSix"] and b["score"]["wickets"] < 5:
             seen += 1

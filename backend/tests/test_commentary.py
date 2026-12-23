@@ -49,9 +49,11 @@ def desk(monkeypatch):
 
         async def go():
             st, rng, n = MatchState(FIXTURES[0]), random.Random(seed), 0
-            desk = commentary.Commentator(type("R", (), {"id": "demo"})())
+            runner = type("R", (), {"id": "demo"})()
+            desk = commentary.Commentator(runner)
             while not st.finished:
                 st, b = st.play(next_delivery(st, rng), at=0)
+                runner.state = st
                 n += 1
                 monkeypatch.setattr(commentary, "watched", lambda _, n=n: watching(n))
                 for e in (*llm.bulk, *llm.fast):

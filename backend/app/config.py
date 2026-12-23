@@ -4,6 +4,7 @@ import logging
 import os
 import secrets
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -45,6 +46,9 @@ class Settings(BaseSettings):
     openrouter_fast_model: str = "google/gemini-3.5-flash-lite"
     groq_base_url: str = "https://api.groq.com/openai/v1"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    # Every ball has a line from the templates at once. Whose does the AI replace? "all" is what the assignment asks for,
+    # "key" only the rare moments worth a thought, "off" none.
+    commentary_ai: Literal["all", "key", "off"] = "all"
     commentary_every: float = 12               # seconds between calls while somebody watches; one call covers all balls since the last
     commentary_every_unwatched: float = 40
     # Only for when no bulk model is available and commentary has to borrow the models that questions and

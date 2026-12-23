@@ -1,16 +1,16 @@
 """One line of commentary per ball, and the innings summary.
 
-Every ball is saved with a rule-written line. After the ball has gone out, balls are
-collected and sent to the model together, a few times a minute, and its line replaces
-the plain one only if every number, name and event in it is in that ball's data,
-and every number is used for what it is.
+Every ball is saved with a line from the templates (commentary_engine.py). After the ball has
+gone out, balls are collected and sent to the model together, a few times a minute, and its
+line replaces that one only if every number, name and event in it is in that ball's data, and
+every number is used for what it is. A fifty or a hat-trick is the engine's to announce: that
+part of its line stays.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
-import random
 import re
 import time
 from typing import TYPE_CHECKING, Any
@@ -23,6 +23,7 @@ from ..cricket.squads import TEAMS
 from ..db import BallRow, InningsSummary, Kv, Session, WriteSession
 from ..text import clean
 from . import facts as F
+from .commentary_engine import engine
 from .llm import llm
 from .presence import watched
 
@@ -188,34 +189,6 @@ def grounded(line: str, b: Ball) -> bool:
     return not any(re.search(rf"\b{re.escape(o)}\b", low) for o in others)
 
 
-def plain_line(b: Ball) -> str:
-    """Rule-based line, used whenever the AI is off, late or wrong."""
-    bat, bowl, s = b["batter"].split()[-1], b["bowler"].split()[-1], b["score"]
-    rng = random.Random(b["seq"])
-    now = f"{bat} moves to {b['batterScore']['runs']}"
-    if b["isWicket"]:
-        w = b["wicket"]
-        body = rng.choice([f"{bowl} breaks through! " if w["kind"] != "run out" else "A mix-up, and they pay for it. ", "Big moment. "])
-        body += f"{w['player']} goes for {w['runs']}, and {TEAMS[b['battingTeam']].name} are {s['runs']}/{s['wickets']}."
-    elif b["isSix"]:
-        body = rng.choice([f"All the way! {now}.", f"{bat} gets hold of that one and it sails over the rope. {now}.", f"Clean as you like. That's {b['overRuns']} off the over."])
-    elif b["isFour"]:
-        body = rng.choice([f"No stopping that. {now}.", f"Races away to the rope. {now}.", f"Found the gap, and {bowl} can only watch. {b['overRuns']} off the over."])
-    elif b["extraType"] == "wide":
-        body = rng.choice([f"{bowl} loses the line.", f"A gift from {bowl}, and it has to be bowled again."])
-    elif b["extraType"] == "noball":
-        body = f"{bowl} oversteps, and {bat} gets a free swing at the next one."
-    elif b["extraType"]:
-        body = "No bat on it, but they pinch the run." if b["extras"] == 1 else "No bat on it, but it still costs them."
-    elif b["runs"] == 0:
-        body = rng.choice([f"{bowl} wins that one.", f"Nothing doing for {bat}.", "Good, tight bowling.", f"{bat} has to wait. {b['batterScore']['runs']} from {b['batterScore']['balls']} now."])
-    else:
-        body = rng.choice([f"{now}, and the scoreboard keeps ticking.", f"{b['overRuns']} off the over so far." if b["overRuns"] > b["runs"] else f"Off the mark for the over. {now}.", f"{TEAMS[b['battingTeam']].name} move to {s['runs']}/{s['wickets']}.", f"Easy running. {now}."])
-    if s["need"] and s["ballsLeft"] <= 30 and b["isLegal"]:
-        body += f" {s['need']} needed from {s['ballsLeft']}."
-    return body
-
-
 class Allowance:
     """A bucket of AI calls that refills slowly all day. Kept in the database, so a restart, or a free server
     waking up for the tenth time today, does not start the day again."""
@@ -247,7 +220,7 @@ allowance = Allowance(settings.commentary_burst, settings.commentary_calls_per_d
 
 
 class Commentator:
-    """Swaps the rule-written line every ball starts with for the AI's.
+    """Swaps the template line every ball starts with for the AI's.
 
     A ball waits here until it has its AI line. A call that fails or comes back incomplete leaves its
     balls waiting for the next one, so coverage does not depend on any single call going well.
@@ -263,6 +236,8 @@ class Commentator:
         self.next_call = 0.0
 
     async def add(self, _: Runner, ball: Ball) -> None:
+        if settings.commentary_ai == "off" or (settings.commentary_ai == "key" and not engine.line_for(ball, self.runner.state.balls).requires_ai_insight):
+            return
         self.waiting[ball["seq"]] = ball, time.monotonic()
         while len(self.waiting) > self.KEEP:
             self._done(next(iter(self.waiting)))
@@ -278,7 +253,8 @@ class Commentator:
             plain = set((await s.execute(select(BallRow.seq).where(BallRow.match_id == self.runner.id, BallRow.seq < next(iter(self.waiting)), BallRow.commentary_source == "rules")
                                          .order_by(BallRow.seq.desc()).limit(self.KEEP - 1))).scalars())
         now = time.monotonic()
-        self.waiting = {b["seq"]: (b, now) for b in self.runner.state.balls if b["seq"] in plain} | self.waiting
+        self.waiting = {b["seq"]: (b, now) for b in self.runner.state.balls if b["seq"] in plain
+                        and (settings.commentary_ai == "all" or engine.line_for(b, self.runner.state.balls).requires_ai_insight)} | self.waiting
 
     async def run(self) -> None:
         resumed = False
@@ -325,7 +301,7 @@ class Commentator:
                 elif echoes(text, ball) and ball["seq"] not in simple:
                     dull += 1  # ask for a better one. A dull AI line is still an AI line, so it is taken in the end
                 else:
-                    rows[ball["seq"]] = {"seq": ball["seq"], "text": text, "source": "ai"}
+                    rows[ball["seq"]] = {"seq": ball["seq"], "text": engine.with_milestone(text, ball, self.runner.state.balls), "source": "ai"}
         if dull:
             log.info("%d of %d lines only repeated the ball, asking again", dull, len(batch))
         for seq in by_seq:

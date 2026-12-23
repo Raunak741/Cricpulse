@@ -31,14 +31,14 @@ cp .env.example .env
 
 Two servers with Postgres and Redis: set `JWT_SECRET` in `.env`, run `docker compose up --build`, and open ports 8000 and 8001. `scripts/cluster_check.py` shows that a fan on either is equally well served, also when one is taken away.
 
-**Turn the AI on** by putting `GEMINI_API_KEY`, `GROQ_API_KEY` or `OPENROUTER_API_KEY` in `.env`. Without one, rules write the commentary and answer questions. A free Gemini key is enough: each job uses the models whose free limits suit it (Gemma 4 for a line on every ball, Flash-Lite for questions, a decision model for chat).
+**Turn the AI on** by putting `GEMINI_API_KEY`, `GROQ_API_KEY` or `OPENROUTER_API_KEY` in `.env`. Without one, templates write the commentary and rules answer questions. A free Gemini key is enough: each job uses the models whose free limits suit it (Gemma 4 for a line on every ball, Flash-Lite for questions, a decision model for chat).
 
 **Turn real scores on** by putting a free [CricketData.org](https://cricketdata.org/) key in `CRICKET_API_KEY`. Without one, the Real matches page is hidden. The free plan allows 100 requests a day for non-commercial use, so the server makes at most 95 and shares each answer with every fan: about every 5 minutes through a T20, less often when nothing is on.
 
 ## Test it
 
 ```sh
-sh backend/run_tests.sh                                   # rules, contract, security, sockets, predictions, AI guardrails, two servers, restart
+sh backend/run_tests.sh                                   # rules, contract, security, sockets, predictions, commentary, AI guardrails, two servers, restart
 cd frontend && python tests/make_fixture.py && npm test   # browser scorecard against the server's, reconnect logic
 npm run e2e -- http://127.0.0.1:8000                      # a fan's whole visit in a real browser (BROWSER_CHANNEL=chrome uses yours)
 python scripts/load_test.py http://localhost:8000 --clients 50 --seconds 30            # add --from-start to join from the first ball
@@ -89,7 +89,7 @@ The web app also uses `GET /api/auth/me`, `GET /api/rooms`, `DELETE /api/rooms/:
 
 **How does a reconnecting fan get missed balls?** Balls have consecutive `seq` numbers and are stored before they are sent. The app reconnects with the last `seq` it has. On the server each connection is just a position in the match's ball log, and one loop sends whatever is past that position, whether it happened a minute ago or now. The last two matches are in memory; a fan who was away longer gets the rest from the database first. The app also refuses any ball that is not exactly the next one and asks again. See `backend/app/hub.py` and `frontend/src/lib/feed.ts`.
 
-**How do you stop the AI inventing stats?** In Ask the match, the model never writes the answer. Code turns the stored balls into short true sentences. The model gets the question and those sentences and returns only the ids that answer it, or none. The server prints the sentences. So it has no way to print a number. A true number can still be the wrong man's, so the server also checks every name in the question against the two squads: ask for Kohli's runs and it refuses, whatever the model picked. Commentary is free text, so each line is checked against its ball and thrown away if it claims anything extra. See `services/ask.py`, `facts.py` and `commentary.py`.
+**How do you stop the AI inventing stats?** In Ask the match, the model never writes the answer. Code turns the stored balls into short true sentences. The model gets the question and those sentences and returns only the ids that answer it, or none. The server prints the sentences. So it has no way to print a number. A true number can still be the wrong man's, so the server also checks every name in the question against the two squads: ask for Kohli's runs and it refuses, whatever the model picked. Commentary is free text, so each line is checked against its ball and thrown away if it claims anything extra. Until a line passes, the ball keeps the one it was sent with, from 814 templates that only say what the data shows ([how](docs/COMMENTARY.md)). See `services/ask.py`, `facts.py`, `commentary.py` and `commentary_engine.py`.
 
 **What breaks first at 100,000 fans?** Fan-out on one Python process: 1,000 clients take it 0.2 s a ball on a laptop, so by that measure one server is out of its 1 second at about 5,000. In the order I would fix things:
 

@@ -19,7 +19,7 @@ from ..cricket.squads import FIXTURES, Fixture
 from ..db import BallRow, InningsSummary, Match, Prediction, RoundResult, Session, WriteSession, now_ms
 from ..hub import hub
 from . import predictions, presence
-from .commentary import plain_line
+from .commentary_engine import engine
 
 log = logging.getLogger("cricpulse.live")
 AfterBall = Callable[["Runner", Ball], Awaitable[None]]
@@ -83,7 +83,7 @@ class Runner:
                                     .where(BallRow.match_id == self.id, *where).order_by(BallRow.seq))).all()
         balls = [json.loads(r.payload) for r in rows]
         for b, r in zip(balls, rows, strict=True):
-            b["commentary"], b["commentarySource"] = (r.commentary, r.commentary_source) if r.commentary else (plain_line(b), "rules")
+            b["commentary"], b["commentarySource"] = (r.commentary, r.commentary_source) if r.commentary else (engine.generate(b).text, "rules")
         return balls
 
     async def catch_up(self) -> None:
@@ -202,7 +202,7 @@ class Runner:
                 state.last_seq = last
             nxt, ball = state.play(next_delivery(state, self.rng, force), at=now_ms())
             # Saved with the ball, so no crash can leave one without a line. The AI may replace it later.
-            ball["commentary"], ball["commentarySource"] = plain_line(ball), "rules"
+            ball["commentary"], ball["commentarySource"] = engine.generate(ball, nxt.balls).text, "rules"
 
             async with WriteSession() as s:
                 m = (await s.execute(select(Match).where(Match.id == self.id).with_for_update())).scalar_one()

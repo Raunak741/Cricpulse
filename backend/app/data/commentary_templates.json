@@ -1,0 +1,1232 @@
+{
+  "0": {
+    "any": [
+      "Nothing doing for {batter}.",
+      "{bowler} wins that one.",
+      "Tight from {bowler}. Nothing on offer.",
+      "No run, and the pressure builds a little.",
+      "{batter} will have to wait for the next one.",
+      "Disciplined from {bowler}, who gives nothing away.",
+      "The scoreboard stays where it is.",
+      "No harm done, but no runs either.",
+      "{bowler} will take that any time.",
+      "{batter} is made to earn it.",
+      "That is what {bowling_team} want to see.",
+      "Good, honest bowling from {bowler}.",
+      "Quiet ball. {bowler} likes it that way.",
+      "{batter} stays on {batter_runs}.",
+      "Still {batter_score} for {batter}.",
+      "{team} stay on {team_score}."
+    ],
+    "mid_over": [
+      "{over_runs} off the over so far. {bowler} is keeping an eye on that.",
+      "A small win for {bowler}, with {over_runs} off the over so far."
+    ],
+    "over_end": [
+      "A quiet way to finish the over, with {over_runs} from it.",
+      "{bowler} closes the over with a dot."
+    ],
+    "played": [
+      "{batter} picks the fielder and not the gap.",
+      "The fielder is right where {batter} did not want one.",
+      "{batter} looks for the gap and does not find it.",
+      "The field is doing its job for {bowler}.",
+      "Well-placed field, and {batter} knows it.",
+      "Nice enough from {batter}, but no reward."
+    ],
+    "defended": [
+      "Solid from {batter}. No risks there.",
+      "Respect shown to a good ball.",
+      "{batter} is happy just to see that one off.",
+      "Straight bat, soft hands, no run.",
+      "{batter} trusts the defence, and it holds."
+    ],
+    "pushed": [
+      "Mid-off has that covered.",
+      "{batter} leans into it, but mid-off is waiting.",
+      "Firm enough from {batter}, but mid-off is alert.",
+      "There is a look for a run, and a wise no."
+    ],
+    "beaten": [
+      "Beaten! {bowler} is asking the right questions.",
+      "{batter} plays, and finds only air.",
+      "What a ball. {batter} had no answer to that.",
+      "Too good for {batter}, that one.",
+      "So close to finding something. {bowler} knows it too.",
+      "Beaten all ends up. {batter} takes a breath."
+    ],
+    "blocked": [
+      "{bowler} bowls it and fields it too.",
+      "{batter} shuts the door on that one.",
+      "Straight back where it came from.",
+      "Block and wait. {batter} is in no hurry."
+    ],
+    "cut": [
+      "Good shot, wrong address.",
+      "Hit hard, but point does not move.",
+      "{batter} gets all of the cut and nothing for it.",
+      "Point earns the applause there.",
+      "A yard either side and {batter} has runs."
+    ],
+    "yorker": [
+      "Right on the toes, and {batter} does well to keep it down.",
+      "Perfect yorker. {batter} can only jam the bat on it.",
+      "That is a yorker nobody hits.",
+      "{batter} digs, and survives."
+    ],
+    "chase": [
+      "A dot in a chase is worth its weight in gold.",
+      "No run, and still {runs_needed} needed.",
+      "The chase stands still for a ball."
+    ],
+    "new_batter": [
+      "{batter} uses the opening ball to have a look.",
+      "Settling in. {batter} takes stock.",
+      "{batter} gets a feel for the pitch."
+    ]
+  },
+  "1": {
+    "any": [
+      "One more to the total.",
+      "{batter} takes the run on offer.",
+      "Nothing flashy, just a run.",
+      "Sensible from {batter}.",
+      "{bowler} can live with that.",
+      "{batter} keeps things moving.",
+      "Just the one. {bowler} will not mind.",
+      "Busy batting from {batter}.",
+      "Easy running, and the scoreboard keeps ticking.",
+      "{batter} is content with one there.",
+      "Not a big one, but not a dot either.",
+      "The gap is there, and {batter} takes the run.",
+      "Good cricket. It does not always need a big shot.",
+      "{batter} moves to {batter_runs}.",
+      "{batter} has {batter_score} now.",
+      "{team} move to {team_score}."
+    ],
+    "mid_over": [
+      "{over_runs} off the over so far.",
+      "That makes it {over_runs} off the over so far."
+    ],
+    "over_end": [
+      "The over goes for {over_runs}.",
+      "A run to finish the over, and {over_runs} from it in all."
+    ],
+    "strike_changes": [
+      "Strike rotated, no fuss.",
+      "That brings {non_striker} on strike.",
+      "{non_striker} will face the next one.",
+      "Over to {non_striker} now.",
+      "{batter} hands the strike to {non_striker}."
+    ],
+    "keeps_strike": [
+      "{batter} keeps the strike for the next over.",
+      "Clever. {batter} will face the next over as well."
+    ],
+    "worked": [
+      "Neat wristwork from {batter}.",
+      "Worked away with a turn of the wrists.",
+      "{batter} finds the leg side open for a run."
+    ],
+    "nudged": [
+      "Just a nudge, and that is plenty.",
+      "Soft hands from {batter}, and a run is there.",
+      "{batter} uses the pace and picks up one."
+    ],
+    "tucked": [
+      "Tucked away off the pads, no trouble.",
+      "Too straight from {bowler}, and {batter} helps it along.",
+      "Fine leg has some work to do."
+    ],
+    "dabbed": [
+      "Clever dab from {batter}.",
+      "{batter} lets the ball do the work.",
+      "Late and soft from {batter}. Lovely touch."
+    ],
+    "driven": [
+      "Timed well, but long-off keeps it to one.",
+      "Nice drive. The fielder in the deep saves the rest.",
+      "{batter} gets a good piece of it, and has to settle for one."
+    ],
+    "chase_hard": [
+      "Singles alone will not do it. {runs_needed} needed from {balls_left}.",
+      "One helps, but {team} need bigger than that.",
+      "{bowling_team} will happily trade singles from here."
+    ],
+    "chase_easy": [
+      "No need to rush. The rate is well under control.",
+      "{team} can win this in singles from here."
+    ]
+  },
+  "2": {
+    "any": [
+      "Two of the best, and well run.",
+      "Good running from {batter} and {non_striker}.",
+      "They turn one into two. Smart cricket.",
+      "Placement over power from {batter}.",
+      "Quick feet, two runs.",
+      "{batter} calls, {non_striker} responds, and they have two.",
+      "Two more, without taking a risk.",
+      "{batter} finds a gap in the field.",
+      "{bowler} will feel that should have been one.",
+      "Hard yards, and every run counts.",
+      "{batter} adds two more."
+    ],
+    "numbers": [
+      "{batter} moves to {batter_runs}.",
+      "{team} go to {team_score}.",
+      "{batter} has {batter_score} now."
+    ],
+    "mid_over": [
+      "{over_runs} off the over so far.",
+      "Useful runs. {over_runs} off the over so far."
+    ],
+    "over_end": [
+      "Two to finish, and the over goes for {over_runs}."
+    ],
+    "clipped": [
+      "Off the pads and into the gap.",
+      "Lovely hands from {batter}. That was all timing."
+    ],
+    "driven": [
+      "Struck cleanly, but the fielder in the deep gets round.",
+      "Wide of the fielder, and {batter} is back for the second."
+    ],
+    "placed": [
+      "Threaded past cover. {batter} saw that gap early.",
+      "Good placement from {batter}, and cover gives chase."
+    ],
+    "pulled": [
+      "Good pull, good chase in the deep.",
+      "{batter} rolls the wrists on the pull and comes back for two."
+    ],
+    "chase": [
+      "Two more off the target. {runs_needed} needed.",
+      "{team} chip away at it."
+    ]
+  },
+  "3": {
+    "any": [
+      "All-run three! Superb between the wickets.",
+      "Three of the hardest runs you will see.",
+      "{batter} and {non_striker} run them like a sprint relay.",
+      "Good chase from the fielder, but they have three.",
+      "Three runs, and not one of them given for free.",
+      "Great legs from {batter} and {non_striker}.",
+      "Into the open space, and they keep running.",
+      "They run as if every one matters. It does.",
+      "Just hauled in before the rope, and three taken."
+    ],
+    "numbers": [
+      "Three more, and {batter} is on {batter_runs}.",
+      "{team} go to {team_score} with some fine running."
+    ],
+    "driven": [
+      "Beautiful drive, and the outfield nearly does the rest.",
+      "That drive deserved the rope. Three will do."
+    ],
+    "guided": [
+      "Guided into the gap, and off they go.",
+      "All touch from {batter}, and then all legs."
+    ]
+  },
+  "4": {
+    "any": [
+      "No stopping that one.",
+      "Races away to the rope.",
+      "Found the gap, and {bowler} can only watch.",
+      "The fielders do not bother to chase.",
+      "Bang. Four more to {team}.",
+      "The field never had a chance.",
+      "Into the rope it goes.",
+      "{bowler} watches it all the way to the rope.",
+      "That is a boundary, and {team} will take it.",
+      "{batter} moves to {batter_runs}.",
+      "{batter} has {batter_score} now.",
+      "Four more, and {team} are {team_score}."
+    ],
+    "clean": [
+      "That is four from the moment it leaves the bat.",
+      "{batter} makes that look easy.",
+      "Pure timing from {batter}.",
+      "{bowler} offers a chance to score, and {batter} says thank you.",
+      "{batter} is enjoying this.",
+      "What a shot. {bowler} did not do much wrong.",
+      "Four, and {bowler} has some thinking to do."
+    ],
+    "mid_over": [
+      "That is {over_runs} off the over so far.",
+      "{over_runs} off the over, and {bowler} still has work to do."
+    ],
+    "over_end": [
+      "A boundary to finish, and the over costs {over_runs}.",
+      "{bowler} was nearly there. {over_runs} off the over in the end."
+    ],
+    "driven": [
+      "Textbook drive. Hold the pose, {batter}.",
+      "Through the covers like a tracer.",
+      "Leans in, drives, and nobody moves.",
+      "There are few better sights than that cover drive."
+    ],
+    "pulled": [
+      "Rocks back and pulls it with real power.",
+      "Full power from {batter}. That pull was hit to hurt.",
+      "{batter} was waiting for that one to pull."
+    ],
+    "cut": [
+      "Room to cut, and {batter} does not need asking twice.",
+      "Cracking cut. Point never had a hope.",
+      "Give {batter} width and that is what happens."
+    ],
+    "flicked": [
+      "All wrists from {batter}. Gorgeous.",
+      "Just a flick, and it runs all the way.",
+      "Too straight, and {batter} flicks it with ease."
+    ],
+    "glanced": [
+      "The finest of glances, and fine leg has no chance.",
+      "Barely a touch, and four for it.",
+      "{batter} lets the pace of {bowler} do the work."
+    ],
+    "lofted": [
+      "Up and over the infield. Brave, and it pays.",
+      "Over mid-off, and safe as houses.",
+      "{batter} takes on the infield and wins."
+    ],
+    "edged": [
+      "Off the edge, but they all count.",
+      "{bowler} finds the edge and gets four against the name. Cruel game.",
+      "Lucky, and {batter} will take it.",
+      "Past slip and away. {bowler} deserved better."
+    ],
+    "chase": [
+      "Just what the chase ordered. {runs_needed} needed now.",
+      "{team} take a bite out of the target."
+    ]
+  },
+  "5": {
+    "any": [
+      "Five runs! You do not see that every day.",
+      "Five from one ball, and {bowling_team} will not enjoy the replay.",
+      "Everything goes for {team} there. Five.",
+      "Five, and {bowler} looks for somebody to blame.",
+      "{batter} hits one shot and gets five for it.",
+      "An untidy moment for {bowling_team}, and it costs five.",
+      "Five! A bonus {batter} did not expect.",
+      "That is a gift, and {team} take all five."
+    ],
+    "numbers": [
+      "Five of them, and {batter} jumps to {batter_runs}.",
+      "Five more, and {team} are {team_score}."
+    ]
+  },
+  "6": {
+    "any": [
+      "All the way!",
+      "Clean as you like.",
+      "That one is not coming back.",
+      "{batter} gets hold of it, and it sails over the rope.",
+      "Huge! {bowler} needs a new plan.",
+      "Never in doubt. Six.",
+      "Fetch that!",
+      "That is out of here.",
+      "{batter} goes big, and the rope is no match for it.",
+      "Maximum! {batter} did not hold back.",
+      "Up, up and into the stands.",
+      "{bowler} can only turn and watch.",
+      "Sweet sound off the bat, and you knew it was six.",
+      "Six more, and {batter} has {batter_score}.",
+      "{batter} goes to {batter_runs} in style.",
+      "Six, and {team} are {team_score}."
+    ],
+    "mid_over": [
+      "That is {over_runs} off the over so far, and {bowler} feels every one.",
+      "{over_runs} off the over, with more to come."
+    ],
+    "over_end": [
+      "What a way to finish. {over_runs} off the over.",
+      "{bowler} ends the over with a bruise. {over_runs} from it."
+    ],
+    "launched": [
+      "Launched! Long-on had the best view of it.",
+      "Straight into orbit from {batter}.",
+      "Long-on takes a step back, then gives up."
+    ],
+    "pulled": [
+      "Pulled with contempt. Six all the way.",
+      "What a pull. {batter} picked that up early.",
+      "{batter} swivels, pulls, and the rest is a formality."
+    ],
+    "lifted": [
+      "Lifted so easily. No muscle, all timing.",
+      "{batter} just lifts it, and it keeps going.",
+      "Over long-off. There is class in that."
+    ],
+    "swept": [
+      "Down on one knee, and swept into the stands.",
+      "That sweep had six written all over it.",
+      "Brave sweep, and right off the middle."
+    ],
+    "slogged": [
+      "Cow corner gets a visitor.",
+      "Not pretty, but it does not have to be. Six.",
+      "{batter} slogs it, and slogs it well."
+    ],
+    "upper-cut": [
+      "Cheeky! Up and over third man for six.",
+      "The upper cut, and {bowler} cannot believe it.",
+      "{batter} uses all of the pace, and it flies."
+    ],
+    "straight": [
+      "Straight back over {bowler}. Mind your head!",
+      "Dead straight and a long way up.",
+      "{bowler} turns round just in time to see it land."
+    ],
+    "chase": [
+      "Six big ones off the target. {runs_needed} needed.",
+      "The chase just got a lot friendlier for {team}."
+    ],
+    "death": [
+      "Big hitting when it matters.",
+      "This is what the last overs are for."
+    ]
+  },
+  "wide": {
+    "any": [
+      "{bowler} loses the line.",
+      "A gift from {bowler}, who owes one more ball.",
+      "Too far away. {bowler} will have to do that one over.",
+      "Free run for {team}.",
+      "Nothing {batter} could have reached.",
+      "That one got away from {bowler}.",
+      "An extra {bowling_team} did not need.",
+      "Straying, and {team} say thanks.",
+      "No need to play at that.",
+      "Wide, and {team} go to {team_score}."
+    ],
+    "death": [
+      "Aiming for the perfect ball and overdoing it.",
+      "Extras this late hurt."
+    ],
+    "chase": [
+      "One less to get, for free. {runs_needed} needed."
+    ]
+  },
+  "wide_runs": {
+    "any": [
+      "Wide, and they run as well.",
+      "{bowler} strays, and {team} pinch extra on top.",
+      "It gets past the keeper, and they are off.",
+      "One mistake, and it costs {bowling_team} more than one run.",
+      "Wide, and the keeper cannot gather it cleanly.",
+      "Bad to worse for {bowler}.",
+      "Sharp running to steal more from a wide.",
+      "{extras} runs without a shot being played."
+    ]
+  },
+  "wide_4": {
+    "any": [
+      "Wide, and it runs all the way to the rope. Five for nothing!",
+      "Way down the wrong line, and the keeper has no chance.",
+      "Five wides. {bowler} will want to forget that.",
+      "Expensive! Five extras from one mistake.",
+      "{batter} does nothing at all, and {team} get five.",
+      "That is a gift with a ribbon on it. Five to {team}.",
+      "Past everybody and into the rope. Five wides.",
+      "{bowling_team} cannot afford many of those.",
+      "Five wides, and {team} are {team_score}."
+    ]
+  },
+  "noball": {
+    "any": [
+      "{bowler} oversteps, and {batter} gets a free hit.",
+      "No-ball! The next one is free for {batter}.",
+      "That front foot went too far. Free hit coming.",
+      "A run to {team}, and a free hit to follow.",
+      "{bowler} knows what comes next, and so does {batter}.",
+      "The worst mistake a bowler can make in this format.",
+      "Over the line from {bowler}, and there is a price for that.",
+      "No-ball, and now {batter} can hit without fear."
+    ]
+  },
+  "noball_runs": {
+    "any": [
+      "Runs off the bat, one for the no-ball, and a free hit to come.",
+      "{bowler} pays twice, and the free hit is still to come.",
+      "A no-ball, and {batter} scores from it as well.",
+      "Costly step from {bowler}. The next one is free.",
+      "{team} pick up {runs} there, and still get the free hit.",
+      "Overstepped and punished. Now for the free hit.",
+      "Runs, an extra and a free hit. A fine deal for {team}.",
+      "{bowler} would like that one back in every way."
+    ]
+  },
+  "noball_4": {
+    "any": [
+      "Four off a no-ball, and the next one is a free hit!",
+      "{bowler} oversteps, and {batter} finds the rope.",
+      "It does not get much worse for {bowler}. Four, one extra, and a free hit.",
+      "Five from that ball, and it does not even count.",
+      "Four, a no-ball and a free hit. {team} will take the lot.",
+      "{batter} punishes the mistake in full.",
+      "The foot was over, and so is the smile on {bowler}.",
+      "Boundary, bonus run, free hit. Christmas for {batter}."
+    ]
+  },
+  "noball_6": {
+    "any": [
+      "Six off a no-ball, and there is a free hit to follow!",
+      "Seven runs, and the ball is still to be bowled.",
+      "The dearest mistake there is. {bowler} gives away seven.",
+      "{batter} hits it for six, and then hears it was a no-ball. Dream stuff.",
+      "Over the line and over the rope.",
+      "Six, a no-ball and a free hit. {bowler} is in real trouble.",
+      "{team} get seven, and they are not finished with this ball.",
+      "What a ball for {batter}. What a nightmare for {bowler}."
+    ]
+  },
+  "bye": {
+    "any": [
+      "No bat on it, but {team} will not say no.",
+      "It gets through the keeper, and they run.",
+      "The bowler is blameless there.",
+      "Untidy behind the stumps, and it costs {bowling_team}.",
+      "Nothing to do with {batter}, but the total goes up.",
+      "Past everything, and they take what they can.",
+      "Extras. {bowling_team} will not be pleased with that.",
+      "{bowler} did the hard part, and still it costs.",
+      "Byes, and {team} are {team_score}."
+    ],
+    "to_the_rope": [
+      "Past the keeper and all the way to the rope.",
+      "Nobody gets a hand on it, and four byes result."
+    ]
+  },
+  "leg_bye": {
+    "any": [
+      "Off the pads, and they scamper through.",
+      "No bat on it, but it still counts for {team}.",
+      "{batter} will not get the credit, but {team} get the run.",
+      "Off the body, and off they go.",
+      "Good alert running off the pads.",
+      "A bonus for {team}, and frustrating for {bowler}.",
+      "{bowler} hits the pad, and still concedes.",
+      "Not off the bat, but they all go on the board.",
+      "Leg byes, and {team} are {team_score}."
+    ],
+    "to_the_rope": [
+      "Off the pad and all the way to the rope. Rotten luck for {bowler}.",
+      "Four leg byes, and {batter} hardly had to move."
+    ]
+  },
+  "bowled": {
+    "any": [
+      "Bowled him! {bowler} hits the target.",
+      "Right into the stumps!",
+      "The stumps are a mess, and {out} has to go.",
+      "Timber! {bowler} strikes.",
+      "{out} plays, and hears the sound no batter wants.",
+      "Cleaned up! No doubt about that one.",
+      "{bowler} goes straight for the stumps and gets them.",
+      "Knocked over. {bowler} has the last word.",
+      "Straight at the stumps, and straight through. Simple as that.",
+      "{out} goes for {out_score}, and {team} are {team_score}."
+    ],
+    "death": [
+      "The stumps go at the business end of the innings."
+    ]
+  },
+  "caught": {
+    "any": [
+      "Up in the air, and {fielder} holds on!",
+      "Safe hands from {fielder}.",
+      "{fielder} makes no mistake, and {out} is on the way back.",
+      "In the air, and taken! {bowler} has a wicket.",
+      "{out} goes for the shot and finds {fielder}.",
+      "{bowler} sets the trap, {fielder} closes it.",
+      "Straight to {fielder}, and {out} cannot believe it.",
+      "{fielder} waits, settles, and swallows it.",
+      "Big moment. {out} has to walk.",
+      "{fielder} takes it, and {bowling_team} are up and running to celebrate.",
+      "{out} goes for {out_score}, and {team} are {team_score}.",
+      "A good catch, and {team} slip to {team_score}."
+    ],
+    "chase_hard": [
+      "The rate was asking for a big shot. {fielder} was waiting for one."
+    ],
+    "death": [
+      "In the last overs you live by the big shot, and you go by it."
+    ]
+  },
+  "caught_behind": {
+    "any": [
+      "Taken by the keeper! {bowler} is delighted.",
+      "{fielder} takes it with the gloves, and {out} is gone.",
+      "Safe in the gloves of {fielder}.",
+      "{bowler} and {fielder} combine, and {out} departs.",
+      "The keeper does the rest. Wicket!",
+      "{fielder} was never going to let that one go.",
+      "Into the gloves, and that is the end of {out}.",
+      "{bowler} gets the reward, {fielder} gets the catch.",
+      "{out} goes for {out_score}, and {team} are {team_score}."
+    ]
+  },
+  "caught_and_bowled": {
+    "any": [
+      "{bowler} does it all alone!",
+      "Bowls it, catches it, and wants no help from anyone.",
+      "Straight back to {bowler}, who holds on.",
+      "What reactions from {bowler}!",
+      "{out} hits it right back, and {bowler} says thank you.",
+      "Caught and bowled! {bowler} takes all the credit.",
+      "{bowler} needed no fielders for that one.",
+      "Bowler and catcher in one. Brilliant from {bowler}.",
+      "{out} goes for {out_score}, and it is all the work of {bowler}."
+    ]
+  },
+  "lbw": {
+    "any": [
+      "Trapped in front! {out} has to go.",
+      "Plumb. {out} knows it.",
+      "Hit on the pad, dead in front.",
+      "Up goes the finger!",
+      "{bowler} gets one to thud into the pad, and that is that.",
+      "No bat, all pad, and a wicket for {bowler}.",
+      "{out} is pinned, and {bowler} has every reason to smile.",
+      "Dead in front of the stumps. {bowler} strikes.",
+      "{out} goes for {out_score}, and {team} are {team_score}."
+    ]
+  },
+  "run_out": {
+    "any": [
+      "A mix-up, and they pay for it.",
+      "{fielder} is on to it in a flash, and {out} is well adrift.",
+      "Run out! That is a wicket {bowling_team} did not have to bowl for.",
+      "{fielder} does the rest, and {out} has to go.",
+      "Yes, no, sorry. {out} is run out.",
+      "There was never a run in that.",
+      "Brilliant from {fielder}. {out} is gone.",
+      "{team} throw one away there.",
+      "Panic between the wickets, and {fielder} makes it count.",
+      "{out} goes for {out_score} without the bowler having to do a thing."
+    ],
+    "chase_hard": [
+      "They had to take the risk, and it did not come off."
+    ]
+  },
+  "stumped": {
+    "any": [
+      "Stumped! {fielder} is lightning quick.",
+      "{out} goes down the pitch and does not get back.",
+      "{fielder} whips the bails off, and {out} is stranded.",
+      "Deceived by {bowler}, finished by {fielder}.",
+      "Out of the crease and out of time.",
+      "Lovely work from {bowler} and {fielder}.",
+      "{out} wanted to attack, and {bowler} knew it.",
+      "One step too many from {out}.",
+      "{out} goes for {out_score}, and {team} are {team_score}."
+    ]
+  },
+  "hit_wicket": {
+    "any": [
+      "Hit wicket! {out} has done the job for {bowler}.",
+      "Oh dear. {out} breaks the stumps.",
+      "You will not see many of those.",
+      "{bowler} did not need any help, but gets some.",
+      "The bails are off, and it was {out} who did it.",
+      "What a sad way to go for {out}.",
+      "The stumps are broken, and not by the ball.",
+      "{bowler} will take that all the same.",
+      "{out} goes for {out_score} in the unluckiest way of all."
+    ]
+  },
+  "other_wicket": {
+    "any": [
+      "That is a wicket, and {out} has to go.",
+      "{out} is out, and {bowling_team} celebrate.",
+      "{team} lose one.",
+      "The end of the road for {out}.",
+      "An unusual one, but {out} is out.",
+      "{bowling_team} get the breakthrough.",
+      "{out} walks back, and somebody new has to start over.",
+      "A wicket falls, and the game shifts a little.",
+      "{out} goes for {out_score}, and {team} are {team_score}."
+    ]
+  },
+  "off_the_mark": {
+    "any": [
+      "{batter} is off the mark.",
+      "{batter} is up and running.",
+      "That gets {batter} going.",
+      "Off the mark, and {batter} can breathe.",
+      "{batter} has something against the name now.",
+      "The zero is history for {batter}.",
+      "A start for {batter}.",
+      "{batter} is under way."
+    ],
+    "slow_start": [
+      "It took {batter_balls} balls, but {batter} is off the mark.",
+      "At last {batter} is off the mark."
+    ]
+  },
+  "batter_50": {
+    "any": [
+      "Fifty for {batter}! {batter_score}.",
+      "That is the half-century for {batter}.",
+      "{batter} brings up the fifty, from {batter_balls} balls.",
+      "Half-century! {batter} has done a fine job here.",
+      "Fifty up for {batter}, and there is no sign of slowing down.",
+      "{batter} goes past fifty, and {team} needed it.",
+      "A fine fifty from {batter}, off {batter_balls} balls.",
+      "{batter} has a half-century, and wants more."
+    ]
+  },
+  "batter_100": {
+    "any": [
+      "A hundred for {batter}! What an innings.",
+      "Century! {batter} gets there from {batter_balls} balls.",
+      "{batter} has a hundred. Stand up and clap.",
+      "Three figures for {batter}! {batter_score}.",
+      "That is a century, and {batter} has earned every run of it.",
+      "{batter} reaches the hundred. {bowling_team} have had no answer.",
+      "One hundred to {batter}. This innings belongs to one player.",
+      "The century is up for {batter}, {batter_score}."
+    ]
+  },
+  "batter_150": {
+    "any": [
+      "150 for {batter}! This is something else.",
+      "{batter} goes past 150, from only {batter_balls} balls.",
+      "One hundred and fifty. {batter} is batting on another planet.",
+      "{batter} has 150 of them. {bowling_team} have run out of ideas.",
+      "Not many innings in this format go past 150. {batter} is playing one.",
+      "150 up. Somebody check the bat of {batter}.",
+      "{batter} is past 150 and still hungry.",
+      "{batter_score} for {batter}. Read that twice."
+    ]
+  },
+  "batter_200": {
+    "any": [
+      "A double hundred for {batter}! In a T20!",
+      "200 for {batter}. You are watching something special.",
+      "{batter} has two hundred, from {batter_balls} balls. Unreal.",
+      "Double century! There are no words left for {batter}.",
+      "{batter_score}. Yes, that is one player's score.",
+      "{batter} reaches 200, and {bowling_team} can only shake hands.",
+      "Two hundred to {batter}, a team score all alone.",
+      "{batter} has gone past 200. Remember where you were."
+    ]
+  },
+  "duck": {
+    "any": [
+      "No runs for {out}. That is a duck.",
+      "{out} goes without scoring.",
+      "A duck for {out}.",
+      "{out} never got going, and leaves with nothing.",
+      "Nothing to show for it for {out}.",
+      "Out for a duck after {out_balls} balls.",
+      "{out} walks back with a zero.",
+      "{bowling_team} send {out} back without a run."
+    ]
+  },
+  "golden_duck": {
+    "any": [
+      "A golden duck for {out}!",
+      "The very first ball faced, and {out} is gone.",
+      "One ball, no runs. A golden duck.",
+      "{out} faces one ball, and that is the whole innings.",
+      "Golden duck! {out} had barely taken guard.",
+      "First ball for {out}, last ball for {out}.",
+      "{out} had time for one ball only.",
+      "In, one ball, and out. Tough on {out}."
+    ]
+  },
+  "diamond_duck": {
+    "any": [
+      "A diamond duck: {out} is out without facing a ball.",
+      "{out} goes without facing a single ball. Cruel.",
+      "{out} never got to face one. A diamond duck.",
+      "No balls faced, no runs, and out. Spare a thought for {out}.",
+      "The rarest duck of all, a diamond one, for {out}.",
+      "{out} had not faced a ball yet.",
+      "Out before facing a ball. {out} has every right to be cross.",
+      "A diamond duck for {out}, who did not get to play a shot."
+    ]
+  },
+  "set_batter_out": {
+    "any": [
+      "The big one! {out} had made {out_score}.",
+      "{bowling_team} badly wanted the wicket of {out}.",
+      "{out} was set, and that makes this wicket matter more.",
+      "A fine innings from {out} ends there.",
+      "That is the end of a good hand from {out}, {out_score}.",
+      "{out} was the one {bowling_team} were worried about.",
+      "Well played, {out}. {out_score}.",
+      "{team} lose the batter who had got in."
+    ]
+  },
+  "bowler_3w": {
+    "any": [
+      "That is three wickets for {bowler}.",
+      "Three for {bowler}, who has {bowler_figures}.",
+      "{bowler} has three, and the figures read {bowler_figures}.",
+      "A third wicket for {bowler}. What a spell.",
+      "{bowler} is running through them, with three now.",
+      "Three wickets to {bowler}, and {team} are feeling it.",
+      "Make it three for {bowler}.",
+      "{bowler} has three. {bowling_team} have found their match-winner."
+    ]
+  },
+  "bowler_4w": {
+    "any": [
+      "Four wickets now for {bowler}!",
+      "Four for {bowler}, {bowler_figures}.",
+      "{bowler} has four, and one more makes it very special.",
+      "A fourth for {bowler}. {team} cannot work this out.",
+      "{bowler} is close to a five-for, with {bowler_figures}.",
+      "That is four, and {bowler} is unplayable today.",
+      "Four of them for {bowler}. Superb bowling.",
+      "{bowler} makes it four wickets."
+    ]
+  },
+  "bowler_5w": {
+    "any": [
+      "Five wickets for {bowler}! Hold that ball up.",
+      "A five-for! {bowler} has {bowler_figures}.",
+      "{bowler} takes the fifth. Outstanding.",
+      "Five for {bowler}, {bowler_figures}. Match ball, please.",
+      "That is a five-wicket haul for {bowler}.",
+      "Half the side to {bowler}, all alone.",
+      "{bowler} has five, and {team} have had no answer.",
+      "The five-for is complete. Take a bow, {bowler}."
+    ]
+  },
+  "maiden_over": {
+    "any": [
+      "A maiden from {bowler}! Gold dust in a T20.",
+      "Six balls, and nothing off the bowler. A maiden.",
+      "Maiden over. {bowler} has tied them down.",
+      "{bowler} finishes a maiden. {team} got nowhere.",
+      "A maiden, and the pressure moves to {team}.",
+      "Not a run off {bowler} in the whole over.",
+      "That is a maiden for {bowler}, and a lovely one.",
+      "A whole over without a run off the bowler. Take a bow, {bowler}."
+    ]
+  },
+  "wicket_maiden": {
+    "any": [
+      "A wicket maiden from {bowler}! It does not get better.",
+      "Wicket, and no runs. That is a wicket maiden.",
+      "{bowler} finishes a wicket maiden. What an over.",
+      "A maiden with a wicket in it. {bowler} is on top.",
+      "No runs, and a wicket too. The perfect over from {bowler}.",
+      "Wicket maiden! {team} will be glad that over is done.",
+      "{bowler} gives nothing and takes a wicket. A wicket maiden.",
+      "One of the overs of the match. A wicket maiden for {bowler}."
+    ]
+  },
+  "hat_trick_ball": {
+    "any": [
+      "Two in two! {bowler} is on a hat-trick.",
+      "Two wickets in two balls. The next one is for the hat-trick.",
+      "{bowler} has two in two, and a hat-trick ball to come.",
+      "Back-to-back wickets, and {bowler} is on a hat-trick.",
+      "Hold your breath. {bowler} is one ball from a hat-trick.",
+      "{bowler} strikes twice in two balls. Hat-trick chance next.",
+      "Do not look away. {bowler} has a hat-trick ball next.",
+      "The hat-trick is on for {bowler}!"
+    ]
+  },
+  "hat_trick_completed": {
+    "any": [
+      "HAT-TRICK! {bowler} has three in three!",
+      "Three wickets in three balls! A hat-trick for {bowler}!",
+      "{bowler} has done it. A hat-trick!",
+      "It is a hat-trick! {bowler} will never forget this.",
+      "Three balls, three wickets, one hero. {bowler}!",
+      "The hat-trick is complete, and {bowler} is running for the hills.",
+      "One, two, three. A hat-trick for {bowler}!",
+      "Hat-trick! {team} cannot believe what {bowler} has just done."
+    ]
+  },
+  "hat_trick_missed": {
+    "any": [
+      "No hat-trick this time for {bowler}.",
+      "The hat-trick ball is survived.",
+      "{batter} denies {bowler} the hat-trick.",
+      "Close to glory, but no hat-trick for {bowler}.",
+      "That was the hat-trick ball, and {batter} is still there.",
+      "{bowler} has to do without the hat-trick.",
+      "{batter} spoils the hat-trick party.",
+      "Hat-trick saved. {batter} can relax a little."
+    ]
+  },
+  "partnership_50": {
+    "any": [
+      "The fifty stand is up between {batter} and {non_striker}.",
+      "Fifty together for {batter} and {non_striker}.",
+      "{batter} and {non_striker} have put on {partnership_runs}.",
+      "A fifty partnership, and {bowling_team} need to break it.",
+      "This pair has added {partnership_runs} now.",
+      "{batter} and {non_striker} bring up a fifty stand.",
+      "The partnership goes past fifty.",
+      "Fifty and counting for this pair."
+    ]
+  },
+  "partnership_100": {
+    "any": [
+      "A century stand for {batter} and {non_striker}!",
+      "{batter} and {non_striker} have put on a hundred together.",
+      "The hundred partnership is up. {bowling_team} are searching.",
+      "This pair has added {partnership_runs}, and it has changed the game.",
+      "One hundred together! {batter} and {non_striker} have been superb.",
+      "The stand goes past a hundred.",
+      "{partnership_runs} together for {batter} and {non_striker}.",
+      "A hundred stand, and {bowling_team} have tried everything."
+    ]
+  },
+  "partnership_150": {
+    "any": [
+      "The stand goes past 150! {batter} and {non_striker} are running away with it.",
+      "{batter} and {non_striker} have put on {partnership_runs}. Enormous.",
+      "A partnership of 150 and more. Teams make less than that.",
+      "{bowling_team} cannot part {batter} and {non_striker}.",
+      "The 150 stand is up, and it has broken {bowling_team}.",
+      "{partnership_runs} for this pair. Remarkable batting.",
+      "Past 150 together. {batter} and {non_striker} have owned this innings.",
+      "This stand alone would be a decent total."
+    ]
+  },
+  "partnership_broken": {
+    "any": [
+      "That ends a stand of {partnership_runs}.",
+      "The partnership is broken at {partnership_runs}.",
+      "At last {bowling_team} break the stand.",
+      "The breakthrough! They had put on {partnership_runs}.",
+      "{bowling_team} finally split the pair.",
+      "The big stand is over.",
+      "{partnership_runs} together, and now it is done.",
+      "That partnership was hurting {bowling_team}. No longer."
+    ]
+  },
+  "team_50": {
+    "any": [
+      "The 50 is up for {team}.",
+      "{team} go past 50.",
+      "50 on the board for {team}.",
+      "{team} bring up their 50 in {overs} overs.",
+      "The team 50 comes up.",
+      "That takes {team} past 50.",
+      "{team} have their 50, and something to build on.",
+      "50 up for {team}, who are {team_score}."
+    ]
+  },
+  "team_100": {
+    "any": [
+      "The 100 is up for {team}.",
+      "{team} go into three figures.",
+      "100 on the board for {team}.",
+      "{team} bring up the 100 in {overs} overs.",
+      "That takes {team} past 100.",
+      "The team hundred comes up.",
+      "Three figures for {team}, who are {team_score}.",
+      "{team} have 100, and plenty still to play for."
+    ]
+  },
+  "team_150": {
+    "any": [
+      "150 up for {team}.",
+      "{team} go past 150.",
+      "That brings up the 150 for {team}.",
+      "{team} have 150 on the board, in {overs} overs.",
+      "The 150 comes up, and {team} are {team_score}.",
+      "{team} are past 150 and going well.",
+      "A big number: 150 for {team}.",
+      "{team} reach 150."
+    ]
+  },
+  "team_200": {
+    "any": [
+      "200 up for {team}! What batting.",
+      "{team} go past 200.",
+      "That is 200 on the board for {team}.",
+      "{team} bring up the 200 in {overs} overs.",
+      "The 200 comes up, and {bowling_team} look tired.",
+      "Two hundred for {team}! {team_score}.",
+      "{team} have cleared 200. That is a serious score.",
+      "200 and counting for {team}."
+    ]
+  },
+  "team_250": {
+    "any": [
+      "250! {team} are playing a different game.",
+      "{team} go past 250. Incredible.",
+      "That is 250 on the board. Pinch yourself.",
+      "{team} bring up 250 in {overs} overs.",
+      "The 250 is up. {bowling_team} want to go home.",
+      "250 for {team}, and the scorers need more paper.",
+      "{team} have 250. Nobody saw that coming.",
+      "Two hundred and fifty for {team}! {team_score}."
+    ]
+  },
+  "collapse": {
+    "any": [
+      "{team} have lost {collapse_wickets} wickets in {collapse_balls} balls. This is a collapse.",
+      "{collapse_wickets} wickets in {collapse_balls} balls, and {team} are in trouble.",
+      "Wickets are falling in a heap for {team}.",
+      "{team} are coming apart here.",
+      "It is all going wrong for {team}.",
+      "{bowling_team} have {team} on the run.",
+      "Somebody has to stop the bleeding for {team}.",
+      "The innings is falling away, {collapse_wickets} wickets in {collapse_balls} balls."
+    ]
+  },
+  "innings_start": {
+    "any": [
+      "And we are under way! {team} to bat.",
+      "Here we go. {team} against {bowling_team}.",
+      "The match begins, with {bowler} to {batter}.",
+      "We have a game on. {bowler} gets it started.",
+      "A new match, a clean scoreboard.",
+      "{bowler} has the new ball, {batter} has the strike, and off we go.",
+      "The opening ball is done. Twenty overs a side to enjoy.",
+      "{team} bat, {bowling_team} bowl, and the match is on."
+    ]
+  },
+  "chase_start": {
+    "any": [
+      "The chase is on. The target is {target}.",
+      "{team} set off after {target}.",
+      "And the chase begins.",
+      "{batter} and {non_striker} open the chase for {team}.",
+      "Second half of the match, and {team} have a target to hunt.",
+      "{target} to win, and {team} are on their way.",
+      "{bowler} gets the defence of the total started.",
+      "Now we find out if {bowling_team} made enough."
+    ]
+  },
+  "powerplay_boundary": {
+    "any": [
+      "{team} are making use of the powerplay.",
+      "Only two fielders in the deep, and it shows.",
+      "The powerplay is made for shots like that.",
+      "Find the gap in the powerplay and it is worth it.",
+      "The field is up, and {batter} takes full toll.",
+      "Powerplay cricket at its best.",
+      "{bowler} has little protection out there in the powerplay.",
+      "{batter} cashes in while the field is up."
+    ]
+  },
+  "boundary_streak": {
+    "any": [
+      "That is {streak} boundaries in a row.",
+      "{streak} in a row to the rope or over it!",
+      "Back-to-back boundaries, and {bowler} needs a breather.",
+      "{bowler} cannot stop the bleeding. {streak} in a row.",
+      "They are coming thick and fast now.",
+      "One boundary follows another.",
+      "{team} have hit top gear.",
+      "{streak} balls, {streak} boundaries."
+    ]
+  },
+  "dot_streak": {
+    "any": [
+      "That is {streak} dots in a row.",
+      "{streak} balls without a run. Something has to give.",
+      "{bowling_team} are squeezing hard.",
+      "The dots are piling up, and so is the pressure.",
+      "{team} are stuck. {streak} dots in a row.",
+      "The runs have dried up.",
+      "{batter} and {non_striker} need to find a way to rotate the strike.",
+      "Dot after dot. A risky shot may be next."
+    ]
+  },
+  "big_over": {
+    "any": [
+      "A huge over: {over_runs} from it.",
+      "{over_runs} off the over. {bowler} will want to forget it.",
+      "That over cost {over_runs}, and it could change everything.",
+      "{team} take {over_runs} from the over!",
+      "The over from {bowler} goes for {over_runs}. Ouch.",
+      "What an over for {team}.",
+      "{bowler} is glad that one is over.",
+      "That is the kind of over that turns a match.",
+      "{team} have cashed in on that over."
+    ]
+  },
+  "tidy_over": {
+    "any": [
+      "A tidy over from {bowler}, {over_text} from it.",
+      "Only {over_text} from the over. Well bowled, {bowler}.",
+      "{bowler} finishes a very good over.",
+      "Just {over_text} from it. {bowling_team} are happy with that.",
+      "That is an over {bowling_team} needed.",
+      "{team} could not get {bowler} away.",
+      "A quiet over, and {bowler} deserves the credit.",
+      "Hardly anything from that over for {team}."
+    ]
+  },
+  "death_over_yorker": {
+    "any": [
+      "A yorker when it matters most. Superb from {bowler}.",
+      "Nailed it. The yorker is the ball for these overs.",
+      "{bowler} holds the nerve and finds the toes.",
+      "You cannot get under that one.",
+      "Yorkers win matches at this stage.",
+      "Right at the base of the bat. {bowler} knows the job.",
+      "That is why {bowler} has the ball at the death.",
+      "Last overs, pinpoint yorker. {batter} can only survive."
+    ]
+  },
+  "free_hit_outcome": {
+    "boundary": [
+      "The free hit is paid in full.",
+      "Free hit, and {batter} makes it count.",
+      "That is how you use a free hit.",
+      "No fear on a free hit, and it shows.",
+      "{bowler} pays the price for overstepping.",
+      "The free hit goes exactly where {batter} wanted.",
+      "Free hit, big swing, full reward.",
+      "The no-ball has cost {bowler} dearly."
+    ],
+    "runs": [
+      "Something from the free hit, but {batter} wanted more.",
+      "{bowler} gets away with that free hit.",
+      "The free hit brings less than {batter} hoped.",
+      "Not the damage a free hit can do.",
+      "{bowler} will settle for that on a free hit.",
+      "The free hit is used, but not cashed in.",
+      "Free hit kept in the park. Good recovery from {bowler}.",
+      "{batter} had a free swing, and could not clear the field."
+    ],
+    "dot": [
+      "The free hit is wasted!",
+      "Free hit, no run. {bowler} escapes.",
+      "A free swing, and nothing to show for it.",
+      "{batter} will be annoyed about that free hit.",
+      "{bowler} wriggles free. The free hit costs nothing.",
+      "Nothing from the free hit. What a comeback from {bowler}.",
+      "Chance missed. Free hits do not come often.",
+      "{bowling_team} breathe out. The free hit comes to nothing."
+    ],
+    "wicket": [
+      "Even a free hit does not save you from a run out.",
+      "Out on a free hit! Run outs still count.",
+      "A free hit, and they lose a wicket. Unbelievable.",
+      "The one way to go on a free hit, and they found it.",
+      "It was a free hit, and it still cost a wicket.",
+      "Free hit for {team}, wicket for {bowling_team}.",
+      "The free hit turns into a disaster.",
+      "Nobody plans to lose a wicket on a free hit."
+    ]
+  },
+  "chase_equation": {
+    "any": [
+      "{runs_needed} needed from {balls_left}.",
+      "{team} need {runs_needed} from {balls_left}.",
+      "The equation: {runs_needed} needed from {balls_left}.",
+      "{runs_needed} to get from {balls_left_text}.",
+      "It comes down to {runs_needed} from {balls_left_text}.",
+      "Still {runs_needed} needed, with {balls_left_text} left.",
+      "{balls_left_text} left, and {runs_needed} needed.",
+      "{team} want {runs_needed} more from {balls_left_text}.",
+      "The clock is ticking for {team}.",
+      "Every ball matters from here.",
+      "The end is in sight, and so are the nerves.",
+      "This is where chases are won and lost."
+    ]
+  },
+  "close_finish_under_10_runs": {
+    "any": [
+      "Just {runs_needed_text} needed from {balls_left_text}!",
+      "{runs_needed_text} needed, {balls_left_text} left. Do not go anywhere.",
+      "So close now. {runs_needed_text} needed from {balls_left_text}.",
+      "{team} are within touching distance. {runs_needed_text} to get.",
+      "Hearts in mouths. {runs_needed_text} from {balls_left_text}.",
+      "This is going down to the wire.",
+      "Nobody is sitting down now.",
+      "Nerves, nerves, nerves.",
+      "Either side can still win this."
+    ],
+    "one_hit": [
+      "One good hit could settle this."
+    ]
+  },
+  "super_over_ball": {
+    "any": [
+      "This is the super over, and every ball is a match.",
+      "Super over drama!",
+      "Six balls to decide it all, and that was one of them.",
+      "The whole match squeezed into one over.",
+      "No margin for error in a super over.",
+      "Super over, super nerves.",
+      "There is nowhere to hide in a super over.",
+      "A whole evening of cricket comes down to this over."
+    ]
+  },
+  "innings_break": {
+    "any": [
+      "That is the innings. {team} finish on {team_score}.",
+      "{team} close on {team_score}. {bowling_team} need {target} to win.",
+      "End of the innings, and the target is {target}.",
+      "{bowling_team} will chase {target}.",
+      "Twenty overs done. {team} have set {target}.",
+      "Time for a breather. {target} is the number to chase.",
+      "The first half of the match is done.",
+      "{team} have their runs. Now to defend them.",
+      "Over to {bowling_team} with the bat.",
+      "Halfway, and there is everything to play for."
+    ]
+  },
+  "all_out": {
+    "any": [
+      "All out! {team} finish on {team_score}.",
+      "That is the last wicket, and {bowling_team} need {target} to win.",
+      "{team} are all out, and the target is {target}.",
+      "All ten down. {bowling_team} have done their job.",
+      "{team} have been bowled out.",
+      "No way back for {team}. The innings is over.",
+      "{bowling_team} finish them off. All out.",
+      "No more batters left. {team} are all out.",
+      "All out, and {bowling_team} will fancy this chase."
+    ]
+  },
+  "match_won": {
+    "any": [
+      "That is the match! {result}.",
+      "Game over. {result}.",
+      "{winner} win it by {margin}!",
+      "It is all over, and {winner} have won.",
+      "{winner} take it. What a match.",
+      "Victory for {winner}, by {margin}.",
+      "{winner} are the winners, and they deserve it.",
+      "Hands are shaken. {result}.",
+      "That settles it. The match belongs to {winner}.",
+      "{result}. Hard luck, {loser}."
+    ],
+    "chased_early": [
+      "{winner} get home with {balls_left_text} to spare.",
+      "Chase complete. {winner} win by {margin}, with {balls_left_text} left."
+    ],
+    "chased_last_ball": [
+      "Off the very last ball! {winner} win it by {margin}!",
+      "They needed every single ball. {winner} have won."
+    ],
+    "defended_total": [
+      "{winner} defend it. {loser} fall {margin} short.",
+      "{loser} cannot get there, and {winner} win by {margin}."
+    ]
+  },
+  "match_tied": {
+    "any": [
+      "It is a tie! Nothing between them.",
+      "All square! You could not write this.",
+      "The match is tied, and nobody saw that coming.",
+      "Scores level, match tied. Incredible.",
+      "A tie! {team} and {bowling_team} cannot be separated.",
+      "Nobody loses this one. It is a tie.",
+      "Tied! Neither side deserved to lose.",
+      "After all that, it ends level."
+    ]
+  }
+}
