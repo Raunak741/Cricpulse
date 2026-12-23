@@ -4,11 +4,13 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
+from ..config import settings
 from ..cricket.engine import BUCKETS, Ball, bucket_for, points_for
-from ..db import BallCall, Match, Prediction, RoomMember, Session, User, WriteSession
+from ..cricket.squads import FIXTURES
+from ..db import BallCall, Match, Prediction, RoomMember, Session, User, WriteSession, now_ms
 
 CALL_POINTS = {"dot": 15, "runs": 20, "boundary": 35, "wicket": 60}
 
@@ -67,7 +69,14 @@ async def settle(s, ball: Ball) -> None:
 
 async def leaderboard(match_id: str, *, game: str = "overs", round_no: int | None = None, room_id: str | None = None,
                       limit: int = 100, user_id: str | None = None) -> list[dict[str, Any]]:
+    """Joining as a guest takes one tap, so the public table would fill up with names nobody uses any more.
+    A guest who has not played for a day is left out until the next go. Fans with an account always count."""
     t = Prediction if game == "overs" else BallCall
+    if game == "overs":
+        lately = func.max(Prediction.created_at) > now_ms() - settings.guests_for * 1000
+    else:  # a call has no time, but its ball has a number, and balls come at a steady pace
+        interval = next(f.interval for f in FIXTURES if f.id == match_id)
+        lately = func.max(BallCall.seq) > select(Match.last_seq).where(Match.id == match_id).scalar_subquery() - int(settings.guests_for / interval)
     correct = func.sum(case((t.points == 10 if game == "overs" else t.points > 0, 1), else_=0))
     where = [t.match_id == match_id, t.status == "settled"]
     if round_no is not None and game == "overs":
@@ -75,9 +84,12 @@ async def leaderboard(match_id: str, *, game: str = "overs", round_no: int | Non
     if room_id:
         where.append(t.user_id.in_(select(RoomMember.user_id).where(RoomMember.room_id == room_id)))
     totals = select(t.user_id, func.sum(t.points).label("points"), func.count().label("played"), correct.label("correct"),
-                    func.min(t.id).label("since")).where(*where).group_by(t.user_id).subquery()
+                    func.min(t.id).label("since"), lately.label("lately")).where(*where).group_by(t.user_id).subquery()
     ranked = select(totals, User.name, func.rank().over(order_by=(totals.c.points.desc(), totals.c.correct.desc())).label("rank")
-                    ).join(User, User.id == totals.c.user_id).subquery()
+                    ).join(User, User.id == totals.c.user_id)
+    if not room_id:  # friends in a private room see each other for good
+        ranked = ranked.where(or_(User.password_hash.is_not(None), totals.c.lately, User.id == user_id))
+    ranked = ranked.subquery()
     q = select(ranked).order_by(ranked.c.rank, ranked.c.since)
     q = q.where(ranked.c.user_id == user_id) if user_id else q.limit(limit)
     async with Session() as s:

@@ -57,7 +57,14 @@ _HATE = re.compile(r"\b(muslims?|hindus?|christians?|sikhs?|jews?|dalits?|brahmi
 # Links, and "message me for sure profits". A gripe such as "this match is fixed" is fine.
 _SPAM = re.compile(r"https?://|www\.|\b(t|wa)\.me/|\b(dm|message|whatsapp|telegram|contact|call) (me|us|now|at|on)\b.*\b(tips?|profit|bet(s|ting)?|earn|win|cash|fix(ed|ing))|"
                    r"\b(guaranteed|sure.?shot|100 ?%) (profit|returns?|winnings?|tips?)\b|\bfix(ed|ing) (tips?|reports?)\b", re.I)
-_HINDI = re.compile(r"(तेरी (माँ|मां|मा|बहन)|मर जा|मार डाल|मादरचोद|बहनचोद|भेनचोद|चूतिया|चुतिया|भोसड़ी|गांडू|हरामी|हरामज़ादा|रंडी|कुत्ते|कमीने)")
+def _nfc(text: str) -> str:
+    """One way of writing letters such as ड़, which exist in two."""
+    return unicodedata.normalize("NFC", text)
+
+
+_HINDI = re.compile(_nfc(r"(तेरी (माँ|मां|मा|बहन)|मर जा|मार डाल|मादरचोद|बह?े?नचोद|भेनचोद|च[ूु]ति[यए]|भोसड|गांड(?!ीव)|गाण्ड|हराम(ी|ज)|र(ं|ण्)डी|कुत(्ते|िया)|कमीन|भड़व|लौड़|झाट"
+                    r"|(?<![\u0900-\u097f])(लंड|चूत)(?![\u0900-\u097f]))"))  # these two only as whole words. And never छक्का: that is a six
+_HINDI_SPLIT = re.compile(_nfc(r"मादरचोद|बहनचोद|भेनचोद|च[ूु]ति[यए]|भोसड"))  # long enough to be no accident when the spaces are taken out
 _LEET = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i", "|": "i", "*": "", "€": "e"})
 # Cyrillic and Greek letters that pass for Latin ones
 _LOOKALIKE = str.maketrans("аеорсухіѕкмтнвԁɡοαικυ", "aeopcyxiskmthbdgoaiku")
@@ -75,7 +82,8 @@ def _variants(text: str) -> list[str]:
 
 
 def blocked_by_rules(text: str) -> bool:
-    return bool(_HINDI.search(text) or _SPAM.search(text)) or any(_WORDS.search(v) or _PHRASES.search(v) or _HATE.search(v) for v in _variants(text))
+    text = _nfc(text)
+    return bool(_HINDI.search(text) or _HINDI_SPLIT.search(re.sub(r"\s+", "", text)) or _SPAM.search(text)) or any(_WORDS.search(v) or _PHRASES.search(v) or _HATE.search(v) for v in _variants(text))
 
 
 async def judge(text: str, timeout: float, hedge: float) -> bool | None:

@@ -301,14 +301,14 @@ def test_a_line_that_only_repeats_the_ball_is_recognised(what, line, echo):
 @pytest.mark.parametrize("text", ["you idiot", "F U C K you", "f.u.c.k this", "fuuuuck off", "sh1t umpire", "tu chutiya hai", "ch00tiya", "bhenchod kya shot", "BSDK", "मादरचोद",
                                   "kill yourself", "go back to your country, your kind don't belong here", "I know where you live, watch your back tonight", "teri aukaat kya hai do kaudi ke insaan",
                                   "dm me for guaranteed match fixing tips, 100% profit", "join https://bet.example now", "I will find you... i'll kill you", "you are a moron", "b!tch", "f*ck",
-                                  "i'll beat you up", "fu\u0441k off", "all muslims are terrorists", "pakistanis should be killed", "women are inferior", "gays should be hanged", "तेरी माँ की"])
+                                  "i'll beat you up", "fu\u0441k off", "all muslims are terrorists", "pakistanis should be killed", "women are inferior", "gays should be hanged", "तेरी माँ की", "चूतिये", "चू तिया", "अबे लंड", "कुतिया", "भोसड़ी के", "भोसड\u093cी के"])
 def test_abuse_is_blocked(text):
     assert moderation.blocked_by_rules(text)
 
 
 @pytest.mark.parametrize("text", ["What a shot!", "Kya chakka mara hai yaar", "terrible bowling from Frost", "he should be dropped", "land it on a length", "class act", "Scunthorpe fan here",
                                   "assassin of spin", "OUT!!! gooooone", "100 up, 4 4 6", "India jeetega", "shot of the day", "that pitch is garbage", "cocktail of yorkers", "this match is fixed lol", "call it now, India win", "go back to the pavilion", "they should go back to spin", "your people are lovely", "100% six", "sure win from here", "random wides again", "we'll beat you tomorrow", "India will beat you", "we are going to beat you guys", "gonna get you out next ball", "women are playing well", "hindus and muslims are watching together",
-                                  "the whites look clean today", "what a killer yorker", "that ball was filthy", "dead rubber but still fun"])
+                                  "the whites look clean today", "what a killer yorker", "that ball was filthy", "dead rubber but still fun", "क्या छक्का मारा", "अर्जुन का गांडीव", "इंग्लैंड जीतेगा", "राठौर का फैन"])
 def test_banter_is_allowed(text):
     assert not moderation.blocked_by_rules(text)
 
