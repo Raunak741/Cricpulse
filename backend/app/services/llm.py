@@ -117,7 +117,7 @@ class LLM:
         c = settings
         known = {
             "gemini": ("", c.gemini_api_key, _list(c.gemini_models), _list(c.gemini_fast_models), _list(c.gemini_bulk_models), _list(c.gemini_story_models)),
-            "groq": (c.groq_base_url, c.groq_api_key, [c.groq_model, c.groq_fast_model], [c.groq_fast_model], [], [c.groq_model]),
+            "groq": (c.groq_base_url, c.groq_api_key, [c.groq_model, c.groq_second_model, c.groq_fast_model], [c.groq_fast_model, c.groq_second_model], [], [c.groq_model, c.groq_second_model]),
             "openrouter": (c.openrouter_base_url, c.openrouter_api_key, [c.openrouter_model], [c.openrouter_fast_model], [], [c.openrouter_model]),
         }
         jobs: list[list[list[Endpoint]]] = [[], [], [], []]
@@ -133,10 +133,10 @@ class LLM:
         self.bulk = in_turn(jobs[2])   # commentary: free limits high enough for every ball of the day
         self.story = in_turn(jobs[3])  # innings summaries: a few a day, so they leave the questions' models alone
         # The newest lines of commentary while somebody looks: models that answer within two seconds, few times a day. First a
-        # small Gemini that questions do not start with, then another company's best writer (its small model took the bowler
-        # for the batter), and the others only if all of these are gone.
+        # small Gemini that questions do not start with, then another company's writers (its smallest model took the bowler for
+        # the batter), of which questions need the first more, and the others only if all of these are gone.
         small = [e for e in self.fast if e.provider != "groq" and e not in self.bulk and not e.decides]
-        writers = [e for e in self.smart if e.model == c.groq_model]
+        writers = [e for m in (c.groq_second_model, c.groq_model) for e in self.smart if e.model == m]
         self.loan = sorted([*small, *writers], key=lambda e: (e.provider == "openrouter", e in self.smart[:1], e in writers))
         for e in self.bulk:  # nobody waits for these, and "overloaded" is over in seconds as often as not: keep trying
             e.longest = 8
@@ -273,8 +273,8 @@ class LLM:
         body = {"model": e.model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}] if e.system_role else [{"role": "user", "content": user}], "max_tokens": room}
         if e.json_mode:
             body["response_format"] = {"type": "json_object"}
-        if "gpt-oss" in e.model:
-            body["reasoning_effort"] = "low"
+        if effort := next((how for name, how in (("gpt-oss", "low"), ("qwen", "none")) if name in e.model), None):
+            body["reasoning_effort"] = effort  # these jobs need no long thinking, and it counts against the limit
         r = await self.http.post(f"{e.base_url}/chat/completions", headers={"Authorization": f"Bearer {e.key}"}, timeout=30, json=body)
         r.raise_for_status()
         return r.json()["choices"][0]["message"]["content"]

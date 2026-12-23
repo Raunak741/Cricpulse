@@ -60,7 +60,7 @@ On 23 December 2026 a second model joined, and for a few hours about a quarter o
 
 After that went live, 70 new lines read by hand had 2 false ones ("the debutant", "a dead ball") and 5 that only read out the score. The checks had also refused good lines, such as "Reddy's yorker is dug out", for the word "out". Both are fixed.
 
-The 339 lines in `backend/tests/commentary_lines.jsonl` are real, sorted by hand into good, false and broken, and every one is a test. All 814 templates pass the same checks. `python scripts/commentary_check.py https://your-app` does the same for a running app and prints lines to read, because checks only find the mistakes that somebody has thought of.
+The 375 lines in `backend/tests/commentary_lines.jsonl` are real, sorted by hand into good, false and broken, and every one is a test. All 814 templates pass the same checks. `python scripts/commentary_check.py https://your-app` does the same for a running app and prints lines to read, because checks only find the mistakes that somebody has thought of.
 
 ## Plugging it in (`services/live.py`, `Runner.bowl`)
 

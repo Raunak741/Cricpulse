@@ -517,9 +517,9 @@ def three_companies(monkeypatch, handler=None):
 def test_the_second_to_be_asked_is_another_company(monkeypatch):
     c = three_companies(monkeypatch)
     assert [e.provider for e in c.smart[:4]] == [e.provider for e in c.fast[:4]] == ["gemini", "groq", "gemini", "openrouter"]
-    assert [e.provider for e in c.story] == ["gemini", "groq", "gemini", "openrouter", "gemini"] and c.story[0].model == "gemini-3.8-flash"
+    assert [e.provider for e in c.story] == ["gemini", "groq", "gemini", "openrouter", "groq", "gemini"] and c.story[0].model == "gemini-3.8-flash"
     assert {e.provider for e in c.bulk} == {"gemini"}, "a line for every ball is too much for 100 requests a day"
-    assert [e.model for e in c.loan] == ["gemini-3.1-flash-lite", "openai/gpt-oss-120b", "gemini-3.5-flash-lite", "openrouter/free"], "not the one questions start with, and never the small Groq model: it took the bowler for the batter"
+    assert [e.model for e in c.loan] == ["gemini-3.1-flash-lite", "qwen/qwen3.8-27b", "openai/gpt-oss-120b", "gemini-3.5-flash-lite", "openrouter/free"], "not the one questions start with, and never the smallest Groq model: it took the bowler for the batter"
     assert c.fast[0].decides, "the model with 10,000 free requests a day goes first for chat, not the one with 100"
     assert all(e.model == "openrouter/free" for e in c.everyone if e.provider == "openrouter"), "a free key cannot pay for any other"
 

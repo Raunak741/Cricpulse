@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     # 10 a minute and 8,000 words or so a minute, for each model. That makes it a good spare and a poor first choice.
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
+    groq_second_model: str = "qwen/qwen3.8-27b"  # has a limit of its own, so it doubles what there is
     groq_fast_model: str = "openai/gpt-oss-20b"
     openrouter_api_key: str = ""
     openrouter_model: str = "openrouter/free"  # picks a free model by itself; 50 requests a day in all
