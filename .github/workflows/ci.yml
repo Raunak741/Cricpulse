@@ -24,7 +24,7 @@ jobs:
       - run: pip install -r backend/requirements-dev.txt
       - run: ruff check . && ruff format --check .
       - run: sh backend/run_tests.sh
-        env: { COVERAGE: "1", COVERAGE_MIN: "85" }
+        env: { COVERAGE: "1", COVERAGE_MIN: "90" }
       - run: sh backend/run_tests.sh
         env: { TEST_POSTGRES: "postgresql://postgres@127.0.0.1:5432", TEST_REDIS: "redis://127.0.0.1:6379/0" }
 

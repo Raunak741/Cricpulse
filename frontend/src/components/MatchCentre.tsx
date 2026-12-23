@@ -13,6 +13,7 @@ import { RealMatches } from "./RealMatches";
 import { MiniScore, Scoreboard } from "./Scoreboard";
 import { ScorecardTabs } from "./ScorecardTabs";
 import { WatchRoom } from "./WatchRoom";
+import { WhileAway } from "./WhileAway";
 
 export function MatchCentre() {
   return (
@@ -142,6 +143,7 @@ function Centre() {
                 {navigator.onLine ? "" : " when you're back"}.
               </p>
             )}
+            <WhileAway key={matchId} live={live} />
             {match?.previous && last && last.innings === 1 && last.score.balls < 24 && (
               <p className={`text-sm text-muted ${show("score")}`}>
                 Last match: <span className="font-semibold text-ink">{match.previous.result.text}</span>.{" "}

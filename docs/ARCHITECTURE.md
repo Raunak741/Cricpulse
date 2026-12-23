@@ -38,6 +38,8 @@ Each match has one append-only log. Each connection is a cursor into it with one
 
 **When the network is lost,** the page says so at once if the browser knows. A connection that merely goes silent, as when a phone changes networks, is given up after 8 to 10 seconds without a ball or an answer to a ping.
 
+**When a fan comes back,** to the tab or to the network, after two overs or more, a card says what happened in the meantime: "You missed 18 balls: 27 runs and 2 wickets". The page writes it itself (`lib/recap.ts`), because it has every ball.
+
 **When a free server is asleep,** its host answers page requests with a loading page and keeps everything else waiting. The service worker recognises pages that are not ours (`x-app`), shows the app it has kept instead, and never stores the other. The app says that the server is waking up and asks again every few seconds for a minute and a half.
 
 **When the server is down,** a browser retries its socket after 0.5, 1, 2, 4... up to 15 seconds and asks over HTTP every 3 to 30 seconds, always with some randomness, so a server that comes back is not trampled.

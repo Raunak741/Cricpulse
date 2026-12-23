@@ -14,7 +14,11 @@ export function useMatches() {
     };
     load();
     const t = setInterval(load, 15_000);
-    return () => clearInterval(t);
+    document.addEventListener("visibilitychange", load); // whoever comes back should not wait for the next turn
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", load);
+    };
   }, []);
   return state;
 }

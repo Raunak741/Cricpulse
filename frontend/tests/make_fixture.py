@@ -18,7 +18,7 @@ for n, stop in enumerate([400, 400, 400, 77, 150]):
     while not st.finished and len(st.balls) < stop:
         st, _ = st.play(next_delivery(st, rng), at=0)
         opens.append(st.open_over())
-    keep = lambda b: {k: v for k, v in b.items() if k not in ("text", "at", "win")}
+    keep = lambda b: {k: v for k, v in b.items() if k not in ("text", "at")}
     out.append(
         {
             "balls": [keep(b) for b in st.balls],

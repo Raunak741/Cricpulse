@@ -583,6 +583,26 @@ async function admin() {
     balls.some((b) => b.isSix),
     "the admin can bowl a six",
   );
+
+  // At four times the speed, two overs are gone in eight seconds. Somebody else looks away for that long.
+  const q = await open(await context());
+  const look = (state) =>
+    q.evaluate((s) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => s });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+  await q.waitForTimeout(1500);
+  await look("hidden");
+  await p.getByRole("button", { name: "4x" }).click();
+  await q.waitForTimeout(10_000);
+  await look("visible");
+  const card = q.getByRole("status", { name: "While you were away" });
+  await card.waitFor({ timeout: 5000 });
+  note(
+    /You missed \d+ balls: \w+ runs?|A new match has begun/.test(await card.innerText()),
+    "whoever comes back hears what happened in the meantime",
+  );
+  await p.getByRole("button", { name: "1x" }).click();
 }
 
 const started = Date.now();

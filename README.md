@@ -48,7 +48,7 @@ python scripts/forecast.py                                # plays 4,000 matches:
 BASE_URL=https://your-app pytest backend/tests/test_contract.py                        # the contract, against a deployment
 ```
 
-GitHub runs all of it on every push: on SQLite, on real Postgres and Redis, in Chromium, and as two servers in docker compose with 2,000 fans, and with one taken away. It also counts how much of the server the tests run, and fails if that drops ([latest runs](https://github.com/Raunak741/Cricpulse/actions)).
+GitHub runs all of it on every push: on SQLite, on real Postgres and Redis, in Chromium, and as two servers in docker compose with 2,000 fans, and with one taken away. It also counts how much of the server the tests run, 95% at the last count, and fails if that drops below 90% ([latest runs](https://github.com/Raunak741/Cricpulse/actions)).
 
 Measured with `scripts/load_test.py` on 23 December 2026: milliseconds from bowling a ball to a client having it. In each run a fifth of the clients drop out for 6 seconds and must then get everything they missed. No client ever had a gap, a repeat or a ball out of order.
 
@@ -59,6 +59,7 @@ Measured with `scripts/load_test.py` on 23 December 2026: milliseconds from bowl
 | 100 | Live link | 35 | 256 | 267 |
 | 500 | A laptop | 35 | 58 | 59 |
 | 1,000 | A laptop | 73 | 211 | 212 |
+| 2,000 | Two servers sharing Postgres and Redis, [on GitHub](https://github.com/Raunak741/Cricpulse/actions), at every push | 75 | 275 | 284 |
 
 On the live link, 30 more people opening the page at the same moment made the slowest ball for the 50 watching 239 ms late.
 
@@ -94,7 +95,7 @@ The web app also uses `GET /api/auth/me`, `GET /api/rooms`, `DELETE /api/rooms/:
 
 **How do you stop the AI inventing stats?** In Ask the match, the model never writes the answer. Code turns the stored balls into short true sentences. The model gets the question and those sentences and returns only the ids that answer it, or none. The server prints the sentences. So it has no way to print a number. A true number can still be the wrong man's, so the server also checks every name in the question against the two squads: ask for Kohli's runs and it refuses, whatever the model picked. Commentary is free text, so each line has to pass eight checks: who did what, what changed, where in the match, what each number means and so on. They are tested on 375 real lines, sorted by hand. Until a line passes, the ball keeps the one it was sent with, from 814 templates that only say what the data shows ([how](docs/COMMENTARY.md)). See `services/ask.py`, `facts.py`, `commentary.py`, `commentary_checks.py` and `commentary_engine.py`.
 
-**What breaks first at 100,000 fans?** Fan-out on one Python process: 1,000 clients take it 0.2 s a ball on a laptop, so by that measure one server is out of its 1 second at about 5,000. In the order I would fix things:
+**What breaks first at 100,000 fans?** Fan-out on one Python process: 2,000 clients take it 0.4 s a ball on a laptop, so by that measure one server is out of its 1 second at about 5,000. In the order I would fix things:
 
 1. *Socket fan-out.* Run many servers behind a load balancer. They already share balls through Redis, and only one bowls.
 2. *Everyone reconnecting at once* after a deploy. Clients back off with jitter, and a replay is compressed once and shared by everybody who starts from the same ball, but servers should also drain slowly.
