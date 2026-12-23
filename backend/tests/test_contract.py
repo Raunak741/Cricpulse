@@ -214,3 +214,78 @@ def test_push_only_talks_to_push_services(server):
     keys = {"p256dh": "x", "auth": "y"}
     for bad in ("http://169.254.169.254/latest", "https://evil.example/fcm.googleapis.com", "https://fcm.googleapis.com.evil.example/x", "https://fcm.googleapis.com:8443/x"):
         assert httpx.post(server.url + "/api/matches/demo/push", json={"endpoint": bad, "keys": keys}).status_code == 422
+
+
+def test_every_answer_is_what_the_api_page_says(server, admin):
+    """Strictly: a field that is missing, new or of another type fails, and so does an endpoint that nobody tries here."""
+    from app import answers
+    spec = httpx.get(server.url + "/api/openapi.json").json()["paths"]
+    left = {(method.upper(), path) for path, methods in spec.items() for method in methods}
+
+    def call(http, method, path, body=None, status=200, params=None, **fill):
+        r = http.request(method, path.format(match_id="demo", **fill), json=body, params=params)
+        assert r.status_code == status, (path, r.text)
+        name = spec[path][method.lower()]["responses"][str(status)]["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[-1]
+        getattr(answers, name).model_validate_json(r.text, strict=True)
+        if status < 300:
+            left.discard((method, path))
+        return r.json()
+
+    anybody, match = httpx.Client(base_url=server.url, timeout=20), "/api/matches/{match_id}"
+    as_ = lambda signed_in: httpx.Client(base_url=server.url, headers={"Authorization": f"Bearer {signed_in['token']}"}, timeout=20)
+    call(anybody, "GET", "/api/health")
+    call(anybody, "GET", "/api/matches")
+    call(anybody, "GET", "/api/real-matches")
+    assert len(call(anybody, "GET", match + "/balls", params={"since": 0})["balls"]) > 0
+    for page in ("", "/scorecard", "/results", "/leaderboard", "/chat", "/push-key"):
+        call(anybody, "GET", match + page)
+    call(anybody, "POST", match + "/ask", {"question": "Who is winning?"})
+    keys = {"p256dh": "B" * 87, "auth": "A" * 22}
+    call(anybody, "POST", match + "/push", {"endpoint": f"https://fcm.googleapis.com/fcm/send/{time.time_ns()}", "keys": keys}, 201)
+
+    guest = as_(call(anybody, "POST", "/api/auth/guest", {"name": "Reader"}, 201))
+    email = f"r{time.time_ns()}@example.com"
+    call(guest, "POST", "/api/auth/signup", {"email": email, "password": "password123", "name": "Reader"}, 201)
+    fan = as_(call(anybody, "POST", "/api/auth/login", {"email": email, "password": "password123"}))
+    call(fan, "GET", "/api/auth/me")
+    for _ in range(40):  # an over may start between looking and predicting
+        o = fan.get("/api/matches/demo").json()["match"]["openPrediction"]
+        if fan.post("/api/matches/demo/predictions", json={"innings": o["innings"], "over": o["over"], "bucket": "6-10"}).status_code == 201:
+            break
+    other = as_(call(anybody, "POST", "/api/auth/guest", {"name": "Friend"}, 201))
+    for _ in range(40):
+        o = other.get("/api/matches/demo").json()["match"]["openPrediction"]
+        try:
+            call(other, "POST", match + "/predictions", {"innings": o["innings"], "over": o["over"], "bucket": "11+"}, 201)
+            break
+        except AssertionError:
+            time.sleep(0.05)
+    call(fan, "GET", match + "/predictions/me")
+    call(fan, "POST", match + "/ball-calls", {"outcome": "dot"}, 201)
+    room = call(fan, "POST", "/api/rooms", {"name": "Readers"}, 201)["room"]["code"]
+    call(other, "POST", "/api/rooms/join", {"code": room})
+    call(other, "GET", "/api/rooms")
+    said = call(fan, "POST", match + "/chat", {"text": "hello", "room": room}, 201)["message"]["id"]
+    assert call(other, "GET", match + "/chat", params={"room": room})["messages"]
+    call(admin, "DELETE", match + "/chat/{message_id}", message_id=said)
+    call(other, "DELETE", "/api/rooms/{code}/membership", code=room)
+    call(admin, "POST", match + "/simulate", {"action": "resume"})
+
+    call(anybody, "GET", "/api/auth/me", status=401)
+    call(fan, "POST", match + "/simulate", {}, 403)
+    call(fan, "POST", "/api/rooms/join", {"code": "ZZZZZZ"}, 404)
+    call(anybody, "POST", "/api/auth/signup", {"email": email, "password": "password123", "name": "Reader"}, 409)
+    call(anybody, "POST", "/api/auth/signup", {"email": "no", "password": "password123", "name": "Reader"}, 422)
+
+    fan = as_(call(fan, "POST", "/api/auth/sign-out-everywhere"))
+    code = call(fan, "POST", "/api/auth/recovery-code", {"password": "password123"})["code"]
+    fan = as_(call(anybody, "POST", "/api/auth/recover", {"email": email, "code": code, "newPassword": "password456"}))
+    fan = as_(call(fan, "POST", "/api/auth/password", {"password": "password456", "newPassword": "password789"}))
+    call(fan, "POST", "/api/auth/delete-account", {"password": "password789"})
+    assert not left, "nobody checked these"
+
+    async def live():
+        async with websockets.connect(ws_url(server, matchId="demo")) as ws:
+            return await read_balls(ws, 3)
+    for ball in asyncio.run(live()):
+        answers.Ball.model_validate_json(json.dumps(ball), strict=True)

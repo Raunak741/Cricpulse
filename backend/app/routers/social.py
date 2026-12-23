@@ -10,6 +10,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
+from .. import answers as A
+from ..answers import answers
 from ..db import ChatMessage, Room, RoomMember, Session, WriteSession, now_ms
 from ..limits import enforce
 from ..security import AdminUser, CurrentUser, OptionalUser
@@ -36,7 +38,7 @@ def message(m: ChatMessage, room: str | None) -> dict[str, Any]:
     return {"id": m.id, "userId": m.user_id, "name": m.name, "text": m.text, "at": m.created_at, "room": room}
 
 
-@router.post("/matches/{match_id}/chat", status_code=201)
+@router.post("/matches/{match_id}/chat", **answers(A.Sent, 401, 404, 429, status=201))
 async def send(r: LiveMatch, body: ChatIn, user: CurrentUser) -> dict:
     text = clean(body.text)
     if not text:
@@ -85,7 +87,7 @@ async def second_look(r: Runner, message_id: int, text: str) -> None:
             return
 
 
-@router.get("/matches/{match_id}/chat")
+@router.get("/matches/{match_id}/chat", **answers(A.Messages, 404))
 async def history(r: LiveMatch, user: OptionalUser, room: Code | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 50) -> dict:
     rm = await member_room(room, user, r.id) if room else None
     async with Session() as s:
@@ -96,7 +98,7 @@ async def history(r: LiveMatch, user: OptionalUser, room: Code | None = None, li
     return {"messages": [message(m, rm.code if rm else None) for m in reversed(rows) if not moderation.blocked_by_rules(m.text)]}
 
 
-@router.delete("/matches/{match_id}/chat/{message_id}")
+@router.delete("/matches/{match_id}/chat/{message_id}", **answers(A.Ok, 401, 403, 404))
 async def remove(r: LiveMatch, message_id: Annotated[int, Path(ge=1, le=2**31 - 1)], admin: AdminUser) -> dict:
     if not await take_down(r, message_id):
         raise HTTPException(404, "No such message")
@@ -117,7 +119,7 @@ async def room_view(s, room: Room) -> dict[str, Any]:
     return {"code": room.code, "name": room.name, "matchId": room.match_id, "members": members}
 
 
-@router.post("/rooms", status_code=201)
+@router.post("/rooms", **answers(A.OneRoom, 401, 404, 429, status=201))
 async def create_room(body: RoomIn, user: CurrentUser) -> dict:
     if body.matchId not in runners:
         raise HTTPException(404, "No such match")
@@ -136,7 +138,7 @@ async def create_room(body: RoomIn, user: CurrentUser) -> dict:
     raise HTTPException(503, "Could not make a room. Try again")
 
 
-@router.post("/rooms/join")
+@router.post("/rooms/join", **answers(A.OneRoom, 401, 404, 429))
 async def join_room(body: JoinIn, user: CurrentUser) -> dict:
     await enforce(f"join:{user.id}", 10, 60, "Too many tries. Wait a minute")  # codes must not be guessable by force
     async with WriteSession() as s:
@@ -149,14 +151,14 @@ async def join_room(body: JoinIn, user: CurrentUser) -> dict:
         return {"room": await room_view(s, room)}
 
 
-@router.get("/rooms")
+@router.get("/rooms", **answers(A.Rooms, 401))
 async def my_rooms(user: CurrentUser) -> dict:
     async with Session() as s:
         rooms = (await s.execute(select(Room).join(RoomMember, RoomMember.room_id == Room.id).where(RoomMember.user_id == user.id))).scalars().all()
         return {"rooms": [await room_view(s, r) for r in rooms]}
 
 
-@router.delete("/rooms/{code}/membership")
+@router.delete("/rooms/{code}/membership", **answers(A.Ok, 401))
 async def leave_room(code: Code, user: CurrentUser) -> dict:
     async with WriteSession() as s:
         room = (await s.execute(select(Room).where(Room.code == code.upper()))).scalar_one_or_none()

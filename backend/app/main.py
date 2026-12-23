@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from .answers import Health
 from .bus import bus
 from .config import settings
 from .db import User, WriteSession, engine
@@ -88,7 +89,34 @@ async def lifespan(_: FastAPI):
     await engine.dispose()
 
 
-app = FastAPI(title="CricPulse API", version="1.0.0", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+ABOUT = """Live matches, over predictions, chat, rooms and questions about the match.
+
+**Signing in.** `signup`, `login` and `guest` answer with a token. Send it as `Authorization: Bearer <token>`.
+
+**Errors** are always `{"error": "..."}`, in words that can be shown to a fan.
+
+**Live balls** come over a WebSocket: `/ws?matchId=demo&since=<seq>`. It sends every ball after `since`, in order and without gaps, and
+then goes on live. Without `since` it starts with the next ball, and `since=0` is the whole match being played. Every message is JSON with a `type`:
+
+| From the server | |
+|---|---|
+| `hello` | The first message: `since`, `lastSeq`, `firstStoredSeq`, `serverTime` |
+| `ball` | The schema `Ball` below |
+| `commentary` | `lines`: `seq`, `text` and `source`. The AI's line replaces the one its ball came with |
+| `settled` | An over has ended: `runs`, `bucket`, and the new `leaderboard` |
+| `summary` | The card at the end of an innings |
+| `chat`, `chat_removed` | A `message`, or the `id` of one that was taken down |
+| `viewers` | `count` |
+| `pong` | The answer to a ping, with `serverTime` |
+| `bye` | This server is stopping: connect again with your last `seq` |
+
+| From the client, all optional | |
+|---|---|
+| `{"type": "ping", "t": 123}` | To measure the delay |
+| `{"type": "auth", "token": "..."}` | To hear the chat of your private rooms |
+| `{"type": "look", "on": false}` | This tab went to the background |
+"""
+app = FastAPI(title="CricPulse API", description=ABOUT, version="1.1.0", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 # Auth is a bearer header and never a cookie, so open CORS gives other sites nothing.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -107,7 +135,8 @@ async def invalid(_: Request, e: RequestValidationError) -> JSONResponse:
     return JSONResponse({"error": text if first["type"] == "value_error" else f"{field}: {text}" if field else text, "field": field}, 422)
 
 
-@app.api_route("/api/health", methods=["GET", "HEAD"], tags=["health"])
+@app.head("/api/health", include_in_schema=False)
+@app.get("/api/health", tags=["health"], response_model=None, responses={200: {"model": Health}})
 async def health() -> dict:
     return {"status": "ok"}
 

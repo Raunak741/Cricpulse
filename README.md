@@ -64,7 +64,7 @@ On the live link, 30 more people opening the page at the same moment made the sl
 
 ## API
 
-Errors are `{ "error": "..." }`. Send `Authorization: Bearer <token>`. Interactive docs: `/api/docs`.
+Errors are `{ "error": "..." }`. Send `Authorization: Bearer <token>`. Interactive docs, with every field of every answer and the messages on the socket: `/api/docs`. A test compares each real answer with what that page says.
 
 | Endpoint | Notes |
 |---|---|

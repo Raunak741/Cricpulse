@@ -11,6 +11,7 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
+from ..answers import Me, Ok, RecoveryCode, SignedIn, answers
 from ..db import ChatMessage, Session, User, WriteSession
 from ..limits import client_ip, enforce, forgive
 from ..security import EMAIL, CurrentUser, OptionalUser, check_password, hash_password, make_token, public_user
@@ -117,7 +118,7 @@ async def change(user_id: str, **new: Any) -> User:
     return user
 
 
-@router.post("/signup", status_code=201)
+@router.post("/signup", **answers(SignedIn, 409, 429, status=201))
 async def signup(body: Signup, request: Request, me: OptionalUser) -> dict:
     """A new account. With a guest's token, the guest becomes the account and keeps the points."""
     await enforce(f"signup:{client_ip(request)}", 200, 600, "Too many sign-ups from here. Try again in a few minutes")
@@ -134,7 +135,7 @@ async def signup(body: Signup, request: Request, me: OptionalUser) -> dict:
     return session_for(user)
 
 
-@router.post("/login")
+@router.post("/login", **answers(SignedIn, 401, 429))
 async def login(body: Login, request: Request) -> dict:
     email = clean(body.email).lower()
     tickets = await guess(request, email)
@@ -147,7 +148,7 @@ async def login(body: Login, request: Request) -> dict:
     return session_for(user)
 
 
-@router.post("/guest", status_code=201)
+@router.post("/guest", **answers(SignedIn, 429, status=201))
 async def guest(body: Guest, request: Request) -> dict:
     """Play with just a display name. A normal fan account that lives as long as its token."""
     await enforce(f"signup:{client_ip(request)}", 200, 600, "Too many sign-ups from here. Try again in a few minutes")
@@ -158,20 +159,20 @@ async def guest(body: Guest, request: Request) -> dict:
     return session_for(user)
 
 
-@router.get("/me")
+@router.get("/me", **answers(Me, 401))
 async def me(user: CurrentUser) -> dict:
     return {"user": public_user(user)}
 
 
 # ---- looking after an account ----------------------------------------------------
-@router.post("/password")
+@router.post("/password", **answers(SignedIn, 401, 403, 409, 429))
 async def new_password(body: NewPassword, user: CurrentUser, request: Request) -> dict:
     """Ends every other sign-in as well: whoever changes a password often does so because somebody else knows it."""
     await prove(request, user, body.password)
     return session_for(await change(user.id, password_hash=await hash_password(body.newPassword)))
 
 
-@router.post("/sign-out-everywhere")
+@router.post("/sign-out-everywhere", **answers(SignedIn, 401))
 async def sign_out_everywhere(user: CurrentUser) -> dict:
     """Every sign-in made so far stops working. The answer holds a new one for this device."""
     return session_for(await change(user.id))
@@ -185,7 +186,7 @@ def _code_hash(code: str) -> str:
     return hashlib.sha256(re.sub(r"[^A-Z0-9]", "", code.upper()).encode()).hexdigest()
 
 
-@router.post("/recovery-code")
+@router.post("/recovery-code", **answers(RecoveryCode, 401, 403, 409, 429))
 async def recovery_code(body: Password, user: CurrentUser, request: Request) -> dict:
     """The app sends no e-mail, so this is the way back in for somebody who forgets the password. Shown once, kept as a hash."""
     await prove(request, user, body.password)
@@ -196,7 +197,7 @@ async def recovery_code(body: Password, user: CurrentUser, request: Request) -> 
     return {"code": code}
 
 
-@router.post("/recover")
+@router.post("/recover", **answers(SignedIn, 401, 429))
 async def recover(body: Recover, request: Request) -> dict:
     """A new password for a recovery code, which works once."""
     email = clean(body.email).lower()
@@ -210,7 +211,7 @@ async def recover(body: Recover, request: Request) -> dict:
     return session_for(await change(user.id, password_hash=await hash_password(body.newPassword), recovery_hash=None))
 
 
-@router.post("/delete-account")
+@router.post("/delete-account", **answers(Ok, 401, 403, 409, 429))
 async def delete_account(body: Leave, user: CurrentUser, request: Request) -> dict:
     """The account and everything that belongs to it, for good."""
     if user.email is not None:
