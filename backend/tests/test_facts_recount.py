@@ -325,6 +325,7 @@ def test_what_happened_lately(seed):
             if most:
                 said = re.search(r"The biggest move was ([+−])(\d+) points", f["win_shift"])
                 assert int(said[2]) == abs(most)
+                assert (1 if said[1] == "+" else -1) * int(said[2]) in moves
 
 
 @pytest.mark.parametrize("seed", range(6))
@@ -401,6 +402,8 @@ def test_one_player_against_another(seed):
             if met
             else f"{a} has not faced {rival} yet in this innings."
         )
+        wickets = sum(b["isWicket"] and b["wicket"]["kind"] != "run out" and b["wicket"]["player"] == a for b in met)
+        assert facts.matchup(st)["wickets"] == wickets
 
 
 def test_every_duel_of_whole_matches():
@@ -498,3 +501,14 @@ def test_right_now(seed):
             a, b = (name[last["next"][k]] for k in ("strikerId", "nonStrikerId"))
             (runs, faced), (more, met) = (s.batters().get(x, (0, 0)) for x in (a, b))
             assert f["crease"] == f"At the crease: {a} {runs} ({faced}) on strike and {b} {more} ({met})."
+
+
+def test_the_match_before():
+    *_, (st, _) = matches([0])
+    over = {"round": st.round - 1, "result": {"text": "India won by 4 runs"}, "innings": []}
+    over["innings"] = [{"battingTeam": c, "runs": 150 - n, "wickets": 5 + n} for n, c in enumerate(("IND", "AUS"))]
+    said = "Previous match: India won by 4 runs. India made 150/5 and Australia made 149/6."
+    assert facts.build(st, over)["previous_match"] == said
+    assert "previous_match" not in facts.build(st) and "previous_match" not in facts.build(
+        st, over | {"round": st.round}
+    )

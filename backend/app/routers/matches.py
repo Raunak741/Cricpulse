@@ -243,7 +243,8 @@ async def leaderboard(
     rows = await predictions.leaderboard(r.id, game=game, round_no=round_no, room_id=room_id, limit=limit)
     me = next((x for x in rows if user and x["userId"] == user.id), None)
     if user and not me:
-        me = next(iter(await predictions.leaderboard(r.id, game=game, round_no=round_no, user_id=user.id)), None)
+        own = await predictions.leaderboard(r.id, game=game, round_no=round_no, room_id=room_id, user_id=user.id)
+        me = next(iter(own), None)
     return {"leaderboard": rows, "me": me, "model": r.state.model_record()}
 
 

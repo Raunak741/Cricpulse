@@ -126,6 +126,44 @@ def test_ball_calls_score_apart_from_overs(server, match):
     match.bowl("4")
     me = f.http.get(M + "/predictions/me").json()
     assert me["callStanding"]["points"] == 35 and me["standing"] is None
+    assert f.http.post(M + "/ball-calls", json={"outcome": "wicket"}).status_code == 201
+    match.bowl("0")
+    row = f.http.get(M + "/predictions/me").json()["callStanding"]
+    assert [row[k] for k in ("points", "played", "correct", "accuracy", "streak")] == [35, 2, 1, 50, 0]
+
+
+def test_a_room_has_a_board_of_its_own(server, match):
+    """Ann and Ben share a room, Cat is in another one."""
+    ann, ben, cat = (Fan(server.url, n) for n in ("Ann", "Ben", "Cat"))
+    code = ann.http.post("/api/rooms", json={"name": "Two of us"}).json()["room"]["code"]
+    assert ben.http.post("/api/rooms/join", json={"code": code}).status_code == 200
+    assert cat.http.post("/api/rooms", json={"name": "Elsewhere"}).status_code == 201
+    match.finish_over()
+    for picks in (("6-10", "0-5", "0-5"), ("0-5", "11+", "0-5")):  # and no over brings a run
+        over = match.state()["openPrediction"]["over"]
+        assert [predict(f, over, pick).status_code for f, pick in zip((ann, ben, cat), picks, strict=True)] == [201] * 3
+        match.bowl("0")
+        match.finish_over("0")
+
+    def board(fan, query=""):
+        return fan.http.get(M + "/leaderboard" + query).json()
+
+    def told(rows):
+        return {r["name"]: [r[k] for k in ("points", "played", "correct", "accuracy", "streak")] for r in rows}
+
+    room = board(ann, f"?room={code}")["leaderboard"]
+    assert told(room) == {"Ann": [13, 2, 1, 50, 1], "Ben": [10, 2, 1, 50, 0]} and [r["rank"] for r in room] == [1, 2]
+    everyone = board(cat)["leaderboard"]
+    assert told(everyone)["Cat"] == [20, 2, 2, 100, 2] and {"Ann", "Ben"} < told(everyone).keys()
+    cut = board(ben, f"?room={code}&limit=1")
+    assert told(cut["leaderboard"]).keys() == {"Ann"} and cut["me"]["rank"] == 2, (
+        "the place in the room, not in the world"
+    )
+
+    assert {"Ann", "Ben", "Cat"} <= told(board(ann, "?scope=round")["leaderboard"]).keys()
+    match.do(action="restart")
+    time.sleep(1)
+    assert board(ann, "?scope=round")["leaderboard"] == [] and "Ann" in told(board(ann)["leaderboard"])
 
 
 def test_a_fan_is_compared_with_the_model_on_the_overs_both_played(server, match):
