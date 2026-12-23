@@ -1,4 +1,5 @@
 """Prediction rules, driven ball by ball: the admin pauses the match and bowls each delivery."""
+
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -94,6 +95,7 @@ def test_no_prediction_lands_after_the_ball_that_locks_it(server, match):
         go.wait()
         time.sleep(delay)
         results.append(predict(f, over, "0-5").status_code)
+
     threads = [threading.Thread(target=tap, args=(f, i * 0.004)) for i, f in enumerate(fans)]
     for t in threads:
         t.start()
@@ -148,4 +150,6 @@ def test_a_fan_is_compared_with_the_model_on_the_overs_both_played(server, match
         assert r["versus"] == {"overs": 1, "you": mine, "model": worth[first["model"]]}
     after = match.admin.get(M + "/leaderboard").json()["model"]
     assert after["played"] == before["played"] + 1 and after["points"] == before["points"] + worth[first["model"]]
-    assert "The model" not in {r["name"] for r in match.admin.get(M + "/leaderboard").json()["leaderboard"]}, "the table is for people"
+    assert "The model" not in {r["name"] for r in match.admin.get(M + "/leaderboard").json()["leaderboard"]}, (
+        "the table is for people"
+    )

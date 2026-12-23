@@ -1,4 +1,5 @@
 """Wicket alerts through the browser's push service. They reach a phone with the app closed."""
+
 from __future__ import annotations
 
 import asyncio
@@ -24,7 +25,13 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("cricpulse.push")
 # The endpoint comes from the browser, so it is only ever called if it is a real push service.
-PUSH_HOSTS = ("fcm.googleapis.com", "updates.push.services.mozilla.com", "push.services.mozilla.com", "web.push.apple.com", "notify.windows.com")
+PUSH_HOSTS = (
+    "fcm.googleapis.com",
+    "updates.push.services.mozilla.com",
+    "push.services.mozilla.com",
+    "web.push.apple.com",
+    "notify.windows.com",
+)
 _gate = asyncio.Semaphore(20)
 _private = ""
 public_key = ""
@@ -33,7 +40,11 @@ public_key = ""
 def allowed_endpoint(url: str) -> bool:
     try:
         u = urlsplit(url)
-        return u.scheme == "https" and u.port in (None, 443) and any(u.hostname == h or (u.hostname or "").endswith("." + h) for h in PUSH_HOSTS)
+        return (
+            u.scheme == "https"
+            and u.port in (None, 443)
+            and any(u.hostname == h or (u.hostname or "").endswith("." + h) for h in PUSH_HOSTS)
+        )
     except ValueError:
         return False
 
@@ -60,13 +71,23 @@ async def setup() -> None:
                 row = await s.get(Kv, "vapid_private_key")
         _private = row.value
     number = int.from_bytes(base64.urlsafe_b64decode(_private + "=" * (-len(_private) % 4)), "big")
-    public_key = _b64(ec.derive_private_key(number, ec.SECP256R1()).public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint))
+    public_key = _b64(
+        ec.derive_private_key(number, ec.SECP256R1())
+        .public_key()
+        .public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
+    )
 
 
 def _deliver(sub: PushSub, body: str) -> int:
     try:
-        webpush({"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh, "auth": sub.auth}}, body,
-                vapid_private_key=_private, vapid_claims={"sub": settings.vapid_subject}, ttl=60, timeout=8)
+        webpush(
+            {"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh, "auth": sub.auth}},
+            body,
+            vapid_private_key=_private,
+            vapid_claims={"sub": settings.vapid_subject},
+            ttl=60,
+            timeout=8,
+        )
         return 201
     except WebPushException as e:
         return e.response.status_code if e.response is not None else 0
@@ -84,12 +105,21 @@ async def _send(sub: PushSub, body: str) -> None:
 async def on_ball(runner: Runner, ball: Ball) -> None:
     if ball["isWicket"]:
         async with Session() as s:
-            subs = (await s.execute(select(PushSub).where(PushSub.match_id == runner.id, PushSub.round == ball["round"]))).scalars().all()
+            subs = (
+                (await s.execute(select(PushSub).where(PushSub.match_id == runner.id, PushSub.round == ball["round"])))
+                .scalars()
+                .all()
+            )
         if subs:
             w, sc = ball["wicket"], ball["score"]
-            body = json.dumps({"title": f"Wicket! {w['player']} {w['runs']} ({w['balls']})",
-                               "body": f"{w['how']}. {TEAMS[ball['battingTeam']].name} {sc['runs']}/{sc['wickets']} after {sc['overs']} overs.",
-                               "tag": f"{runner.id}-wicket", "url": f"/?match={runner.id}"})
+            body = json.dumps(
+                {
+                    "title": f"Wicket! {w['player']} {w['runs']} ({w['balls']})",
+                    "body": f"{w['how']}. {TEAMS[ball['battingTeam']].name} {sc['runs']}/{sc['wickets']} after {sc['overs']} overs.",
+                    "tag": f"{runner.id}-wicket",
+                    "url": f"/?match={runner.id}",
+                }
+            )
             await asyncio.gather(*(_send(x, body) for x in subs))
     if ball["matchEnd"]:
         async with WriteSession() as s:

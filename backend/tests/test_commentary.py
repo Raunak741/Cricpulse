@@ -1,4 +1,5 @@
 """Every ball gets an AI line, also when the AI is having a bad day."""
+
 import asyncio
 import json
 import random
@@ -17,9 +18,14 @@ from app.services.llm import LLM, Endpoint
 
 class Clock:
     """Time that passes only when told to."""
+
     def __init__(self, monkeypatch):
         self.now = 1000.0
-        monkeypatch.setattr(commentary, "time", type("T", (), {"monotonic": staticmethod(lambda: self.now), "time": staticmethod(lambda: self.now)}))
+        monkeypatch.setattr(
+            commentary,
+            "time",
+            type("T", (), {"monotonic": staticmethod(lambda: self.now), "time": staticmethod(lambda: self.now)}),
+        )
 
 
 @pytest.fixture
@@ -29,10 +35,12 @@ def desk(monkeypatch):
 
     async def store(self, rows):
         stored.update({r["seq"]: r["text"] for r in rows})
+
     monkeypatch.setattr(commentary.Commentator, "_store", store)
 
     async def take():
         return True
+
     allowance = type("A", (), {"take": staticmethod(take)})()
     monkeypatch.setattr(commentary, "allowance", allowance)
     llm = LLM()
@@ -41,10 +49,20 @@ def desk(monkeypatch):
 
     def run(reply, watching=lambda n: True, seed=5):
         async def handler(req):
-            model, balls = req.url.path.split("/")[-1].split(":")[0], json.loads(json.loads(req.content)["contents"][0]["parts"][0]["text"])["balls"]
+            model, balls = (
+                req.url.path.split("/")[-1].split(":")[0],
+                json.loads(json.loads(req.content)["contents"][0]["parts"][0]["text"])["balls"],
+            )
             asked.append((model, clock.now, len(balls)))
             out = reply(len(asked), model, balls)
-            return out if isinstance(out, httpx.Response) else httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps({"lines": out})}]}}]})
+            return (
+                out
+                if isinstance(out, httpx.Response)
+                else httpx.Response(
+                    200, json={"candidates": [{"content": {"parts": [{"text": json.dumps({"lines": out})}]}}]}
+                )
+            )
+
         llm.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
         async def go():
@@ -57,19 +75,26 @@ def desk(monkeypatch):
                 n += 1
                 monkeypatch.setattr(commentary, "watched", lambda _, n=n: watching(n))
                 for e in (*llm.bulk, *llm.loan):
-                    e.closed_until = min(e.closed_until, 0) if e.closed_until < 1e8 else e.closed_until  # rests are over by the next ball, unless for good
+                    e.closed_until = (
+                        min(e.closed_until, 0) if e.closed_until < 1e8 else e.closed_until
+                    )  # rests are over by the next ball, unless for good
                 await desk.add(None, b)
                 await desk.quick()
                 await desk.steady()
                 stored.when = {seq: clock.now for seq in stored.keys() - stored.when.keys()} | stored.when
                 clock.now += 2.5
             return [b["seq"] for b in st.balls]
+
         return asyncio.run(go())
+
     return type("Desk", (), {"run": staticmethod(run), "stored": stored, "asked": asked, "llm": llm})
 
 
 def fine(_, __, balls):
-    return [{"seq": b["seq"], "text": f"{b['bowler']} likes the look of that, and {b['batter']} has some thinking to do."} for b in balls]
+    return [
+        {"seq": b["seq"], "text": f"{b['bowler']} likes the look of that, and {b['batter']} has some thinking to do."}
+        for b in balls
+    ]
 
 
 def test_an_audience_gets_its_lines_while_the_balls_are_fresh(desk):
@@ -78,11 +103,18 @@ def test_an_audience_gets_its_lines_while_the_balls_are_fresh(desk):
     assert set(seqs[:-6]) <= set(desk.stored), "only the last few are still waiting for the next call"
     waited = [desk.stored.when[s] - (1000 + 2.5 * n) for n, s in enumerate(seqs) if s in desk.stored]
     assert max(waited) <= 10 and sum(waited) / len(waited) < 5
-    assert {m for m, *_ in desk.asked} == {"small-lite"} and len(desk.asked) <= len(seqs) / 3, "few calls: they are counted by the day"
+    assert {m for m, *_ in desk.asked} == {"small-lite"} and len(desk.asked) <= len(seqs) / 3, (
+        "few calls: they are counted by the day"
+    )
 
 
 def test_the_slow_model_does_what_the_checks_refused_from_the_quick_one(desk):
-    seqs = desk.run(lambda n, model, balls: [r if model == "gemma" or r["seq"] % 3 else r | {"text": "Kohli would be proud."} for r in fine(n, model, balls)])
+    seqs = desk.run(
+        lambda n, model, balls: [
+            r if model == "gemma" or r["seq"] % 3 else r | {"text": "Kohli would be proud."}
+            for r in fine(n, model, balls)
+        ]
+    )
     slow = [n for model, _, n in desk.asked if model == "gemma"]
     assert set(seqs[:-12]) <= set(desk.stored) and sum(slow) < len(seqs) * 0.45
 
@@ -92,8 +124,10 @@ def test_without_the_quick_models_the_slow_one_does_every_ball(desk, why, monkey
     if why == "used up":
         desk.llm.loan = []
     else:
+
         async def no():
             return False
+
         monkeypatch.setattr(commentary, "allowance", type("A", (), {"take": staticmethod(no)})())
     seqs = desk.run(fine)
     assert set(seqs[:-6]) <= set(desk.stored) and {m for m, *_ in desk.asked} == {"gemma"}
@@ -108,6 +142,7 @@ def test_half_the_calls_fail_and_still_no_ball_goes_without(desk):
         if rng.random() < 0.5:
             return httpx.Response(503)
         return [r for r in fine(n, model, balls) if rng.random() < 0.8]
+
     seqs = desk.run(flaky)
     covered = sum(s in desk.stored for s in seqs[:-20]) / len(seqs[:-20])
     assert covered > 0.97, f"{covered:.0%}"
@@ -116,6 +151,7 @@ def test_half_the_calls_fail_and_still_no_ball_goes_without(desk):
 def test_made_up_lines_are_tried_again_and_then_left_plain(desk):
     def liar(n, _, balls):
         return [{"seq": b["seq"], "text": "Kohli smashes it 110 metres!"} for b in balls]
+
     desk.run(liar)
     assert desk.stored == {}
     assert sum(n for *_, n in desk.asked) < 1300, "five tries a ball, not for ever"
@@ -124,9 +160,24 @@ def test_made_up_lines_are_tried_again_and_then_left_plain(desk):
 def test_the_log_says_who_wrote_what_and_why_a_line_was_refused(desk, caplog):
     """Without this, nobody noticed for hours that one model wrote a quarter of its lines wrong."""
     caplog.set_level("INFO", "cricpulse.commentary")
-    desk.run(lambda n, model, balls: [{"seq": b["seq"], "text": f"{b['bowler']} smashes that one away, and the crowd can relax." if b["seq"] % 2 else f"{b['bowler']} nudges it away."} for b in balls])
+    desk.run(
+        lambda n, model, balls: [
+            {
+                "seq": b["seq"],
+                "text": f"{b['bowler']} smashes that one away, and the crowd can relax."
+                if b["seq"] % 2
+                else f"{b['bowler']} nudges it away.",
+            }
+            for b in balls
+        ]
+    )
     said = caplog.text
-    assert "refused, the bowler did not bat" in said and "refused, nobody said anything about 'crowd'" in said and "refused" in said.split("lines by small-lite: ")[1].split("\n")[0] and "lines by gemma: " in said
+    assert (
+        "refused, the bowler did not bat" in said
+        and "refused, nobody said anything about 'crowd'" in said
+        and "refused" in said.split("lines by small-lite: ")[1].split("\n")[0]
+        and "lines by gemma: " in said
+    )
     assert desk.stored == {}
 
 
@@ -136,6 +187,7 @@ def test_a_line_that_only_repeats_the_ball_gets_two_more_chances(desk):
     def dull(n, _, balls):
         simple.extend(b["seq"] for b in balls if b.get("tone") == "simple")
         return [{"seq": b["seq"], "text": f"That ball goes from {b['bowler']} to {b['batter']}."} for b in balls]
+
     seqs = desk.run(dull)
     assert sum(n for *_, n in desk.asked) > 2 * len(seqs), "a better line is asked for, twice"
     assert len(simple) == len(set(simple)) > 200, "then a plain one, and that is taken"
@@ -158,7 +210,10 @@ def test_when_the_bulk_model_is_down_an_audience_still_gets_ai_lines_from_the_ot
 
 
 def test_an_outage_of_five_minutes_costs_no_ball_its_line(desk):
-    seqs = desk.run(lambda n, model, balls: httpx.Response(503) if 20 < balls[-1]["seq"] <= 140 else fine(n, model, balls), watching=lambda n: False)
+    seqs = desk.run(
+        lambda n, model, balls: httpx.Response(503) if 20 < balls[-1]["seq"] <= 140 else fine(n, model, balls),
+        watching=lambda n: False,
+    )
     assert sum(s in desk.stored for s in seqs[:-20]) / len(seqs[:-20]) > 0.98
 
 
@@ -171,6 +226,7 @@ def test_a_tab_in_the_background_is_a_viewer_but_no_audience(monkeypatch):
     """The AI's quick calls are few a day, and a forgotten tab would use them all."""
     from app.hub import Client, Hub, MatchLog
     from app.services import presence
+
     hub, clock = Hub(), type("T", (), {"monotonic": staticmethod(lambda: 500.0)})
     monkeypatch.setattr(presence, "hub", hub)
     monkeypatch.setattr(presence, "time", clock)
@@ -190,7 +246,16 @@ def test_a_tab_in_the_background_is_a_viewer_but_no_audience(monkeypatch):
 def test_the_server_hears_whether_a_fan_is_looking():
     from app.hub import Client, MatchLog
     from app.routers import ws
-    said = iter(['{"type":"look","on":false}', '{"type":"look","on":true}', '{"type":"look","on":false}', '{"type":"look"}', None])
+
+    said = iter(
+        [
+            '{"type":"look","on":false}',
+            '{"type":"look","on":true}',
+            '{"type":"look","on":false}',
+            '{"type":"look"}',
+            None,
+        ]
+    )
     fan, seen = Client(None, MatchLog(), 0), []
 
     class Socket:
@@ -198,6 +263,7 @@ def test_the_server_hears_whether_a_fan_is_looking():
             seen.append(fan.looking)
             text = next(said)
             return {"type": "websocket.receive", "text": text} if text else {"type": "websocket.disconnect"}
+
     asyncio.run(ws._read(Socket(), fan))
     assert seen == [True, False, True, False, True]
 
@@ -212,6 +278,7 @@ def database(tmp_path, monkeypatch):
     async def create():
         async with engine.begin() as c:
             await c.run_sync(Base.metadata.create_all)
+
     return create
 
 
@@ -224,12 +291,24 @@ def test_balls_that_were_waiting_when_the_server_stopped_still_get_their_line(da
         first = st.balls[0]["seq"]
         async with commentary.WriteSession() as s:
             for b in st.balls:
-                s.add(BallRow(match_id="demo", seq=b["seq"], round=b["round"], innings=1, over=b["over"], payload="{}", commentary="x", commentary_source="ai" if b["seq"] < first + 41 or b["seq"] == first + 50 else "rules"))
+                s.add(
+                    BallRow(
+                        match_id="demo",
+                        seq=b["seq"],
+                        round=b["round"],
+                        innings=1,
+                        over=b["over"],
+                        payload="{}",
+                        commentary="x",
+                        commentary_source="ai" if b["seq"] < first + 41 or b["seq"] == first + 50 else "rules",
+                    )
+                )
             await s.commit()
         desk = commentary.Commentator(type("R", (), {"id": "demo", "state": st})())
         await desk.add(None, st.balls[-1])  # the first ball after the restart
         await desk._resume()
         return [s - first for s in desk.waiting]
+
     assert asyncio.run(go()) == [*range(41, 50), *range(51, 60)]
 
 
@@ -246,18 +325,32 @@ def test_the_allowance_survives_a_restart(database, monkeypatch):
         second = await b.take()
         clock.now += 2
         return first, second, [await b.take() for _ in range(3)]
+
     assert asyncio.run(go()) == ([True, True, True, False, False], False, [True, True, False])
 
 
 def test_the_innings_card_goes_out_at_once_and_the_ai_version_replaces_it(database, monkeypatch):
-    replies = iter([None, {"headline": "Whitmore made 99", "highlights": ["bogus"]}, {"headline": "A chase to remember for both sides", "highlights": ["top_scorer:AUS", "turning_point", "boundaries:AUS"]}])
+    replies = iter(
+        [
+            None,
+            {"headline": "Whitmore made 99", "highlights": ["bogus"]},
+            {
+                "headline": "A chase to remember for both sides",
+                "highlights": ["top_scorer:AUS", "turning_point", "boundaries:AUS"],
+            },
+        ]
+    )
     asked, out = [], []
 
     async def ask_json(system, data, *, use, **_):
         asked.append(use[0].model)
         return next(replies)
+
     llm = LLM()
-    llm.story, llm.bulk = [Endpoint("gemini", "k", "writer", refused=True, closed_until=1e12)], [Endpoint("gemini", "k", "gemma")]
+    llm.story, llm.bulk = (
+        [Endpoint("gemini", "k", "writer", refused=True, closed_until=1e12)],
+        [Endpoint("gemini", "k", "gemma")],
+    )
     monkeypatch.setattr(llm, "ask_json", ask_json)
     monkeypatch.setattr(commentary, "llm", llm)
     monkeypatch.setattr(commentary, "watched", lambda _: True)
@@ -271,7 +364,11 @@ def test_the_innings_card_goes_out_at_once_and_the_ai_version_replaces_it(databa
 
         async def publish(m):
             out.append(m["summary"])
+
         await commentary.summarise(type("R", (), {"id": "demo", "state": st, "publish": staticmethod(publish)})(), b)
+
     asyncio.run(go())
-    assert [(s["source"], len(s["highlights"])) for s in out] == [("rules", 3), ("ai", 3)] and out[1]["headline"] == "A chase to remember for both sides"
+    assert [(s["source"], len(s["highlights"])) for s in out] == [("rules", 3), ("ai", 3)] and out[1][
+        "headline"
+    ] == "A chase to remember for both sides"
     assert asked == ["gemma"] * 3, "the best writers are used up, so the one for commentary is asked"

@@ -1,4 +1,5 @@
 """Whole simulated matches with the server's own scorecards, for scorecard.test.ts to compare with."""
+
 import json
 import random
 import sys
@@ -18,7 +19,17 @@ for n, stop in enumerate([400, 400, 400, 77, 150]):
         st, _ = st.play(next_delivery(st, rng), at=0)
         opens.append(st.open_over())
     keep = lambda b: {k: v for k, v in b.items() if k not in ("text", "at", "win")}
-    out.append({"balls": [keep(b) for b in st.balls], "open": opens, "innings": [innings_card(i) for i in st.innings],
-                "names": {p.id: p.name for t in TEAMS.values() for p in t.players}})
+    out.append(
+        {
+            "balls": [keep(b) for b in st.balls],
+            "open": opens,
+            "innings": [innings_card(i) for i in st.innings],
+            "names": {p.id: p.name for t in TEAMS.values() for p in t.players},
+        }
+    )
 B = ("0-5", "6-10", "11+")
-json.dump({"matches": out, "points": [[a, b, points_for(a, b)] for a in B for b in B]}, open(Path(__file__).with_name("fixture.json"), "w"), separators=(",", ":"))
+json.dump(
+    {"matches": out, "points": [[a, b, points_for(a, b)] for a in B for b in B]},
+    open(Path(__file__).with_name("fixture.json"), "w"),
+    separators=(",", ":"),
+)

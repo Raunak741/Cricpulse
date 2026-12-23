@@ -3,6 +3,7 @@
 The words come from data/commentary_templates.json. This file works out what happened and what it
 means, and picks words that are true for this ball. See docs/COMMENTARY.md.
 """
+
 from __future__ import annotations
 
 import json
@@ -19,29 +20,168 @@ from ..cricket.squads import TEAMS
 BANK_FILE = Path(__file__).resolve().parents[1] / "data" / "commentary_templates.json"
 
 # If a name is missing there is still something true to say. A missing number has no stand-in: its templates are skipped.
-NAMES = {"batter": "the batter", "non_striker": "the non-striker", "bowler": "the bowler", "out": "the batter", "fielder": "the fielder",
-         "team": "the batting side", "bowling_team": "the fielding side", "winner": "the winners", "loser": "the losers"}
-NUMBERS = {"runs", "extras", "batter_runs", "batter_balls", "batter_score", "team_score", "overs", "over_runs", "over_text", "target", "runs_needed", "balls_left",
-           "runs_needed_text", "balls_left_text", "out_runs", "out_balls", "out_score", "bowler_figures", "partnership_runs", "streak", "collapse_wickets",
-           "collapse_balls", "result", "margin"}
-SHOTS = {"defended", "pushed", "beaten", "blocked", "cut", "yorker", "worked", "nudged", "driven", "dabbed", "tucked", "clipped", "placed", "pulled", "guided",
-         "flicked", "glanced", "lofted", "edged", "launched", "lifted", "swept", "slogged", "upper-cut", "straight"}
-TAGS = SHOTS | {"any", "played", "mid_over", "over_end", "strike_changes", "keeps_strike", "powerplay", "death", "chase", "chase_hard", "chase_easy", "new_batter", "slow_start",
-                "numbers", "to_the_rope", "boundary", "clean", "runs", "dot", "wicket", "one_hit", "chased_early", "chased_last_ball", "defended_total"}
+NAMES = {
+    "batter": "the batter",
+    "non_striker": "the non-striker",
+    "bowler": "the bowler",
+    "out": "the batter",
+    "fielder": "the fielder",
+    "team": "the batting side",
+    "bowling_team": "the fielding side",
+    "winner": "the winners",
+    "loser": "the losers",
+}
+NUMBERS = {
+    "runs",
+    "extras",
+    "batter_runs",
+    "batter_balls",
+    "batter_score",
+    "team_score",
+    "overs",
+    "over_runs",
+    "over_text",
+    "target",
+    "runs_needed",
+    "balls_left",
+    "runs_needed_text",
+    "balls_left_text",
+    "out_runs",
+    "out_balls",
+    "out_score",
+    "bowler_figures",
+    "partnership_runs",
+    "streak",
+    "collapse_wickets",
+    "collapse_balls",
+    "result",
+    "margin",
+}
+SHOTS = {
+    "defended",
+    "pushed",
+    "beaten",
+    "blocked",
+    "cut",
+    "yorker",
+    "worked",
+    "nudged",
+    "driven",
+    "dabbed",
+    "tucked",
+    "clipped",
+    "placed",
+    "pulled",
+    "guided",
+    "flicked",
+    "glanced",
+    "lofted",
+    "edged",
+    "launched",
+    "lifted",
+    "swept",
+    "slogged",
+    "upper-cut",
+    "straight",
+}
+TAGS = SHOTS | {
+    "any",
+    "played",
+    "mid_over",
+    "over_end",
+    "strike_changes",
+    "keeps_strike",
+    "powerplay",
+    "death",
+    "chase",
+    "chase_hard",
+    "chase_easy",
+    "new_batter",
+    "slow_start",
+    "numbers",
+    "to_the_rope",
+    "boundary",
+    "clean",
+    "runs",
+    "dot",
+    "wicket",
+    "one_hit",
+    "chased_early",
+    "chased_last_ball",
+    "defended_total",
+}
 
 # What a ball can mean besides what happened on it, most important first. A line has room for two of these...
-MILESTONES = ("match_won", "match_tied", "hat_trick_completed", "batter_200", "batter_150", "batter_100", "bowler_5w", "all_out", "innings_break", "batter_50", "bowler_4w",
-              "hat_trick_ball", "diamond_duck", "golden_duck", "collapse", "bowler_3w", "wicket_maiden", "maiden_over", "partnership_150", "partnership_100", "partnership_50",
-              "partnership_broken", "set_batter_out", "duck", "team_250", "team_200", "team_150", "team_100", "team_50", "hat_trick_missed", "innings_start", "chase_start")
+MILESTONES = (
+    "match_won",
+    "match_tied",
+    "hat_trick_completed",
+    "batter_200",
+    "batter_150",
+    "batter_100",
+    "bowler_5w",
+    "all_out",
+    "innings_break",
+    "batter_50",
+    "bowler_4w",
+    "hat_trick_ball",
+    "diamond_duck",
+    "golden_duck",
+    "collapse",
+    "bowler_3w",
+    "wicket_maiden",
+    "maiden_over",
+    "partnership_150",
+    "partnership_100",
+    "partnership_50",
+    "partnership_broken",
+    "set_batter_out",
+    "duck",
+    "team_250",
+    "team_200",
+    "team_150",
+    "team_100",
+    "team_50",
+    "hat_trick_missed",
+    "innings_start",
+    "chase_start",
+)
 # ...or, if there is none, for one of these.
-OVERLAYS = ("super_over_ball", "close_finish_under_10_runs", "free_hit_outcome", "death_over_yorker", "big_over", "boundary_streak", "chase_equation", "tidy_over",
-            "dot_streak", "off_the_mark", "powerplay_boundary")
-RARE = {"batter_100", "batter_150", "batter_200", "big_over", "collapse", "hat_trick_ball", "hat_trick_completed", "bowler_5w"}  # worth an AI's thought
-WICKETS = {"bowled": "bowled", "caught": "caught", "lbw": "lbw", "run out": "run_out", "stumped": "stumped", "hit wicket": "hit_wicket"}
+OVERLAYS = (
+    "super_over_ball",
+    "close_finish_under_10_runs",
+    "free_hit_outcome",
+    "death_over_yorker",
+    "big_over",
+    "boundary_streak",
+    "chase_equation",
+    "tidy_over",
+    "dot_streak",
+    "off_the_mark",
+    "powerplay_boundary",
+)
+RARE = {
+    "batter_100",
+    "batter_150",
+    "batter_200",
+    "big_over",
+    "collapse",
+    "hat_trick_ball",
+    "hat_trick_completed",
+    "bowler_5w",
+}  # worth an AI's thought
+WICKETS = {
+    "bowled": "bowled",
+    "caught": "caught",
+    "lbw": "lbw",
+    "run out": "run_out",
+    "stumped": "stumped",
+    "hit wicket": "hit_wicket",
+}
 
 FIELD, DIGITS = re.compile(r"{(\w+)}"), re.compile(r"\d+")
-LONGEST = 180   # characters, the same as for the AI's lines
-COOLDOWN = 3    # the last few templates of a match are never used, whatever else there is to choose from
+LONGEST = 180  # characters, the same as for the AI's lines
+COOLDOWN = 3  # the last few templates of a match are never used, whatever else there is to choose from
 REMEMBER = 200  # lines kept per match, so that the AI's version can keep the milestone
 
 
@@ -56,16 +196,17 @@ class Template:
 @dataclass(frozen=True)
 class Line:
     text: str
-    event: str                      # which event the first part is about: "4", "bowled", "wide"...
-    moments: tuple[str, ...]        # milestones and overlays it mentions
-    templates: tuple[str, ...]      # ids of the templates used
-    milestone: str                  # the part about milestones, "" if none
-    requires_ai_insight: bool       # rare enough to be worth an AI's thought
+    event: str  # which event the first part is about: "4", "bowled", "wide"...
+    moments: tuple[str, ...]  # milestones and overlays it mentions
+    templates: tuple[str, ...]  # ids of the templates used
+    milestone: str  # the part about milestones, "" if none
+    requires_ai_insight: bool  # rare enough to be worth an AI's thought
 
 
 @dataclass
 class Reading:
     """What there is to say about a ball."""
+
     values: dict[str, str]
     tags: set[str]
     event: str
@@ -100,7 +241,11 @@ def innings_so_far(ball: Ball, history: list[Ball]) -> list[Ball]:
         balls.append(b)
     balls.reverse()
     s, opening = balls[0].get("score") or {}, balls[0]
-    whole = (s.get("runs"), s.get("balls"), s.get("wickets")) == (opening.get("runs"), int(opening.get("isLegal", True)), int(opening.get("isWicket", False)))
+    whole = (s.get("runs"), s.get("balls"), s.get("wickets")) == (
+        opening.get("runs"),
+        int(opening.get("isLegal", True)),
+        int(opening.get("isWicket", False)),
+    )
     return balls if whole else []
 
 
@@ -131,7 +276,11 @@ def _event(b: Ball) -> str:
     runs, extra, w = b.get("batRuns", b.get("runs", 0)), b.get("extraType"), b.get("wicket")
     if b.get("isWicket") or w:
         w = w or {}
-        kind, fielder, team = WICKETS.get(w.get("kind"), "other_wicket"), w.get("fielder"), TEAMS.get(b.get("bowlingTeam"))
+        kind, fielder, team = (
+            WICKETS.get(w.get("kind"), "other_wicket"),
+            w.get("fielder"),
+            TEAMS.get(b.get("bowlingTeam")),
+        )
         if kind == "caught" and fielder:
             if fielder == b.get("bowler"):
                 return "caught_and_bowled"
@@ -155,7 +304,9 @@ def read(b: Ball, history: list[Ball]) -> Reading:
     """Everything there is to say about a ball. Any part of it may be missing: then less is said, and never something wrong."""
     values, tags = _values(b), _tags(b)
     found = _on_the_ball(b, tags) | _in_the_match(b)
-    insight = bool(b.get("inningsEnd") or found & RARE) or (bool(b.get("overEnd")) and _chasing(b) and b["score"]["ballsLeft"] <= 12)
+    insight = bool(b.get("inningsEnd") or found & RARE) or (
+        bool(b.get("overEnd")) and _chasing(b) and b["score"]["ballsLeft"] <= 12
+    )
     if balls := innings_so_far(b, history):
         for look in (_spell, _stand, _streaks):
             more, figures = look(b, balls)
@@ -164,7 +315,14 @@ def read(b: Ball, history: list[Ball]) -> Reading:
         insight = insight or bool(found & RARE) or _swing(balls) >= 15
     if "hat_trick_completed" in found:
         found.discard("collapse")  # the same three wickets
-    return Reading({k: str(v) for k, v in values.items() if v is not None}, tags, _event(b), [m for m in MILESTONES if m in found], [o for o in OVERLAYS if o in found], insight)
+    return Reading(
+        {k: str(v) for k, v in values.items() if v is not None},
+        tags,
+        _event(b),
+        [m for m in MILESTONES if m in found],
+        [o for o in OVERLAYS if o in found],
+        insight,
+    )
 
 
 def _chasing(b: Ball) -> bool:
@@ -179,12 +337,25 @@ def _off_the_bat(b: Ball) -> int:
 def _values(b: Ball) -> dict[str, Any]:
     """What the placeholders of a template stand for. None: unknown."""
     s, w, result, bat = b.get("score") or {}, b.get("wicket") or {}, b.get("result") or {}, b.get("batterScore") or {}
-    teams = {side: TEAMS[b[key]].name for side, key in (("team", "battingTeam"), ("bowling_team", "bowlingTeam")) if b.get(key) in TEAMS}
+    teams = {
+        side: TEAMS[b[key]].name
+        for side, key in (("team", "battingTeam"), ("bowling_team", "bowlingTeam"))
+        if b.get(key) in TEAMS
+    }
     values: dict[str, Any] = {
-        "batter": _last_name(b.get("batter")), "non_striker": _last_name(b.get("nonStriker")), "bowler": _last_name(b.get("bowler")), **teams,
-        "runs": b.get("runs", 0), "extras": b.get("extras"), "over_runs": b.get("overRuns"), "over_text": plural(b["overRuns"]) if "overRuns" in b else None,
-        "batter_runs": bat.get("runs"), "batter_balls": bat.get("balls"), "batter_score": f"{bat['runs']} ({bat['balls']})" if bat else None,
-        "team_score": f"{s['runs']}/{s['wickets']}" if s else None, "overs": s.get("overs"),
+        "batter": _last_name(b.get("batter")),
+        "non_striker": _last_name(b.get("nonStriker")),
+        "bowler": _last_name(b.get("bowler")),
+        **teams,
+        "runs": b.get("runs", 0),
+        "extras": b.get("extras"),
+        "over_runs": b.get("overRuns"),
+        "over_text": plural(b["overRuns"]) if "overRuns" in b else None,
+        "batter_runs": bat.get("runs"),
+        "batter_balls": bat.get("balls"),
+        "batter_score": f"{bat['runs']} ({bat['balls']})" if bat else None,
+        "team_score": f"{s['runs']}/{s['wickets']}" if s else None,
+        "overs": s.get("overs"),
         "target": s.get("target") or (s["runs"] + 1 if s and b.get("inningsEnd") and b.get("innings") == 1 else None),
     }
     if b.get("isWicket"):
@@ -196,34 +367,83 @@ def _values(b: Ball) -> dict[str, Any]:
     if need := s.get("need"):
         values |= {"runs_needed": need, "runs_needed_text": plural(need)}
     if (winner := result.get("winner")) in TEAMS:
-        values |= {"result": result["text"], "margin": result["text"].split(" won by ")[-1], "winner": TEAMS[winner].name,
-                   "loser": next((n for n in teams.values() if n != TEAMS[winner].name), None)}
+        values |= {
+            "result": result["text"],
+            "margin": result["text"].split(" won by ")[-1],
+            "winner": TEAMS[winner].name,
+            "loser": next((n for n in teams.values() if n != TEAMS[winner].name), None),
+        }
     return values
 
 
 def _tags(b: Ball) -> set[str]:
     """Which groups of templates fit this ball."""
     s, bat = b.get("score") or {}, b.get("batterScore") or {}
-    runs, over, need, left, rate = b.get("runs", 0), b.get("over", 0), s.get("need"), s.get("ballsLeft"), s.get("requiredRate") or 0
-    extra, wicket, ended, over_end = b.get("extraType"), bool(b.get("isWicket")), bool(b.get("inningsEnd")), bool(b.get("overEnd"))
+    runs, over, need, left, rate = (
+        b.get("runs", 0),
+        b.get("over", 0),
+        s.get("need"),
+        s.get("ballsLeft"),
+        s.get("requiredRate") or 0,
+    )
+    extra, wicket, ended, over_end = (
+        b.get("extraType"),
+        bool(b.get("isWicket")),
+        bool(b.get("inningsEnd")),
+        bool(b.get("overEnd")),
+    )
     chasing, boundary, facing = _chasing(b), _off_the_bat(b) in (4, 6), (b.get("next") or {}).get("strikerId")
     where = b.get("text", "").partition(",")[2]
     shots = {t for t in SHOTS if re.search(rf"\b{t}\b", where)} if not wicket and not extra else set()
-    return {"any", "numbers"} | shots | {tag for tag, fits in {
-        "played": shots & {"defended", "pushed", "cut"}, "mid_over": not over_end, "over_end": over_end,
-        "strike_changes": facing and facing == b.get("nonStrikerId") and not over_end, "keeps_strike": facing and facing == b.get("batterId") and over_end and not ended,
-        "powerplay": 0 < over <= 6, "death": over > 15, "chase": chasing, "chase_hard": chasing and rate >= 10.5, "chase_easy": chasing and 0 < rate <= 6.5,
-        "new_batter": bat.get("balls") == 1, "slow_start": bat.get("balls", 0) >= 6, "to_the_rope": extra in ("bye", "legbye") and runs == 4, "one_hit": chasing and need <= 6,
-        "boundary": boundary, "clean": boundary and shots and "edged" not in shots, "runs": runs and not boundary and not wicket, "dot": not runs and not wicket, "wicket": wicket,
-        "chased_early": need == 0 and left, "chased_last_ball": need == 0 and left == 0, "defended_total": (b.get("result") or {}).get("winner") and need,
-    }.items() if fits}
+    return (
+        {"any", "numbers"}
+        | shots
+        | {
+            tag
+            for tag, fits in {
+                "played": shots & {"defended", "pushed", "cut"},
+                "mid_over": not over_end,
+                "over_end": over_end,
+                "strike_changes": facing and facing == b.get("nonStrikerId") and not over_end,
+                "keeps_strike": facing and facing == b.get("batterId") and over_end and not ended,
+                "powerplay": 0 < over <= 6,
+                "death": over > 15,
+                "chase": chasing,
+                "chase_hard": chasing and rate >= 10.5,
+                "chase_easy": chasing and 0 < rate <= 6.5,
+                "new_batter": bat.get("balls") == 1,
+                "slow_start": bat.get("balls", 0) >= 6,
+                "to_the_rope": extra in ("bye", "legbye") and runs == 4,
+                "one_hit": chasing and need <= 6,
+                "boundary": boundary,
+                "clean": boundary and shots and "edged" not in shots,
+                "runs": runs and not boundary and not wicket,
+                "dot": not runs and not wicket,
+                "wicket": wicket,
+                "chased_early": need == 0 and left,
+                "chased_last_ball": need == 0 and left == 0,
+                "defended_total": (b.get("result") or {}).get("winner") and need,
+            }.items()
+            if fits
+        }
+    )
 
 
 # ---- what it means: from the ball alone ------------------------------------
 def _on_the_ball(b: Ball, tags: set[str]) -> set[str]:
     """Moments of the batter, the over and the shot."""
-    found, w, bat, runs, wicket = set(), b.get("wicket") or {}, b.get("batterScore") or {}, _off_the_bat(b), bool(b.get("isWicket"))
-    if bat and not (wicket and w.get("playerId") == b.get("batterId")) and (mark := _crossed(bat["runs"], runs, (200, 150, 100, 50))):
+    found, w, bat, runs, wicket = (
+        set(),
+        b.get("wicket") or {},
+        b.get("batterScore") or {},
+        _off_the_bat(b),
+        bool(b.get("isWicket")),
+    )
+    if (
+        bat
+        and not (wicket and w.get("playerId") == b.get("batterId"))
+        and (mark := _crossed(bat["runs"], runs, (200, 150, 100, 50)))
+    ):
         found.add(f"batter_{mark}")
     if bat and runs and not wicket and bat["runs"] == runs and runs not in (4, 6):
         found.add("off_the_mark")
@@ -294,7 +514,7 @@ def _stand(b: Ball, balls: list[Ball]) -> Found:
     """The partnership, and what is left of it."""
     found, values = set(), {}
     before = balls[:-1] if b["isWicket"] else balls
-    stand = before[len(before) - _run_of(before, lambda x: not x["isWicket"]):] + ([b] if b["isWicket"] else [])
+    stand = before[len(before) - _run_of(before, lambda x: not x["isWicket"]) :] + ([b] if b["isWicket"] else [])
     together = values["partnership_runs"] = sum(x["runs"] for x in stand)
     if b["isWicket"]:
         if together >= 50:
@@ -330,7 +550,9 @@ def _swing(balls: list[Ball]) -> int:
 class CommentaryEngine:
     def __init__(self, bank: dict[str, list[Template]] | None = None) -> None:
         self.bank = bank or load_bank()
-        self.last_used: dict[str, dict[str, int]] = {}  # match -> words -> when, as a count. By words, because two events may share a sentence
+        self.last_used: dict[
+            str, dict[str, int]
+        ] = {}  # match -> words -> when, as a count. By words, because two events may share a sentence
         self.recent: dict[str, deque[str]] = {}
         self.said: dict[str, dict[int, Line]] = {}
 
@@ -348,7 +570,14 @@ class CommentaryEngine:
         for t, _ in parts:
             self._mark(match, t)
         *after, first = [text for _, text in parts]
-        line = Line(" ".join([first, *after]), reading.event, tuple(moments), tuple(t.id for t, _ in parts), " ".join(after) if reading.milestones else "", reading.insight)
+        line = Line(
+            " ".join([first, *after]),
+            reading.event,
+            tuple(moments),
+            tuple(t.id for t, _ in parts),
+            " ".join(after) if reading.milestones else "",
+            reading.insight,
+        )
         said = self.said.setdefault(match, {})
         said[seq] = line
         while len(said) > REMEMBER:
@@ -376,18 +605,23 @@ class CommentaryEngine:
         if not reading.overlays:
             return []
         first = reading.overlays[0]
-        return [] if first == "powerplay_boundary" and rng.random() < 0.5 else [first]  # true of every boundary in six overs, so not said each time
+        return (
+            [] if first == "powerplay_boundary" and rng.random() < 0.5 else [first]
+        )  # true of every boundary in six overs, so not said each time
 
     def _pick(self, match: str, event: str, reading: Reading, beside: str, rng: random.Random) -> tuple[Template, str]:
         """A template that is true for this ball and has rested longest, give or take, and its text."""
         used, recent, taken = self.last_used.get(match, {}), self.recent.get(match, ()), _numbers(beside)
         fits = [t for t in self.bank[event] if t.tag in reading.tags and (t.fields & NUMBERS) <= reading.values.keys()]
         fits.sort(key=lambda t: (used.get(t.text, -1), rng.random()))
-        rested = fits[:(len(fits) + 1) // 2]
+        rested = fits[: (len(fits) + 1) // 2]
         rng.shuffle(rested)
-        order = [t for t in rested + fits[len(rested):] if t.text not in recent] or fits
+        order = [t for t in rested + fits[len(rested) :] if t.text not in recent] or fits
         texts = ((t, _render(t, reading.values)) for t in order)
-        return next(((t, text) for t, text in texts if not _numbers(text) & taken), None) or (order[0], _render(order[0], reading.values))
+        return next(((t, text) for t, text in texts if not _numbers(text) & taken), None) or (
+            order[0],
+            _render(order[0], reading.values),
+        )
 
     def _mark(self, match: str, t: Template) -> None:
         used = self.last_used.setdefault(match, {})

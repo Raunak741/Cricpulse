@@ -217,8 +217,14 @@ async def delete_account(body: Leave, user: CurrentUser, request: Request) -> di
     if user.email is not None:
         await prove(request, user, body.password)
     async with WriteSession() as s:
-        on_screen = (await s.execute(select(ChatMessage.match_id, ChatMessage.room_id, ChatMessage.id).where(ChatMessage.user_id == user.id, ChatMessage.removed.is_(False))
-                                     .order_by(ChatMessage.id.desc()).limit(100))).all()
+        on_screen = (
+            await s.execute(
+                select(ChatMessage.match_id, ChatMessage.room_id, ChatMessage.id)
+                .where(ChatMessage.user_id == user.id, ChatMessage.removed.is_(False))
+                .order_by(ChatMessage.id.desc())
+                .limit(100)
+            )
+        ).all()
         await forget(s, [user.id])
         await s.commit()
     for match_id, room_id, message_id in on_screen:

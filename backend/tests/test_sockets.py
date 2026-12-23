@@ -1,4 +1,5 @@
 """The transport: whatever a client's settings and wherever it starts, it gets every ball once, in order."""
+
 import asyncio
 import contextlib
 import json
@@ -30,9 +31,16 @@ def test_a_pack_and_what_follows_it_decode_like_ordinary_messages():
     from websockets.frames import Frame
     from websockets.protocol import State
     from websockets.uri import parse_uri
+
     rng = random.Random(5)
     for size in (0, 1, 3, 40, 400):
-        texts = [json.dumps({"seq": i, "text": "x" * rng.choice((5, 120, 130, 900, 70_000 if i == 2 else 400)), "name": "Zoë €"}, ensure_ascii=False) for i in range(size)]
+        texts = [
+            json.dumps(
+                {"seq": i, "text": "x" * rng.choice((5, 120, 130, 900, 70_000 if i == 2 else 400)), "name": "Zoë €"},
+                ensure_ascii=False,
+            )
+            for i in range(size)
+        ]
         for compressed in (False, True):
             c = ClientProtocol(parse_uri("ws://x/"), max_size=None)
             c.state = State.OPEN
@@ -78,7 +86,9 @@ def busy(tmp_path_factory):
     db = tmp_path_factory.mktemp("busy") / "b.db"
     fast = Server(db, BALL_SPEED="400", REPLAY_ROUNDS="1", KEEP_ROUNDS="2")
     deadline = time.monotonic() + 90  # by the clock and not by the number of looks: machines differ
-    while (m := httpx.get(fast.url + "/api/matches/demo").json()["match"])["round"] < 2 or m["lastSeq"] - m["roundStartSeq"] <= 60:
+    while (m := httpx.get(fast.url + "/api/matches/demo").json()["match"])["round"] < 2 or m["lastSeq"] - m[
+        "roundStartSeq"
+    ] <= 60:
         assert time.monotonic() < deadline, "the second match should be well under way by now"
         time.sleep(0.02)
     fast.stop()
@@ -89,7 +99,9 @@ def busy(tmp_path_factory):
 
 async def play(url, since, extra, live=2):
     """Connect, take the whole replay and a few live balls. Returns the hello and the balls."""
-    async with websockets.connect(url.replace("http", "ws") + f"/ws?matchId=demo&since={since}", max_queue=None, **extra) as ws:
+    async with websockets.connect(
+        url.replace("http", "ws") + f"/ws?matchId=demo&since={since}", max_queue=None, **extra
+    ) as ws:
         hello, balls = json.loads(await ws.recv()), []
         async with asyncio.timeout(25):
             while not balls or balls[-1]["seq"] < hello["lastSeq"] + live:
@@ -103,25 +115,42 @@ async def play(url, since, extra, live=2):
 def test_every_client_gets_every_ball_from_anywhere(busy, kind):
     m = httpx.get(busy.url + "/api/matches/demo").json()["match"]
     assert m["roundStartSeq"] > 100, "the first match has left memory"
-    starts = {"newcomer": 0, "away since the last match": 7, "just before this match": m["roundStartSeq"] - 2, "mid match": m["lastSeq"] - 30, "a moment ago": m["lastSeq"] - 2, "now": m["lastSeq"]}
+    starts = {
+        "newcomer": 0,
+        "away since the last match": 7,
+        "just before this match": m["roundStartSeq"] - 2,
+        "mid match": m["lastSeq"] - 30,
+        "a moment ago": m["lastSeq"] - 2,
+        "now": m["lastSeq"],
+    }
 
     async def go():
         return await asyncio.gather(*(play(busy.url, s, CLIENTS[kind]) for s in starts.values()))
+
     for (name, since), (hello, balls) in zip(starts.items(), asyncio.run(go()), strict=True):
         first = since + 1 if since else m["roundStartSeq"]
         assert [b["seq"] for b in balls] == list(range(first, first + len(balls))), f"{kind}, {name}"
         assert hello["firstStoredSeq"] <= first and all(b["commentary"] and b["text"] for b in balls)
         over_http = httpx.get(busy.url + f"/api/matches/demo/balls?since={since}").json()
-        assert [b["seq"] for b in over_http["balls"]][:len(balls)] == [b["seq"] for b in balls] and [b["text"] for b in over_http["balls"]][:len(balls)] == [b["text"] for b in balls]
+        assert [b["seq"] for b in over_http["balls"]][: len(balls)] == [b["seq"] for b in balls] and [
+            b["text"] for b in over_http["balls"]
+        ][: len(balls)] == [b["text"] for b in balls]
 
 
 def test_a_crowd_from_the_first_ball_is_quick_and_complete(busy):
     async def go():
         t = asyncio.get_running_loop().time()
-        out = await asyncio.gather(*(play(busy.url, 0, CLIENTS["compressed" if i % 2 else "plain"], live=1) for i in range(60)))
+        out = await asyncio.gather(
+            *(play(busy.url, 0, CLIENTS["compressed" if i % 2 else "plain"], live=1) for i in range(60))
+        )
         return out, asyncio.get_running_loop().time() - t
+
     out, took = asyncio.run(go())
-    assert all([b["seq"] for b in balls] == list(range(balls[0]["seq"], balls[0]["seq"] + len(balls))) and balls[0]["label"] == "0.1" for _, balls in out)
+    assert all(
+        [b["seq"] for b in balls] == list(range(balls[0]["seq"], balls[0]["seq"] + len(balls)))
+        and balls[0]["label"] == "0.1"
+        for _, balls in out
+    )
     assert took < 5
 
 
@@ -145,7 +174,18 @@ def test_silly_clients_are_ignored_or_dropped(busy):
 
     async def go():
         async with websockets.connect(url) as ws:
-            for junk in (b"\x00\x01", "", "not json", "[1]", '"text"', "null", '{"type": 5}', '{"type": "auth", "token": 5}', '{"type": "auth", "token": "nope"}', '{"type": "ping", "t": {"a": 1}}'):
+            for junk in (
+                b"\x00\x01",
+                "",
+                "not json",
+                "[1]",
+                '"text"',
+                "null",
+                '{"type": 5}',
+                '{"type": "auth", "token": 5}',
+                '{"type": "auth", "token": "nope"}',
+                '{"type": "ping", "t": {"a": 1}}',
+            ):
                 await ws.send(junk)
             assert await pong(ws), "none of that should end the connection"
         async with websockets.connect(url) as ws:
@@ -156,6 +196,7 @@ def test_silly_clients_are_ignored_or_dropped(busy):
                 for _ in range(60):
                     await ws.send('{"type": "ping", "t": 1}')
             assert await closed(ws) == 1008, "a flood"
+
     asyncio.run(go())
 
 
@@ -164,6 +205,7 @@ def test_a_server_that_stops_says_goodbye_in_a_message_too():
     from starlette.websockets import WebSocketState
 
     from app.hub import Hub
+
     said: dict[str, list] = {"quick": [], "stuck": []}
 
     class Socket:
@@ -179,16 +221,20 @@ def test_a_server_that_stops_says_goodbye_in_a_message_too():
 
         async def close(self, code):
             said[self.name].append(code)
+
     hub = Hub()
     hub.clients = {"demo": [type("C", (), {"ws": Socket("stuck")})(), type("C", (), {"ws": Socket("quick")})()]}
     began = time.monotonic()
     asyncio.run(hub.close_all())
-    assert said == {"quick": ["bye", 1012], "stuck": []} and time.monotonic() - began < 2, "one stuck fan holds up nobody"
+    assert said == {"quick": ["bye", 1012], "stuck": []} and time.monotonic() - began < 2, (
+        "one stuck fan holds up nobody"
+    )
 
 
 @pytest.mark.parametrize("compression", ["deflate", None])
 def test_live_balls_and_events_reach_every_kind_of_client_alike(busy, compression):
     """Without compression, as behind Render's proxy, one packed message serves the whole crowd. Nobody may notice."""
+
     async def fan(ws, balls, others):
         while len(balls) < 8:
             m = json.loads(await asyncio.wait_for(ws.recv(), 10))
@@ -196,14 +242,25 @@ def test_live_balls_and_events_reach_every_kind_of_client_alike(busy, compressio
 
     async def go():
         url = busy.url.replace("http", "ws") + "/ws?matchId=demo"
-        async with websockets.connect(url, compression=compression) as a, websockets.connect(url, compression=compression) as b, websockets.connect(url, compression="deflate") as c:
+        async with (
+            websockets.connect(url, compression=compression) as a,
+            websockets.connect(url, compression=compression) as b,
+            websockets.connect(url, compression="deflate") as c,
+        ):
             got = [([], []) for _ in range(3)]
             await a.send(json.dumps({"type": "ping", "t": 5}))
             await asyncio.gather(*(fan(ws, *g) for ws, g in zip((a, b, c), got, strict=True)))
             return got
+
     got = asyncio.run(go())
     for balls, others in got:
-        assert [x["seq"] for x in balls] == list(range(balls[0]["seq"], balls[0]["seq"] + 8)) and others[0]["type"] == "hello" and any(m["type"] == "viewers" for m in others)
-    assert any(m["type"] == "pong" and m["t"] == 5 for m in got[0][1]) and not any(m["type"] == "pong" for m in got[1][1])
+        assert (
+            [x["seq"] for x in balls] == list(range(balls[0]["seq"], balls[0]["seq"] + 8))
+            and others[0]["type"] == "hello"
+            and any(m["type"] == "viewers" for m in others)
+        )
+    assert any(m["type"] == "pong" and m["t"] == 5 for m in got[0][1]) and not any(
+        m["type"] == "pong" for m in got[1][1]
+    )
     common = {x["seq"]: x["text"] for x in got[0][0]}
     assert all(common.get(x["seq"], x["text"]) == x["text"] for x in got[2][0])

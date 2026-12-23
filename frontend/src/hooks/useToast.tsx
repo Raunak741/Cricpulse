@@ -16,10 +16,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={push}>
       {children}
-      <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-24 z-50 flex flex-col items-center gap-2 lg:bottom-6">
+      <div
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none fixed inset-x-4 bottom-24 z-50 flex flex-col items-center gap-2 lg:bottom-6"
+      >
         {items.map((t) => (
-          <p key={t.id} className="toast max-w-md rounded-lg border border-line bg-raised px-4 py-3 text-sm shadow-lg shadow-black/40">
-            <span aria-hidden className={`mr-2.5 inline-block size-2 rounded-full ${t.tone === "good" ? "bg-sage" : t.tone === "bad" ? "bg-coral" : "bg-sky"}`} />
+          <p
+            key={t.id}
+            className="toast max-w-md rounded-lg border border-line bg-raised px-4 py-3 text-sm shadow-lg shadow-black/40"
+          >
+            <span
+              aria-hidden
+              className={`mr-2.5 inline-block size-2 rounded-full ${t.tone === "good" ? "bg-sage" : t.tone === "bad" ? "bg-coral" : "bg-sky"}`}
+            />
             {t.text}
           </p>
         ))}

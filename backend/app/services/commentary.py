@@ -5,6 +5,7 @@ gone out, it is sent to a model together with its neighbours, and the model's li
 one only if the checks find no fault with it (commentary_checks.py). A fifty or a hat-trick is the
 engine's to announce: that part of its line stays.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -69,8 +70,12 @@ def told(b: Ball, turn: int = 0, *, simple: bool = False) -> dict[str, Any]:
         return ball | {"tone": "simple"}
     facts = {
         "batter_now": f"{bat} has {b['batterScore']['runs']} from {plural(b['batterScore']['balls'], 'ball')}",
-        "over": f"{plural(b['overRuns'])} in this over, which is finished" if b["overEnd"] else f"{plural(b['overRuns'])} in this over so far",
-        "score": f"{team} are all out for {s['runs']}" if s["wickets"] == 10 else f"{team} are {s['runs']}/{s['wickets']}",
+        "over": f"{plural(b['overRuns'])} in this over, which is finished"
+        if b["overEnd"]
+        else f"{plural(b['overRuns'])} in this over so far",
+        "score": f"{team} are all out for {s['runs']}"
+        if s["wickets"] == 10
+        else f"{team} are {s['runs']}/{s['wickets']}",
     }
     if not b["overRuns"] and b["ball"] < 3:
         del facts["over"]  # nothing to say about an over that has hardly begun
@@ -102,6 +107,7 @@ def told(b: Ball, turn: int = 0, *, simple: bool = False) -> dict[str, Any]:
 class Allowance:
     """A bucket of AI calls that refills slowly all day. Kept in the database, so a restart, or a free server
     waking up for the tenth time today, does not start the day again."""
+
     ROW = "commentary_allowance"
 
     def __init__(self, burst: int, per_day: int) -> None:
@@ -137,20 +143,31 @@ class Commentator:
     to a slow model whose free limit is enough for every ball of the day. A ball waits here until it has its AI line or
     was tried TRIES times, so coverage does not depend on any single call going well.
     """
-    KEEP, BATCH, FEW = 160, 16, 8  # balls that may wait (more than an innings), in one call, and in a call that should be back soon
-    TRIES, LIVELY = 5, 2           # in all, and of those the ones for a lively line; then a plain true sentence will do
-    QUICK, BIG, AGAIN = 10, 5, 5   # seconds between quick calls, sooner than that for a wicket or a six, and until the next try after a failure
+
+    KEEP, BATCH, FEW = (
+        160,
+        16,
+        8,
+    )  # balls that may wait (more than an innings), in one call, and in a call that should be back soon
+    TRIES, LIVELY = 5, 2  # in all, and of those the ones for a lively line; then a plain true sentence will do
+    QUICK, BIG, AGAIN = (
+        10,
+        5,
+        5,
+    )  # seconds between quick calls, sooner than that for a wicket or a six, and until the next try after a failure
 
     def __init__(self, runner: Runner) -> None:
         self.runner = runner
         self.waiting: dict[int, Ball] = {}  # by seq, oldest first
         self.tries: dict[int, int] = {}
-        self.asked: set[int] = set()        # with a model right now
+        self.asked: set[int] = set()  # with a model right now
         self.wakes = asyncio.Event(), asyncio.Event()
         self.next_quick = self.next_steady = self.quick_works_until = 0.0
 
     async def add(self, _: Runner, ball: Ball) -> None:
-        if settings.commentary_ai == "off" or (settings.commentary_ai == "key" and not engine.line_for(ball, self.runner.state.balls).requires_ai_insight):
+        if settings.commentary_ai == "off" or (
+            settings.commentary_ai == "key" and not engine.line_for(ball, self.runner.state.balls).requires_ai_insight
+        ):
             return
         self.waiting[ball["seq"]] = ball
         while len(self.waiting) > self.KEEP:
@@ -165,10 +182,26 @@ class Commentator:
     async def _resume(self) -> None:
         """Take up the balls that were still waiting when the server last stopped. A free server does so several times a day."""
         async with Session() as s:
-            plain = set((await s.execute(select(BallRow.seq).where(BallRow.match_id == self.runner.id, BallRow.seq < next(iter(self.waiting)), BallRow.commentary_source == "rules")
-                                         .order_by(BallRow.seq.desc()).limit(self.KEEP - 1))).scalars())
-        self.waiting = {b["seq"]: b for b in self.runner.state.balls if b["seq"] in plain
-                        and (settings.commentary_ai == "all" or engine.line_for(b, self.runner.state.balls).requires_ai_insight)} | self.waiting
+            plain = set(
+                (
+                    await s.execute(
+                        select(BallRow.seq)
+                        .where(
+                            BallRow.match_id == self.runner.id,
+                            BallRow.seq < next(iter(self.waiting)),
+                            BallRow.commentary_source == "rules",
+                        )
+                        .order_by(BallRow.seq.desc())
+                        .limit(self.KEEP - 1)
+                    )
+                ).scalars()
+            )
+        self.waiting = {
+            b["seq"]: b
+            for b in self.runner.state.balls
+            if b["seq"] in plain
+            and (settings.commentary_ai == "all" or engine.line_for(b, self.runner.state.balls).requires_ai_insight)
+        } | self.waiting
 
     async def run(self) -> None:
         await self.wakes[0].wait()  # the first ball, so only on the server that is bowling
@@ -193,9 +226,15 @@ class Commentator:
     async def quick(self) -> None:
         """The newest balls, for somebody who is looking."""
         now = time.monotonic()
-        batch = [b for seq, b in self.waiting.items() if seq not in self.asked and not self.tries.get(seq)][-self.FEW:]
+        batch = [b for seq, b in self.waiting.items() if seq not in self.asked and not self.tries.get(seq)][-self.FEW :]
         big = any(b["isWicket"] or b["isSix"] or b["inningsEnd"] for b in batch)
-        if not batch or now < self.next_quick - self.BIG * big or not watched(self.runner.id) or not llm.ready(llm.loan) or not await allowance.take():
+        if (
+            not batch
+            or now < self.next_quick - self.BIG * big
+            or not watched(self.runner.id)
+            or not llm.ready(llm.loan)
+            or not await allowance.take()
+        ):
             return
         self.next_quick = now + self.QUICK
         if await self._ask(batch, llm.loan, timeout=10, hedge=3):
@@ -206,13 +245,19 @@ class Commentator:
         now, looking = time.monotonic(), watched(self.runner.id)
         if now < self.next_steady or not llm.ready(llm.bulk):
             return
-        free = [b for seq, b in self.waiting.items() if seq not in self.asked and (self.tries.get(seq) or now >= self.quick_works_until)]
+        free = [
+            b
+            for seq, b in self.waiting.items()
+            if seq not in self.asked and (self.tries.get(seq) or now >= self.quick_works_until)
+        ]
         if not free:
             return
         # The model writes 50 words a second, so half as many balls are back in half the time.
-        batch = free[-(self.FEW if looking and len(free) <= self.BATCH else self.BATCH):]
+        batch = free[-(self.FEW if looking and len(free) <= self.BATCH else self.BATCH) :]
         self.next_steady = now + (settings.commentary_every if looking else settings.commentary_every_unwatched)
-        if not await self._ask(batch, llm.bulk, timeout=25, hedge=12):  # "overloaded" is over in seconds as often as not
+        if not await self._ask(
+            batch, llm.bulk, timeout=25, hedge=12
+        ):  # "overloaded" is over in seconds as often as not
             self.next_steady = time.monotonic() + (self.AGAIN if looking else 2 * self.AGAIN)
         elif len(free) - len(batch) >= self.FEW:  # a backlog, after a failed call or two
             self.next_steady = min(self.next_steady, time.monotonic() + self.AGAIN)
@@ -224,13 +269,25 @@ class Commentator:
         writer: list[str] = []
         self.asked.update(seqs)
         try:
-            out = await llm.ask_json(SYSTEM, {"balls": [told(b, tries[b["seq"]], simple=tries[b["seq"]] >= self.LIVELY) for b in batch]},
-                                     use=use, timeout=timeout, hedge=hedge, room=1400, by=writer)
+            out = await llm.ask_json(
+                SYSTEM,
+                {"balls": [told(b, tries[b["seq"]], simple=tries[b["seq"]] >= self.LIVELY) for b in batch]},
+                use=use,
+                timeout=timeout,
+                hedge=hedge,
+                room=1400,
+                by=writer,
+            )
         finally:
             self.asked.difference_update(seqs)
         if out is None:
             return False
-        rows = await self._check(out.get("lines") or [], {b["seq"]: b for b in batch}, {seq for seq, n in tries.items() if n >= self.LIVELY}, ", ".join(writer) or "nobody")
+        rows = await self._check(
+            out.get("lines") or [],
+            {b["seq"]: b for b in batch},
+            {seq for seq, n in tries.items() if n >= self.LIVELY},
+            ", ".join(writer) or "nobody",
+        )
         for seq in self.waiting.keys() & seqs:
             self.tries[seq] = tries[seq] + 1
             if seq in rows or self.tries[seq] >= self.TRIES:
@@ -238,12 +295,16 @@ class Commentator:
         await self._store(list(rows.values()))
         return True
 
-    async def _check(self, lines: list[Any], balls: dict[int, Ball], plain_will_do: set[int], writer: str) -> dict[int, dict[str, Any]]:
+    async def _check(
+        self, lines: list[Any], balls: dict[int, Ball], plain_will_do: set[int], writer: str
+    ) -> dict[int, dict[str, Any]]:
         """The lines that may be shown, by seq, and a word in the log about the others."""
         rows: dict[int, dict[str, Any]] = {}
         verdicts: Counter[str] = Counter()
         for row in lines:
-            await asyncio.sleep(0)  # checking 16 lines takes the free server 60 ms, and a live ball must not wait for that
+            await asyncio.sleep(
+                0
+            )  # checking 16 lines takes the free server 60 ms, and a live ball must not wait for that
             if not (isinstance(row, dict) and row.get("seq") in balls and isinstance(row.get("text"), str)):
                 continue
             text, ball = without_memory(plain(clean(row["text"]))), balls[row["seq"]]
@@ -251,11 +312,22 @@ class Commentator:
                 verdicts["refused"] += 1
                 log.info("refused, %s: %s | %s", why, ball["text"], text[:200])
             elif echoes(text, ball) and ball["seq"] not in plain_will_do:
-                verdicts["dull"] += 1  # ask for a better one. A dull AI line is still an AI line, so it is taken in the end
+                verdicts["dull"] += (
+                    1  # ask for a better one. A dull AI line is still an AI line, so it is taken in the end
+                )
             else:
                 verdicts["kept"] += 1
-                rows[ball["seq"]] = {"seq": ball["seq"], "text": engine.with_milestone(text, ball, self.runner.state.balls), "source": "ai"}
-        log.info("%d lines by %s: %s", len(balls), writer, ", ".join(f"{n} {what}" for what, n in sorted(verdicts.items())) or "none usable")
+                rows[ball["seq"]] = {
+                    "seq": ball["seq"],
+                    "text": engine.with_milestone(text, ball, self.runner.state.balls),
+                    "source": "ai",
+                }
+        log.info(
+            "%d lines by %s: %s",
+            len(balls),
+            writer,
+            ", ".join(f"{n} {what}" for what, n in sorted(verdicts.items())) or "none usable",
+        )
         return rows
 
     async def _store(self, rows: list[dict[str, Any]]) -> None:
@@ -263,8 +335,11 @@ class Commentator:
             return
         async with WriteSession() as s:
             for r in rows:
-                await s.execute(update(BallRow).where(BallRow.match_id == self.runner.id, BallRow.seq == r["seq"])
-                                .values(commentary=r["text"], commentary_source=r["source"]))
+                await s.execute(
+                    update(BallRow)
+                    .where(BallRow.match_id == self.runner.id, BallRow.seq == r["seq"])
+                    .values(commentary=r["text"], commentary_source=r["source"])
+                )
             await s.commit()
         await self.runner.publish({"type": "commentary", "lines": rows})
 
@@ -284,7 +359,9 @@ def story(b: Ball) -> str:
         return f"First innings. {bat} batted first: {made}. {bowl} have not batted yet: they will need {s['runs'] + 1} to win."
     if not b["result"].get("winner"):
         return f"The match is over. {bat} were chasing {s['target']} and the scores finished level: a tie."
-    how = {"close": "It was a close finish.", "easy": "It was an easy win.", "clear": "It was neither close nor easy."}[how_close(b)]
+    how = {"close": "It was a close finish.", "easy": "It was an easy win.", "clear": "It was neither close nor easy."}[
+        how_close(b)
+    ]
     if s["need"]:
         return f"The match is over. {bat} were chasing {s['target']} and fell {plural(s['need'] - 1)} short, so {bowl} defended their total and won. {how}"
     return f"The match is over. {bat} chased {s['target']} and won with {plural(s['ballsLeft'], 'ball')} and {plural(10 - s['wickets'], 'wicket')} left. {how}"
@@ -292,8 +369,16 @@ def story(b: Ball) -> str:
 
 def highlight_candidates(st: MatchState) -> dict[str, str]:
     all_facts, i = F.build(st), st.current
-    keys = [f"top_scorer:{i.batting}", f"top_bowler:{i.bowling}", f"best_partnership:{i.batting}", "turning_point",
-            f"biggest_over:{i.batting}", f"boundaries:{i.batting}", f"powerplay:{i.batting}", f"extras:{i.batting}"]
+    keys = [
+        f"top_scorer:{i.batting}",
+        f"top_bowler:{i.bowling}",
+        f"best_partnership:{i.batting}",
+        "turning_point",
+        f"biggest_over:{i.batting}",
+        f"boundaries:{i.batting}",
+        f"powerplay:{i.batting}",
+        f"extras:{i.batting}",
+    ]
     return {k: all_facts[k] for k in keys if k in all_facts}
 
 
@@ -306,29 +391,49 @@ async def summarise(runner: Runner, ball: Ball) -> None:
     if not ball["inningsEnd"] or st.last_seq != ball["seq"]:
         return
     i, options = st.current, highlight_candidates(st)
-    simple = f"{ball['result']['text']}" if ball["result"] else f"{TEAMS[i.batting].name} finish on {i.runs}/{i.wickets}"
+    simple = (
+        f"{ball['result']['text']}" if ball["result"] else f"{TEAMS[i.batting].name} finish on {i.runs}/{i.wickets}"
+    )
     for wait in SUMMARY_TRIES:
         await asyncio.sleep(wait)
         chosen = await _ask_for_summary(runner, simple, options, ball)
         if not chosen and wait:
             continue
         headline, keys = chosen or (simple, list(options)[:3])
-        summary = {"round": ball["round"], "innings": ball["innings"], "battingTeam": i.batting, "headline": headline,
-                   "score": f"{i.runs}/{i.wickets} ({overs_text(i.balls)})", "highlights": [options[k] for k in keys], "source": "ai" if chosen else "rules"}
+        summary = {
+            "round": ball["round"],
+            "innings": ball["innings"],
+            "battingTeam": i.batting,
+            "headline": headline,
+            "score": f"{i.runs}/{i.wickets} ({overs_text(i.balls)})",
+            "highlights": [options[k] for k in keys],
+            "source": "ai" if chosen else "rules",
+        }
         async with WriteSession() as s:
-            await s.merge(InningsSummary(match_id=runner.id, round=ball["round"], innings=ball["innings"], payload=json.dumps(summary)))
+            await s.merge(
+                InningsSummary(
+                    match_id=runner.id, round=ball["round"], innings=ball["innings"], payload=json.dumps(summary)
+                )
+            )
             await s.commit()
         await runner.publish({"type": "summary", "summary": summary})
         if chosen:
             return
 
 
-async def _ask_for_summary(runner: Runner, simple: str, options: dict[str, str], ball: Ball) -> tuple[str, list[str]] | None:
+async def _ask_for_summary(
+    runner: Runner, simple: str, options: dict[str, str], ball: Ball
+) -> tuple[str, list[str]] | None:
     """(headline, ids of 3 highlights) from the AI, or `simple` for a headline that the checks find fault with."""
     use = llm.story if watched(runner.id) and llm.worth_a_try(llm.story) else llm.bulk
     if not llm.worth_a_try(use):
         return None
-    out = await llm.ask_json(SUMMARY_SYSTEM, {"story": story(ball), "highlights": options}, use=use, timeout=20, hedge=4, room=800) or {}
+    out = (
+        await llm.ask_json(
+            SUMMARY_SYSTEM, {"story": story(ball), "highlights": options}, use=use, timeout=20, hedge=4, room=800
+        )
+        or {}
+    )
     picks = list(dict.fromkeys(k for k in out.get("highlights") or [] if isinstance(k, str) and k in options))
     text = out.get("headline")
     if len(picks) < 3 or not isinstance(text, str):

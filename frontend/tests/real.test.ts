@@ -14,11 +14,32 @@ test("start times read the way people say them", () => {
 });
 
 test("ages are rounded, and never claim to be fresher than they are", () => {
-  assert.deepEqual([0, 89, 90, 3000, 3600, 90_000].map(ageText), ["Updated just now", "Updated just now", "Updated 2 min ago", "Updated 50 min ago", "Updated 1 h ago", "Updated more than a day ago"]);
+  assert.deepEqual([0, 89, 90, 3000, 3600, 90_000].map(ageText), [
+    "Updated just now",
+    "Updated just now",
+    "Updated 2 min ago",
+    "Updated 50 min ago",
+    "Updated 1 h ago",
+    "Updated more than a day ago",
+  ]);
 });
 
 test("matches are grouped and keep their order", () => {
-  const now = at(23, 4), m = (id: string, state: string, startsAt = now - 1) => ({ id, state, startsAt }) as never;
-  const g = byState([m("a", "live"), m("b", "finished"), m("c", "live"), m("d", "upcoming", now + 60_000), m("e", "upcoming", now - 45 * 60_000)], now);
-  assert.deepEqual([g.live.map((x) => x.id), g.upcoming.map((x) => x.id), g.finished.map((x) => x.id)], [["a", "c", "e"], ["d"], ["b"]], "a match that should have started is not called upcoming");
+  const now = at(23, 4),
+    m = (id: string, state: string, startsAt = now - 1) => ({ id, state, startsAt }) as never;
+  const g = byState(
+    [
+      m("a", "live"),
+      m("b", "finished"),
+      m("c", "live"),
+      m("d", "upcoming", now + 60_000),
+      m("e", "upcoming", now - 45 * 60_000),
+    ],
+    now,
+  );
+  assert.deepEqual(
+    [g.live.map((x) => x.id), g.upcoming.map((x) => x.id), g.finished.map((x) => x.id)],
+    [["a", "c", "e"], ["d"], ["b"]],
+    "a match that should have started is not called upcoming",
+  );
 });

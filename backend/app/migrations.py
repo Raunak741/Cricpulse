@@ -9,6 +9,7 @@ A new column needs a default on the server's side or must allow NULL: there are 
 old server is still writing some. Renaming or dropping a column is not covered. That would take two releases anyway,
 and would be the moment for a tool such as Alembic.
 """
+
 from __future__ import annotations
 
 import logging
@@ -29,8 +30,12 @@ def add_missing_columns(conn: Connection) -> list[str]:
             if column.name in there:
                 continue
             if not column.nullable and column.server_default is None:
-                raise RuntimeError(f"{table.name}.{column.name} cannot be added to a table with rows: give it a server_default or let it be NULL")
-            conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {CreateColumn(column).compile(dialect=conn.dialect)}"))
+                raise RuntimeError(
+                    f"{table.name}.{column.name} cannot be added to a table with rows: give it a server_default or let it be NULL"
+                )
+            conn.execute(
+                text(f"ALTER TABLE {table.name} ADD COLUMN {CreateColumn(column).compile(dialect=conn.dialect)}")
+            )
             added.append(f"{table.name}.{column.name}")
     return added
 

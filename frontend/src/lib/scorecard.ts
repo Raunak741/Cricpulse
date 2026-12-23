@@ -6,16 +6,50 @@
  */
 import type { Ball } from "../types/index.ts";
 
-export interface BattingRow { id: string; name: string; runs: number; balls: number; fours: number; sixes: number; out: string | null }
-export interface BowlingRow { id: string; name: string; balls: number; maidens: number; runs: number; wickets: number; dots: number; wides: number; noballs: number }
-export interface OverRow { over: number; runs: number; wickets: number; balls: string[]; conceded: number }
+export interface BattingRow {
+  id: string;
+  name: string;
+  runs: number;
+  balls: number;
+  fours: number;
+  sixes: number;
+  out: string | null;
+}
+export interface BowlingRow {
+  id: string;
+  name: string;
+  balls: number;
+  maidens: number;
+  runs: number;
+  wickets: number;
+  dots: number;
+  wides: number;
+  noballs: number;
+}
+export interface OverRow {
+  over: number;
+  runs: number;
+  wickets: number;
+  balls: string[];
+  conceded: number;
+}
 export interface Innings {
-  innings: number; battingTeam: string; bowlingTeam: string; runs: number; wickets: number; balls: number; target: number | null;
+  innings: number;
+  battingTeam: string;
+  bowlingTeam: string;
+  runs: number;
+  wickets: number;
+  balls: number;
+  target: number | null;
   extras: { wide: number; noball: number; bye: number; legbye: number; total: number };
-  batting: BattingRow[]; bowling: BowlingRow[]; overs: OverRow[];
+  batting: BattingRow[];
+  bowling: BowlingRow[];
+  overs: OverRow[];
   fallOfWickets: { wicket: number; runs: number; over: string; playerId: string; player: string }[];
   partnership: { runs: number; balls: number };
-  strikerId: string | null; nonStrikerId: string | null; bowlerId: string;
+  strikerId: string | null;
+  nonStrikerId: string | null;
+  bowlerId: string;
 }
 
 export const overs = (balls: number) => `${Math.floor(balls / 6)}.${balls % 6}`;
@@ -28,18 +62,45 @@ export function buildInnings(balls: Ball[], names: Record<string, string> = {}):
     let inn = all.at(-1);
     if (!inn || inn.innings !== b.innings) {
       inn = {
-        innings: b.innings, battingTeam: b.battingTeam, bowlingTeam: b.bowlingTeam, runs: 0, wickets: 0, balls: 0, target: b.score.target,
-        extras: { wide: 0, noball: 0, bye: 0, legbye: 0, total: 0 }, batting: [], bowling: [], overs: [], fallOfWickets: [],
-        partnership: { runs: 0, balls: 0 }, strikerId: null, nonStrikerId: null, bowlerId: b.bowlerId,
+        innings: b.innings,
+        battingTeam: b.battingTeam,
+        bowlingTeam: b.bowlingTeam,
+        runs: 0,
+        wickets: 0,
+        balls: 0,
+        target: b.score.target,
+        extras: { wide: 0, noball: 0, bye: 0, legbye: 0, total: 0 },
+        batting: [],
+        bowling: [],
+        overs: [],
+        fallOfWickets: [],
+        partnership: { runs: 0, balls: 0 },
+        strikerId: null,
+        nonStrikerId: null,
+        bowlerId: b.bowlerId,
       };
       all.push(inn);
     }
     const batter = batting(inn, b.batterId, b.batter);
     batting(inn, b.nonStrikerId, b.nonStriker);
     let bowler = inn.bowling.find((x) => x.id === b.bowlerId);
-    if (!bowler) inn.bowling.push((bowler = { id: b.bowlerId, name: b.bowler, balls: 0, maidens: 0, runs: 0, wickets: 0, dots: 0, wides: 0, noballs: 0 }));
+    if (!bowler)
+      inn.bowling.push(
+        (bowler = {
+          id: b.bowlerId,
+          name: b.bowler,
+          balls: 0,
+          maidens: 0,
+          runs: 0,
+          wickets: 0,
+          dots: 0,
+          wides: 0,
+          noballs: 0,
+        }),
+      );
     let over = inn.overs.at(-1);
-    if (!over || over.over !== b.over) inn.overs.push((over = { over: b.over, runs: 0, wickets: 0, balls: [], conceded: 0 }));
+    if (!over || over.over !== b.over)
+      inn.overs.push((over = { over: b.over, runs: 0, wickets: 0, balls: [], conceded: 0 }));
 
     const conceded = b.extraType === "bye" || b.extraType === "legbye" ? 0 : b.runs;
     inn.runs += b.runs;
@@ -72,7 +133,13 @@ export function buildInnings(balls: Ball[], names: Record<string, string> = {}):
       over.wickets++;
       if (b.wicket.kind !== "run out") bowler.wickets++;
       batting(inn, b.wicket.playerId, b.wicket.player).out = b.wicket.how;
-      inn.fallOfWickets.push({ wicket: inn.wickets, runs: inn.runs, over: b.label, playerId: b.wicket.playerId, player: b.wicket.player });
+      inn.fallOfWickets.push({
+        wicket: inn.wickets,
+        runs: inn.runs,
+        over: b.label,
+        playerId: b.wicket.playerId,
+        player: b.wicket.player,
+      });
       if (!b.inningsEnd) inn.partnership = { runs: 0, balls: 0 };
     }
     // The next batter appears as soon as they walk in, before facing a ball.
@@ -99,12 +166,16 @@ export function pointsFor(picked: string, actual: string): number {
 }
 
 /** The over that fans may predict now, worked out from the last ball. */
-export function openOver(last: Ball | undefined): { round: number; innings: number; over: number; ballsUntilLock: number } | null {
+export function openOver(
+  last: Ball | undefined,
+): { round: number; innings: number; over: number; ballsUntilLock: number } | null {
   if (!last) return null;
   const { round, innings, over } = last;
   if (last.matchEnd) return { round: round + 1, innings: 1, over: 1, ballsUntilLock: 1 };
   if (last.inningsEnd) return { round, innings: 2, over: 1, ballsUntilLock: 1 };
   const left = last.overEnd ? 1 : 7 - (last.isLegal ? last.ball : last.ball - 1);
   if (over < 20) return { round, innings, over: over + 1, ballsUntilLock: left };
-  return innings === 1 ? { round, innings: 2, over: 1, ballsUntilLock: left } : { round: round + 1, innings: 1, over: 1, ballsUntilLock: left };
+  return innings === 1
+    ? { round, innings: 2, over: 1, ballsUntilLock: left }
+    : { round: round + 1, innings: 1, over: 1, ballsUntilLock: left };
 }

@@ -5,6 +5,7 @@
 
 With --stop, the first server is then taken away while fans watch on the second one.
 """
+
 import argparse
 import asyncio
 import json
@@ -48,10 +49,22 @@ async def main() -> None:
         assert apart < 0.5, apart
         print(f"ok   both servers show the same balls, at most {apart * 1000:.0f} ms apart")
 
-        fan = (await http.post(one + "/api/auth/signup", json={"email": f"{uuid.uuid4().hex}@example.com", "password": "password123", "name": "Cluster check"})).json()
+        fan = (
+            await http.post(
+                one + "/api/auth/signup",
+                json={"email": f"{uuid.uuid4().hex}@example.com", "password": "password123", "name": "Cluster check"},
+            )
+        ).json()
         auth = {"Authorization": f"Bearer {fan['token']}"}
         async with websockets.connect(socket(two)) as ws:
-            codes = [(await http.post((one, two)[i % 2] + "/api/matches/demo/chat", json={"text": f"hello {i}"}, headers=auth)).status_code for i in range(6)]
+            codes = [
+                (
+                    await http.post(
+                        (one, two)[i % 2] + "/api/matches/demo/chat", json={"text": f"hello {i}"}, headers=auth
+                    )
+                ).status_code
+                for i in range(6)
+            ]
             assert codes == [201] * 5 + [429], codes
             heard = set()
             async with asyncio.timeout(10):
@@ -68,7 +81,9 @@ async def main() -> None:
             await asyncio.to_thread(subprocess.run, o.stop, shell=True, check=True)
             assert await watching == list(range(last + 1, last + 13))
             at = sorted(seen.values())
-            print(f"ok   one server gone, the other carries on: no ball missing, longest wait {max(b - a for a, b in zip(at, at[1:], strict=False)):.1f} s")
+            print(
+                f"ok   one server gone, the other carries on: no ball missing, longest wait {max(b - a for a, b in zip(at, at[1:], strict=False)):.1f} s"
+            )
 
 
 asyncio.run(main())

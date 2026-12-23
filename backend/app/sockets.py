@@ -9,6 +9,7 @@ On a small server that is too much work, above all when 50 fans each need the la
 
 Both sit below the ASGI interface. Under any other server the app still works, only slower.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -20,8 +21,8 @@ from uvicorn.protocols.utils import ClientDisconnected
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 from websockets.extensions.permessage_deflate import PerMessageDeflate
 
-REPLAY = "cricpulse.replay"     # where the app finds `Protocol.replay` in the ASGI scope
-PLAIN = "cricpulse.plain"       # and whether this fan's messages go out uncompressed
+REPLAY = "cricpulse.replay"  # where the app finds `Protocol.replay` in the ASGI scope
+PLAIN = "cricpulse.plain"  # and whether this fan's messages go out uncompressed
 WINDOW_BITS, MEM_LEVEL = 12, 5  # what uvicorn negotiates: 32 KB of state per fan instead of 256
 CHUNK = 64 * 1024
 

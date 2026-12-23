@@ -4,6 +4,7 @@ Local clients never wait for Redis: an event is delivered here first, then
 published. Losing a Redis message is safe for balls, because every server
 notices a gap in seq and refills it from the database.
 """
+
 from __future__ import annotations
 
 import asyncio

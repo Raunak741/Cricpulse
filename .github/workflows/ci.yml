@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-python@v7
         with: { python-version: "3.13", cache: pip, cache-dependency-path: "backend/requirements*" }
       - run: pip install -r backend/requirements-dev.txt
-      - run: ruff check .
+      - run: ruff check . && ruff format --check .
       - run: sh backend/run_tests.sh
       - run: sh backend/run_tests.sh
         env: { TEST_POSTGRES: "postgresql://postgres@127.0.0.1:5432", TEST_REDIS: "redis://127.0.0.1:6379/0" }
@@ -42,7 +42,7 @@ jobs:
         working-directory: frontend
       - run: npm audit --audit-level=high
         working-directory: frontend
-      - run: npm run typecheck
+      - run: npm run typecheck && npm run format:check
         working-directory: frontend
       - run: python tests/make_fixture.py && npm test
         working-directory: frontend

@@ -5,6 +5,7 @@ Every fan on every server reads one copy kept in the database. It is refreshed o
 looking, by whichever server claims the row first, and only while the day's budget lasts. The budget is
 stored with the copy, so restarting the server does not hand out a new one.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -30,15 +31,30 @@ ROW = "real_scores"
 MINUTE, HOUR, DAY = 60, 3600, 86_400
 WHILE_LIVE, WHILE_QUIET = 5 * MINUTE, 30 * MINUTE
 AFTER_ERROR, AFTER_REFUSAL = 10 * MINUTE, HOUR
-CLAIM, TIMEOUT = 20, 8            # a claim outlives the request it was made for
-STALE = 45 * MINUTE               # older than this, a "live" score is no longer called live
+CLAIM, TIMEOUT = 20, 8  # a claim outlives the request it was made for
+STALE = 45 * MINUTE  # older than this, a "live" score is no longer called live
 KEY_SHAPE = re.compile(r"[0-9a-f]{8}-?(?:[0-9a-f]{4}-?){3}[0-9a-f]{12}", re.I)
 SOURCE = {"name": "CricketData.org", "url": "https://cricketdata.org/"}
 
-NATIONS = {"India", "Australia", "England", "New Zealand", "Pakistan", "South Africa", "Sri Lanka", "Bangladesh",
-           "West Indies", "Afghanistan", "Ireland", "Zimbabwe"}
-LEAGUES = re.compile(r"indian premier league|women's premier league|big bash|\bsa ?20\b|the hundred|caribbean premier|pakistan super|"
-                     r"international league t20|ranji|vijay hazare|syed mushtaq|duleep", re.I)
+NATIONS = {
+    "India",
+    "Australia",
+    "England",
+    "New Zealand",
+    "Pakistan",
+    "South Africa",
+    "Sri Lanka",
+    "Bangladesh",
+    "West Indies",
+    "Afghanistan",
+    "Ireland",
+    "Zimbabwe",
+}
+LEAGUES = re.compile(
+    r"indian premier league|women's premier league|big bash|\bsa ?20\b|the hundred|caribbean premier|pakistan super|"
+    r"international league t20|ranji|vijay hazare|syed mushtaq|duleep",
+    re.I,
+)
 STATES = {"live": "live", "fixture": "upcoming", "result": "finished"}
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 FORMATS = {"t20": "T20", "odi": "ODI", "test": "Test", "t10": "T10"}
@@ -61,7 +77,12 @@ def _team(name: Any, score: Any) -> dict[str, Any] | None:
     if not long or long.lower() in ("tba", "tbc"):
         return None
     s = re.fullmatch(r"(.*?)\s*(?:\(([\d.]+)\))?", _text(score, 40))
-    return {"name": long, "code": (short or long[:3]).upper()[:8], "score": (s and s[1]) or None, "overs": (s and s[2]) or None}
+    return {
+        "name": long,
+        "code": (short or long[:3]).upper()[:8],
+        "score": (s and s[1]) or None,
+        "overs": (s and s[2]) or None,
+    }
 
 
 def _starts(field: Any, note: Any) -> int | None:
@@ -96,8 +117,17 @@ def parse(data: Any) -> list[dict[str, Any]]:
         if not (state and starts and home and away and x.get("id")):
             continue
         kind = _text(x.get("matchType"), 12)
-        out.append({"id": _text(str(x["id"]), 60), "state": state, "startsAt": starts, "format": FORMATS.get(kind.lower(), kind.capitalize()),
-                    "series": _text(x.get("series"), 100) or None, "note": _text(x.get("status"), 160) or None, "teams": [home, away]})
+        out.append(
+            {
+                "id": _text(str(x["id"]), 60),
+                "state": state,
+                "startsAt": starts,
+                "format": FORMATS.get(kind.lower(), kind.capitalize()),
+                "series": _text(x.get("series"), 100) or None,
+                "note": _text(x.get("status"), 160) or None,
+                "teams": [home, away],
+            }
+        )
     return out
 
 
@@ -112,12 +142,16 @@ def _interest(m: dict[str, Any]) -> int:
 
 def pick(matches: list[dict[str, Any]], now: float) -> list[dict[str, Any]]:
     """The provider lists two weeks of cricket. Keep what a fan would look for today, best known first."""
+
     def group(state: str, after: float, before: float, limit: int) -> list[dict[str, Any]]:
         near = [m for m in matches if m["state"] == state and after <= m["startsAt"] / 1000 - now <= before]
         return sorted(near, key=lambda m: (_interest(m), abs(m["startsAt"] / 1000 - now)))[:limit]
-    return (group("live", -6 * DAY, HOUR, 12)
-            + sorted(group("upcoming", -3 * HOUR, 3 * DAY, 8), key=lambda m: m["startsAt"])
-            + sorted(group("finished", -6 * DAY, 0, 8), key=lambda m: -m["startsAt"]))
+
+    return (
+        group("live", -6 * DAY, HOUR, 12)
+        + sorted(group("upcoming", -3 * HOUR, 3 * DAY, 8), key=lambda m: m["startsAt"])
+        + sorted(group("finished", -6 * DAY, 0, 8), key=lambda m: -m["startsAt"])
+    )
 
 
 def wait_for(matches: list[dict[str, Any]], now: float) -> float:
@@ -134,8 +168,15 @@ class RealScores:
         # A key pasted with quotes, spaces or its name in front still works. Anything else is not sent at all.
         found = KEY_SHAPE.search(key)
         self.key, self.url = found[0] if found else "", url
-        self.state = "on" if found else "off" if not key.strip() else (
-            f"off, because CRICKET_API_KEY is not a key: it has {len(key.strip())} characters, and should be 36 like xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
+        self.state = (
+            "on"
+            if found
+            else "off"
+            if not key.strip()
+            else (
+                f"off, because CRICKET_API_KEY is not a key: it has {len(key.strip())} characters, and should be 36 like xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+            )
+        )
         # A bucket: up to `burst` requests close together, refilled over the day. Together never more than `per_day`.
         self.burst = max(1.0, per_day // 2)
         self.rate = max(1.0, per_day - self.burst) / DAY
@@ -160,8 +201,13 @@ class RealScores:
             if self._age() is None or self._age() > 2 * WHILE_LIVE:  # too old to show without trying first
                 await asyncio.wait({self._job}, timeout=TIMEOUT + 2)
         age = self._age()
-        return {"on": True, "matches": self.copy["matches"], "ageSeconds": None if age is None else round(age),
-                "stale": age is not None and age > STALE, "source": SOURCE}
+        return {
+            "on": True,
+            "matches": self.copy["matches"],
+            "ageSeconds": None if age is None else round(age),
+            "stale": age is not None and age > STALE,
+            "source": SOURCE,
+        }
 
     def _age(self) -> float | None:
         at = self.copy["fetchedAt"]

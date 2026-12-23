@@ -2,6 +2,7 @@
 
 (fakeredis has its own TCP server, but it never pushes published messages to subscribers.)
 """
+
 import asyncio
 import threading
 

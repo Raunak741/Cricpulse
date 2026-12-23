@@ -6,6 +6,7 @@ four today", is refused as well. `fault` says what is wrong, for the log and for
 
 tests/commentary_lines.jsonl has real lines from the live site, sorted by hand into good, false and broken.
 """
+
 from __future__ import annotations
 
 import re
@@ -23,24 +24,37 @@ ORDINALS = {w: n for n, w in enumerate("first second third fourth fifth sixth se
 # Claims about more than this ball. Nobody told the AI about them.
 BANNED = re.compile(
     r"\b(records?|career|debut\w*|rookie|veteran|youngster|newcomer|skipper|openers?|tail.?ender|(left|right).?hand(er|ed)|histor\w*|hat.?trick|century|centuries|hundred|fifty|half.century|maiden|ever|back.to.back|consecutive|in a row|season|tournament|world|captain|crowd|"
-    r"met(re|er)s?|kph|mph|km|again|another|once more|all (day|night|evening|innings))\b", re.I)
-UNTOLD = re.compile(r"\b(spells?|partnerships?|stand between)\b", re.I)  # true or not, a line about one ball was not told
+    r"met(re|er)s?|kph|mph|km|again|another|once more|all (day|night|evening|innings))\b",
+    re.I,
+)
+UNTOLD = re.compile(
+    r"\b(spells?|partnerships?|stand between)\b", re.I
+)  # true or not, a line about one ball was not told
 # Our players are fictional, so a stray name from the model is nearly always a famous one. Names inside
 # a sentence are caught by their capital letter; this catches them at the start of one.
 FAMOUS = re.compile(
     r"\b(kohli|virat|rohit|dhoni|bumrah|sachin|tendulkar|dravid|sehwag|gavaskar|kapil|yuvraj|jadeja|ashwin|pant|rahul|hardik|pandya|shami|siraj|"
     r"gambhir|ganguly|laxman|kumble|smith|warner|cummins|starc|maxwell|ponting|warne|mcgrath|hazlewood|labuschagne|stokes|buttler|archer|anderson|"
-    r"bairstow|williamson|boult|southee|mccullum|babar|afridi|akram|lara|gayle|de villiers|steyn|rabada|malinga|sangakkara|bradman|richards|khan|bose|roy)\b", re.I)
+    r"bairstow|williamson|boult|southee|mccullum|babar|afridi|akram|lara|gayle|de villiers|steyn|rabada|malinga|sangakkara|bradman|richards|khan|bose|roy)\b",
+    re.I,
+)
 
 
 def ball_facts(b: Ball) -> dict[str, Any]:
     """Everything a line about this ball may draw on."""
     s, team = b["score"], TEAMS[b["battingTeam"]].name
-    out = {"seq": b["seq"], "what": b["text"], "ball": b["label"], "runs": b["runs"],
-           "batter": b["batter"], "batter_now": f"{b['batterScore']['runs']} from {plural(b['batterScore']['balls'], 'ball')}", "bowler": b["bowler"],
-           "over": f"over {b['over']}, {plural(b['overRuns'], 'run')} {'in all, and it is finished' if b['overEnd'] else 'so far'}",
-           "score": f"{team} {s['runs']}/{s['wickets']}, scoring at {s['runRate']} an over",
-           "win_chance": ", ".join(f"{TEAMS[c].name} {p}%" for c, p in b["win"].items())}
+    out = {
+        "seq": b["seq"],
+        "what": b["text"],
+        "ball": b["label"],
+        "runs": b["runs"],
+        "batter": b["batter"],
+        "batter_now": f"{b['batterScore']['runs']} from {plural(b['batterScore']['balls'], 'ball')}",
+        "bowler": b["bowler"],
+        "over": f"over {b['over']}, {plural(b['overRuns'], 'run')} {'in all, and it is finished' if b['overEnd'] else 'so far'}",
+        "score": f"{team} {s['runs']}/{s['wickets']}, scoring at {s['runRate']} an over",
+        "win_chance": ", ".join(f"{TEAMS[c].name} {p}%" for c, p in b["win"].items()),
+    }
     if s["need"]:
         out["chase"] = f"need {s['need']} from {plural(s['ballsLeft'], 'ball')}, {s['requiredRate']} an over"
     elif s["need"] is None:
@@ -58,7 +72,16 @@ def ball_facts(b: Ball) -> dict[str, Any]:
 
 
 # ---- getting a line ready -----------------------------------------------------
-_TYPESET = {ord(c): plain for plain, fancy in (("-", "\u2010\u2011\u2012\u2013\u2014"), ("'", "\u2018\u2019"), ('"', "\u201c\u201d"), (" ", "\u00a0\u202f")) for c in fancy}
+_TYPESET = {
+    ord(c): plain
+    for plain, fancy in (
+        ("-", "\u2010\u2011\u2012\u2013\u2014"),
+        ("'", "\u2018\u2019"),
+        ('"', "\u201c\u201d"),
+        (" ", "\u00a0\u202f"),
+    )
+    for c in fancy
+}
 
 
 def plain(line: str) -> str:
@@ -68,7 +91,12 @@ def plain(line: str) -> str:
 
 def without_memory(line: str) -> str:
     """The same line without its claim about earlier balls: "Another four!" is a four, "beats him again" beats him."""
-    line = re.sub(r"\b(?:yet )?(a)nother (?!one\b)(?=([a-z]))", lambda m: f"{m[1]}n " if m[2] in "aeiou" else f"{m[1]} ", line, flags=re.I)
+    line = re.sub(
+        r"\b(?:yet )?(a)nother (?!one\b)(?=([a-z]))",
+        lambda m: f"{m[1]}n " if m[2] in "aeiou" else f"{m[1]} ",
+        line,
+        flags=re.I,
+    )
     line = re.sub(r",? (?:once |yet )?again(?: and again)?\b", "", line)
     return line[:1].upper() + line[1:]
 
@@ -76,11 +104,18 @@ def without_memory(line: str) -> str:
 def in_roles(line: str, b: Ball) -> str:
     """The line with BATTER, BOWLER, OUT and FIELDER for the names, so that a check need not know who plays."""
     w = b.get("wicket") or {}
-    for role, name in (("BATTER", b["batter"]), ("BOWLER", b["bowler"]), ("OUT", w.get("player")), ("FIELDER", w.get("fielder"))):
+    for role, name in (
+        ("BATTER", b["batter"]),
+        ("BOWLER", b["bowler"]),
+        ("OUT", w.get("player")),
+        ("FIELDER", w.get("fielder")),
+    ):
         if name:
             first, last = name.split()[0], name.split()[-1]
             line = re.sub(rf"\b(?:{re.escape(first)} )?{re.escape(last)}\b", role, line)
-    return re.sub(r"\bthe (?:batter|batsman)\b", "BATTER", re.sub(r"\bthe bowler\b", "BOWLER", line, flags=re.I), flags=re.I)
+    return re.sub(
+        r"\bthe (?:batter|batsman)\b", "BATTER", re.sub(r"\bthe bowler\b", "BOWLER", line, flags=re.I), flags=re.I
+    )
 
 
 # ---- the checks ----------------------------------------------------------------
@@ -101,7 +136,10 @@ def strangers(line: str, b: Ball) -> str:
 
 def numbers(line: str, b: Ball) -> str:
     """Every number is one of this ball's, and means what the line says it means."""
-    low, allowed = line.lower(), set(re.findall(r"\d+(?:\.\d+)?", " ".join(str(v) for k, v in ball_facts(b).items() if k != "seq")))
+    low, allowed = (
+        line.lower(),
+        set(re.findall(r"\d+(?:\.\d+)?", " ".join(str(v) for k, v in ball_facts(b).items() if k != "seq"))),
+    )
     for n in re.findall(r"\d+(?:\.\d+)?", low):
         if n not in allowed:
             return f"{n} is not a number of this ball"
@@ -109,7 +147,9 @@ def numbers(line: str, b: Ball) -> str:
         if word != "one" and str(n) not in allowed and re.search(rf"\b{word}\b", low):
             return f"{word} is not a number of this ball"
     # Bigger numbers in words cannot be checked digit by digit, so they are not allowed at all.
-    if re.search(r"\b(thir|four|fif|six|seven|eigh|nine)teen\b|\b(twen|thir|for|fif|six|seven|eigh|nine)ty\b|\bthousand\b", low):
+    if re.search(
+        r"\b(thir|four|fif|six|seven|eigh|nine)teen\b|\b(twen|thir|for|fif|six|seven|eigh|nine)ty\b|\bthousand\b", low
+    ):
         return "a big number in words"
     return _misused(low, b)
 
@@ -123,7 +163,10 @@ def _misused(low: str, b: Ball) -> str:
         (r"(\d+)/(\d+)", {(s["runs"], s["wickets"])}),
         (r"(\d+) (?:runs? )?(?:off|from|in) (?:the|this|that) over", {(b["overRuns"],)}),
         (r"(?:needs?|needing|requires?) (?:just |only |still |a further )?(\d+)(?![.\d]* an over)", {(need,)}),
-        (r"(?<!from )(?<!off )\b(\d+) (?:runs? |more |still )*(?:needed|required|to win|to go|to get(?= (?:from|off|in)\b|\W*$))", {(need,)}),
+        (
+            r"(?<!from )(?<!off )\b(\d+) (?:runs? |more |still )*(?:needed|required|to win|to go|to get(?= (?:from|off|in)\b|\W*$))",
+            {(need,)},
+        ),
         (r"(?:needed|required|to win|to get|to go) (?:from|off|in) (?:just |only |the last )?(\d+)", {(left,)}),
         (r"(\d+) balls? (?:left|remaining|to go|to play|to get)", {(left,)}),
         (r"(\d+(?:\.\d+)?) an over", {(s["runRate"],), (s["requiredRate"],)}),
@@ -136,15 +179,22 @@ def _misused(low: str, b: Ball) -> str:
         for m in re.findall(pattern, low):
             if (m if isinstance(m, tuple) else (m,)) not in allowed:
                 return f"{m} does not mean that"
-    for clause in re.split(r"[.,;!?](?!\d)", low):  # "20 from 13" is the batter or the chase. The words around it may say which
+    for clause in re.split(
+        r"[.,;!?](?!\d)", low
+    ):  # "20 from 13" is the batter or the chase. The words around it may say which
         chase = re.search(r"\b(need\w*|requir\w*|chas\w*|target|equation|to (win|get|go)|left|remain\w*)\b", clause)
         person = re.search(r"\b(has|have|on|reach\w*|moves?|goes|gets|his|he|made|makes?|departs|races?)\b", clause)
-        right_pairs = {(need, left)} if chase and not person else scores if person and not chase else scores | {(need, left)}
+        right_pairs = (
+            {(need, left)} if chase and not person else scores if person and not chase else scores | {(need, left)}
+        )
         for x, y in re.findall(r"(\d+) (?:off|from) (\d+)", clause):
             if (int(x), int(y)) not in right_pairs:
                 return f"{x} from {y} is nobody's"
     named = [p for c, p in b["win"].items() if TEAMS[c].name.lower() in low]
-    if any(int(p) not in (named if len(named) == 1 else b["win"].values()) for p in re.findall(r"(\d+) ?(?:%|per ?cent)", low)):
+    if any(
+        int(p) not in (named if len(named) == 1 else b["win"].values())
+        for p in re.findall(r"(\d+) ?(?:%|per ?cent)", low)
+    ):
         return "that is the other side's chance"
     return ""
 
@@ -156,32 +206,41 @@ _BATS = (
     r"play(?:s|ed|ing)?|reach\w*|climb\w*|rocket\w*|muscl\w+|power\w*|push\w* (?:a|an|the|one|it|that|to|for|\d+)|works? (?:a|the|one|it|that|\d+)|punish\w*|"
     r"(?:takes?|gets?|picks? up|collects?|steals?) (?:a|an|the|one|two|three|\d+)(?: \w+)? ?(?:runs?|single|two|three|four|six|boundary)|gets? (?:off|going|moving)|"
     r"finds? (?:a|the) (?:gap|rope|boundary|fence)|sends? (?:a|an|it|that|this|one)|hits? (?:a|an|it|that|this|one|out|for|back)|makes? \d+|adds? (?:a|an|one|two|\d+)|"
-    r"misses?(?! (?:his|the|a) (?:line|length|mark|target|yorker))|departs?|falls?|walks? (?:back|off)|moves? (?:to|on)|has \d+|(?:(?:is|now|on|at|still) )*\d+ (?:from|off)")
+    r"misses?(?! (?:his|the|a) (?:line|length|mark|target|yorker))|departs?|falls?|walks? (?:back|off)|moves? (?:to|on)|has \d+|(?:(?:is|now|on|at|still) )*\d+ (?:from|off)"
+)
 # What only a bowler does.
 _BOWLS = r"bowls\b|delivers?|oversteps?|(?:refuses to )?(?:concedes?|leaks?|gives? away|give \w+ away)|beats? the bat|(?:gets?|takes?) his man|traps?|cleans? up|strikes(?= at|[!,.]|$)"
 _SOON = r"(?: (?:has|is|was|just|now|then|also|simply|barely|nearly|almost|quickly|neatly|calmly|easily|gently|only|still|duly|finally|carefully|solidly|safely))*"
-_HIT = (r"(?:tucked|nudged|dabbed|driven|pulled|clipped|flicked|glanced|lofted|worked|guided|placed|pushed|single|one|two|three|four|six|boundary|"
-        r"drive|cut|pull|sweep|dab|push|nudge|block|shot|stroke|runs?|score|tally|innings|count|bat|\d+)")
-_BOWLERS_OWN = (r"(?:[\w-]+ ){0,2}?(?:ball|delivery|deliveries|over|line|length|pace|yorker|wide|no-ball|mistake|error|plan|day|face|hands?|way|favour|side|work|trap|control|accuracy|"
-                r"discipline|effort|best|turn|answer|smile|start|wicket|strike|extra|gift|patience|rhythm|nerve|head|eyes?|attack|mind|job|question|battle|round|duel|luck|man)\b")
+_HIT = (
+    r"(?:tucked|nudged|dabbed|driven|pulled|clipped|flicked|glanced|lofted|worked|guided|placed|pushed|single|one|two|three|four|six|boundary|"
+    r"drive|cut|pull|sweep|dab|push|nudge|block|shot|stroke|runs?|score|tally|innings|count|bat|\d+)"
+)
+_BOWLERS_OWN = (
+    r"(?:[\w-]+ ){0,2}?(?:ball|delivery|deliveries|over|line|length|pace|yorker|wide|no-ball|mistake|error|plan|day|face|hands?|way|favour|side|work|trap|control|accuracy|"
+    r"discipline|effort|best|turn|answer|smile|start|wicket|strike|extra|gift|patience|rhythm|nerve|head|eyes?|attack|mind|job|question|battle|round|duel|luck|man)\b"
+)
 
 
 def players(line: str, b: Ball) -> str:
     """The shot and the runs are the batter's, the ball is the bowler's."""
     t = in_roles(line, b)
-    if m := re.search(rf"(?<!\bfrom )(?<!\boff )(?<!\bby )(?<!\bof )(?<!\bto )(?<!\bfor )\bBOWLER{_SOON} (?:{_BATS})\b", t):
+    if m := re.search(
+        rf"(?<!\bfrom )(?<!\boff )(?<!\bby )(?<!\bof )(?<!\bto )(?<!\bfor )\bBOWLER{_SOON} (?:{_BATS})\b", t
+    ):
         return f"the bowler did not bat: {m[0]!r}"
     if re.search(r"\b(?:four|six|two|three|single|boundary) from (?:the )?BOWLER\b(?!')", t, re.I):
         return "the runs are the batter's"
     if m := re.search(rf"\bBOWLER's? (?:(?:[\w-]+ )?{_HIT}\b(?!-)|(?!{_BOWLERS_OWN})[\w-]+)", t):
         return f"that is not the bowler's: {m[0]!r}"
-    if m := re.search(rf"\bBATTER{_SOON} (?:{_BOWLS})(?!\w)|\bBATTER's (?:delivery|yorker|over|spell|no-ball|line and length)\b", t):
+    if m := re.search(
+        rf"\bBATTER{_SOON} (?:{_BOWLS})(?!\w)|\bBATTER's (?:delivery|yorker|over|spell|no-ball|line and length)\b", t
+    ):
         return f"the batter did not bowl: {m[0]!r}"
     if re.search(r"\bBATTER is (?:blocked|pushed|driven|cut|pulled|tucked|nudged|dabbed|flicked|worked|clipped)\b", t):
         return "that happened to the ball, not to the batter"
     runs, balls = b["batterScore"]["runs"], b["batterScore"]["balls"]
     for m in re.finditer(rf"\b{runs} (?:from|off|\() ?{balls}\b", t):
-        said = re.split(r"[.!?]", t[:m.start()])[-1]
+        said = re.split(r"[.!?]", t[: m.start()])[-1]
         if "BOWLER" in said and "BATTER" not in said:
             return "those runs are the batter's"
     return ""
@@ -190,13 +249,35 @@ def players(line: str, b: Ball) -> str:
 # Things that happen on a ball. They may only be said if the description says so too.
 _EVENTS = re.compile(
     r"\b(beat|miss|edge|nick|dropped|appeal|shout|review|umpire|yorker|bounce|googly|doosra|spin|swing|seam|movement|slower|toss|short|injur|helmet|overthrow|misfield|fumbl|"
-    r"div(?:e|es|ed|ing)\b)", re.I)
+    r"div(?:e|es|ed|ing)\b)",
+    re.I,
+)
 # What a line may call a shot, by the word in the description. Soft shots may stand for each other.
-_SHOTS = {"block": "block|defend|dug", "defen": "block|defend|dug", "cut": "cut", "driv": "driv", "drove": "driv", "pull": "pull", "sweep": "swept", "swept": "swept", "slog": "slog", "hook": "hook",
-          "scoop": "scoop", "flick": "flick|clip|glanc", "glanc": "glanc|flick|tuck", "nudg": "nudg|tuck|work|dab|clip|glanc|guid|push", "dab": "dab|guid|glanc", "tuck": "tuck|nudg|work|clip|glanc", "dug": "dug", "digs": "dug", "dig ": "dug"}
+_SHOTS = {
+    "block": "block|defend|dug",
+    "defen": "block|defend|dug",
+    "cut": "cut",
+    "driv": "driv",
+    "drove": "driv",
+    "pull": "pull",
+    "sweep": "swept",
+    "swept": "swept",
+    "slog": "slog",
+    "hook": "hook",
+    "scoop": "scoop",
+    "flick": "flick|clip|glanc",
+    "glanc": "glanc|flick|tuck",
+    "nudg": "nudg|tuck|work|dab|clip|glanc|guid|push",
+    "dab": "dab|guid|glanc",
+    "tuck": "tuck|nudg|work|clip|glanc",
+    "dug": "dug",
+    "digs": "dug",
+    "dig ": "dug",
+}
 _PRAISE = re.compile(
     r"\b(?:lovely|beautiful\w*|class(?:y|ic)?|elegant\w*|gorgeous\w*|superb\w*|cracking|great|brilliant\w*|perfect\w*|exquisite\w*|sweet\w*|fine|what a) "
-    r"(?:shot|stroke|hit|timing|placement|drive|four|boundary)\b|\btimed\b|\btiming\b")
+    r"(?:shot|stroke|hit|timing|placement|drive|four|boundary)\b|\btimed\b|\btiming\b"
+)
 
 
 def shots(line: str, b: Ball) -> str:
@@ -214,7 +295,11 @@ def shots(line: str, b: Ball) -> str:
         return "it was no six"
     if re.search(r"\b(fours?|boundar(y|ies))\b", hits) and not (b["isFour"] or b["isSix"]):
         return "it was no four"
-    if re.search(r"(?<!not a )(?<!every )\bsingle\b", low) and b["batRuns"] != 1 and not (b["runs"] == 1 and re.search(r"bye|wide|no.?ball", low)):
+    if (
+        re.search(r"(?<!not a )(?<!every )\bsingle\b", low)
+        and b["batRuns"] != 1
+        and not (b["runs"] == 1 and re.search(r"bye|wide|no.?ball", low))
+    ):
         return "it was no single"
     if "wide" not in what and re.search(r"\bwides?\b(?! (?:of|on)\b)", low):
         return "it was no wide"
@@ -231,9 +316,13 @@ _STILL = r"(?:still|stays?|stayed|staying|remains?|remaining|stuck|holds?|holdin
 _MOVED = r"(?:moves?|moved|moving|climbs?|climbing|jumps?|rises?|races?|surges?|creeps?|goes|gets|reach(?:es|ed)?|brings?|lifts?|bumps?|pushes|advances?)"
 _PROGRESS = re.compile(
     r"\bticking\b|\brotat(?:es|ed|ing)\b|\bfinds (?:a|the) gap\b|\bcollects?\b|\bscampers?\b|\bgets? off the mark\b|\badds? (?:a|an|one|\d+)\b|\btakes? the run\b|"
-    r"\bkeep\w* (?:things|the (?:score|scoreboard|board|total|runs)) (?:moving|flowing|climbing|going)\b|(?<!required )(?<!asking )\brun rate (?:climbs|rises|goes up|improves|jumps)\b", re.I)
+    r"\bkeep\w* (?:things|the (?:score|scoreboard|board|total|runs)) (?:moving|flowing|climbing|going)\b|(?<!required )(?<!asking )\brun rate (?:climbs|rises|goes up|improves|jumps)\b",
+    re.I,
+)
 _ROTATED = re.compile(r"\brotat(?:es|ed|ing)(?: the)? strike|\boff strike\b|\bhands? (?:over )?the strike\b")
-_KEPT_STRIKE = re.compile(r"\b(keep\w*|retain\w*|hold\w*) (on to )?(the )?strike\b(?! (moving|rotating|ticking|turning))")
+_KEPT_STRIKE = re.compile(
+    r"\b(keep\w*|retain\w*|hold\w*) (on to )?(the )?strike\b(?! (moving|rotating|ticking|turning))"
+)
 
 
 def standing(line: str, b: Ball) -> str:
@@ -241,16 +330,31 @@ def standing(line: str, b: Ball) -> str:
     low, s, runs = line.lower(), b["score"], b["batterScore"]["runs"]
     his, total = rf"\b{runs}(?![/\d]|\.\d)", rf"{s['runs']}/{s['wickets']}"
     same_batter = b["next"]["strikerId"] == b["batterId"]
-    if b["batRuns"] and re.search(rf"\b{_STILL}\b(?: \w+){{0,2}} (?:on |at )?(?:{his})|\bkeep\w* \w+ (?:on|at) {his}", low):
-        if not re.search(rf"\b(?:needs?|needed|required|target|to win)\b[^.!?]*{his}|{his}[^.!?]*\b(?:needed|required|target|to win|left|remain)", low):
+    if b["batRuns"] and re.search(
+        rf"\b{_STILL}\b(?: \w+){{0,2}} (?:on |at )?(?:{his})|\bkeep\w* \w+ (?:on|at) {his}", low
+    ):
+        if not re.search(
+            rf"\b(?:needs?|needed|required|target|to win)\b[^.!?]*{his}|{his}[^.!?]*\b(?:needed|required|target|to win|left|remain)",
+            low,
+        ):
             return "the batter's score did change"
     if b["runs"] and re.search(rf"\b{_STILL}\b(?: \w+){{0,2}} (?:on |at )?{total}", low):
         return "the total did change"
-    if runs != s["runs"] and re.search(rf"\btotal\b[^.!?,;]* to {his}|\bthe score\b[^.!?,;]* to {his}(?! (?:from|off))", low) and "his total" not in low:
+    if (
+        runs != s["runs"]
+        and re.search(rf"\btotal\b[^.!?,;]* to {his}|\bthe score\b[^.!?,;]* to {his}(?! (?:from|off))", low)
+        and "his total" not in low
+    ):
         return "that is the batter's score, not the total"
     if b["runs"] and re.search(r"\bunchanged\b|\bno change\b|\bstatic\b|\bstands still\b", low):
         return "something did change"
-    if not b["batRuns"] and not b["isWicket"] and re.search(rf"\b{_MOVED}\b(?: (?!keep|stay|still|at\b|on\b)\w+){{0,3}}? (?:to |on to |up to )?{his}|\bup to {his}", low):
+    if (
+        not b["batRuns"]
+        and not b["isWicket"]
+        and re.search(
+            rf"\b{_MOVED}\b(?: (?!keep|stay|still|at\b|on\b)\w+){{0,3}}? (?:to |on to |up to )?{his}|\bup to {his}", low
+        )
+    ):
         if not re.search(rf"\b(?:score|total|chase|equation|target)\b[^.!?]*{his}", low):
             return "the batter's score did not change"
     if not b["runs"] and not b["isWicket"] and (m := _PROGRESS.search(line)):
@@ -260,12 +364,24 @@ def standing(line: str, b: Ball) -> str:
     return "the strike did change" if _KEPT_STRIKE.search(low) and not same_batter else ""
 
 
-_NEW_BATTER = re.compile(r"\barriv\w+|\bnew (?:man|batter|batsman)\b|\b(?:walks|comes) (?:in|out|to the crease)\b|\bstarts? (?:his|the) (?:stay|innings|knock)\b")
-_TROUBLE = re.compile(r"\b(reeling|collaps\w*|crumbl\w*|in (?:deep |real |big |serious )?trouble|in tatters|on the brink)\b")
-_OVER_ENDS = re.compile(r"\b(end|finish|clos|complet|wrap|conclud)\w*\b.{0,20}\bover\b|\bover (?:is )?(?:ends?|done|finish\w*|conclud\w*|complete)\b")
-_INNINGS_ENDS = re.compile(r"(?<!business )\b(?:end|finish|clos|complet|wrap)\w*\b(?! \w+'s| his)[^.!?]{0,14}\binnings\b|\binnings (?:is |are )?(?:over|done|closed|complete)\b")
-_CHASE = re.compile(r"\bchas(?:e|es|ing|ed)\b|(?<!hits the )(?<!on )\btargets?\b|\bequation\b|\brequired\b|\basking rate\b|\bpursuit\b")
-_FIELDERS_CHASE = re.compile(r"\bbother to chase\b|\bgives? chase\b|\bchase (?:from the fielder|in the deep|to the rope)\b")
+_NEW_BATTER = re.compile(
+    r"\barriv\w+|\bnew (?:man|batter|batsman)\b|\b(?:walks|comes) (?:in|out|to the crease)\b|\bstarts? (?:his|the) (?:stay|innings|knock)\b"
+)
+_TROUBLE = re.compile(
+    r"\b(reeling|collaps\w*|crumbl\w*|in (?:deep |real |big |serious )?trouble|in tatters|on the brink)\b"
+)
+_OVER_ENDS = re.compile(
+    r"\b(end|finish|clos|complet|wrap|conclud)\w*\b.{0,20}\bover\b|\bover (?:is )?(?:ends?|done|finish\w*|conclud\w*|complete)\b"
+)
+_INNINGS_ENDS = re.compile(
+    r"(?<!business )\b(?:end|finish|clos|complet|wrap)\w*\b(?! \w+'s| his)[^.!?]{0,14}\binnings\b|\binnings (?:is |are )?(?:over|done|closed|complete)\b"
+)
+_CHASE = re.compile(
+    r"\bchas(?:e|es|ing|ed)\b|(?<!hits the )(?<!on )\btargets?\b|\bequation\b|\brequired\b|\basking rate\b|\bpursuit\b"
+)
+_FIELDERS_CHASE = re.compile(
+    r"\bbother to chase\b|\bgives? chase\b|\bchase (?:from the fielder|in the deep|to the rope)\b"
+)
 
 
 def moment(line: str, b: Ball) -> str:
@@ -274,15 +390,24 @@ def moment(line: str, b: Ball) -> str:
     opening = bat["runs"] == b["batRuns"] > 0  # the batter's first runs
     for word, noun in re.findall(rf"\b({'|'.join(ORDINALS)}) (\w+)", low):
         n = ORDINALS[word]
-        true = (noun in ("man", "slip") or (noun == "over" and n == b["over"]) or (noun == "ball" and n in (b["ball"], bat["balls"]))
-                or (noun in ("run", "runs") and n == 1 and opening) or (noun == "innings" and n == b.get("innings")))
+        true = (
+            noun in ("man", "slip")
+            or (noun == "over" and n == b["over"])
+            or (noun == "ball" and n in (b["ball"], bat["balls"]))
+            or (noun in ("run", "runs") and n == 1 and opening)
+            or (noun == "innings" and n == b.get("innings"))
+        )
         if not true:
             return f"not the {word} {noun}"
     if "off the mark" in low and not opening:
         return "already off the mark, or not yet"
     if re.search(r"\b(starts?|started|begins?|began|opens|opened)\b", low) and b["ball"] != 1 and bat["balls"] != 1:
         return "nothing starts here"
-    if re.search(r"\b(flyer|flying start|brisk start|quick start)\b", low) and bat["balls"] > 12 and b["score"]["balls"] > 24:
+    if (
+        re.search(r"\b(flyer|flying start|brisk start|quick start)\b", low)
+        and bat["balls"] > 12
+        and b["score"]["balls"] > 24
+    ):
         return "that start was long ago"
     if _TROUBLE.search(low) and b["win"][b["battingTeam"]] >= 45 and b["score"]["runs"] > 22 * b["score"]["wickets"]:
         return "that side is not in trouble"
@@ -304,23 +429,38 @@ _WON = re.compile(_WINNERS.pattern + r"|\bvictory\b|\bgame over\b|\bmatch (?:is 
 
 def _match_over(low: str, b: Ball) -> str:
     winner = b["result"].get("winner")
-    return next(("that side did not win" for m in _WINNERS.finditer(low) if not winner or m[1] != TEAMS[winner].name.lower()), "")
+    return next(
+        ("that side did not win" for m in _WINNERS.finditer(low) if not winner or m[1] != TEAMS[winner].name.lower()),
+        "",
+    )
 
 
-_OUT = re.compile(r"\b(out|gone|wicket|dismiss\w*|departs?|castled|timber|lbw|stumped|breakthrough|cleans? up|cleaned up|holes? out|has to go|walks? back|"
-                  r"(?:is|gets|was|been|has been|clean) (?:bowled|caught|trapped|run out)|bowled him)\b", re.I)
+_OUT = re.compile(
+    r"\b(out|gone|wicket|dismiss\w*|departs?|castled|timber|lbw|stumped|breakthrough|cleans? up|cleaned up|holes? out|has to go|walks? back|"
+    r"(?:is|gets|was|been|has been|clean) (?:bowled|caught|trapped|run out)|bowled him)\b",
+    re.I,
+)
 # Ways of getting out, and the words that belong to one of them only.
 _WAYS = {
     "bowled": r"\bbowled\b|\bcastled\b|\btimber\b|\bcleans? up\b|\bcleaned up\b|\bthrough the gate\b|\b(?:hits|into|onto|on to) the stumps\b",
-    "caught": r"\bcaught\b|\bcatch\w*\b|\bholes? out\b|\bholds on\b|\bin the air\b", "lbw": r"\blbw\b|\bplumb\b|\btrap(?:s|ped)\b",
-    "stumped": r"\bstump(?:ed|ing)\b", "run out": r"\brun out\b|\bmix-up\b|\bdirect hit\b"}
+    "caught": r"\bcaught\b|\bcatch\w*\b|\bholes? out\b|\bholds on\b|\bin the air\b",
+    "lbw": r"\blbw\b|\bplumb\b|\btrap(?:s|ped)\b",
+    "stumped": r"\bstump(?:ed|ing)\b",
+    "run out": r"\brun out\b|\bmix-up\b|\bdirect hit\b",
+}
 
 
 def wickets(line: str, b: Ball) -> str:
     """Nobody is out who is not, and the wicket fell the way it did."""
     low, w = line.lower(), b["wicket"]
     if not b["isWicket"]:
-        if m := _OUT.search(re.sub(r"\b(not out|out (?:to|of|wide|there|here)|outside|without|(?:dug|digs?|digging) (?:[\w'-]+ ){0,4}?out)\b", "", low)):
+        if m := _OUT.search(
+            re.sub(
+                r"\b(not out|out (?:to|of|wide|there|here)|outside|without|(?:dug|digs?|digging) (?:[\w'-]+ ){0,4}?out)\b",
+                "",
+                low,
+            )
+        ):
             return f"nobody is out: {m[0]!r}"
         if re.search(r"\bBOWLER strikes(?= at|[!,.]|$)", in_roles(line, b)):
             return "nobody is out"
@@ -332,9 +472,13 @@ def wickets(line: str, b: Ball) -> str:
         if kind != w["kind"] and re.search(words, re.sub(r"\bcaught and bowled\b", "", low) if own_catch else low):
             return f"it was {w['kind']}, not {kind}"
     t = in_roles(line, b)
-    if w["kind"] == "run out" and re.search(r"\bBOWLER (?:strikes|gets (?:his|the) man|takes|claims|breaks through|removes|dismisses)", t):
+    if w["kind"] == "run out" and re.search(
+        r"\bBOWLER (?:strikes|gets (?:his|the) man|takes|claims|breaks through|removes|dismisses)", t
+    ):
         return "a run out is not the bowler's"
-    if w["player"] != b["batter"] and re.search(r"\bBATTER (?:departs?|is (?:gone|out)|has to go|goes for|falls|walks|run out)", t):
+    if w["player"] != b["batter"] and re.search(
+        r"\bBATTER (?:departs?|is (?:gone|out)|has to go|goes for|falls|walks|run out)", t
+    ):
         return "the other batter is out"
     return ""
 
@@ -342,16 +486,33 @@ def wickets(line: str, b: Ball) -> str:
 _NUM = rf"(?:\d+(?:\.\d+)?|{'|'.join(WORDS)})"
 _FIGURES = rf"{_NUM} (?:from|off|of) (?:just |only )?{_NUM}"
 # A part of a sentence that is nothing but a name and a figure: "Callahan 50 from 27", "India 9/1", "over 3 still 1".
-_BARE = re.compile(rf"^(?:(?:and|now|still|at|on|just|only|already|score|total|tally|team|chase|target|run rate|the|his|over|BATTER|BOWLER|OUT|{'|'.join(t.name for t in TEAMS.values())})(?:'s)? )*"
-                   rf"(?:{_FIGURES}(?: balls?)?|\d+/\d+|{_NUM} an over|{_NUM} runs?|{_NUM})(?: (?:now|still|so far|in over \d+|in|total|left|to go|balls?|runs?|an over|at {_NUM}))*$", re.I)
-_FIGURES_ACT = re.compile(rf"\b(?:(?:his|their)|(?:BATTER|BOWLER|OUT)'s?) {_FIGURES}\b|\b{_FIGURES}(?: balls)? (?:keeps?|stays?|jumps?|holds?|rolls?|climbs?|creeps?|shows?|lifts?|boosts?|pushes)\b", re.I)
-_JUST_RUNS = re.compile(rf"^(?:just |only )?(?:{'|'.join(WORDS)})(?: runs?)?$", re.I)  # "One run, and it was well earned" is a sentence
-_WHERE_IT_STANDS = re.compile(rf"^(?:(?:still|now|already|just) (?:stuck )?(?:on |at )?{_FIGURES}(?: balls?)?|(?:and )?(?:{'|'.join(t.name for t in TEAMS.values())}) (?:now |are |sit |stand |move |up )*(?:at |on |to )\d+/\d+)$", re.I)
+_BARE = re.compile(
+    rf"^(?:(?:and|now|still|at|on|just|only|already|score|total|tally|team|chase|target|run rate|the|his|over|BATTER|BOWLER|OUT|{'|'.join(t.name for t in TEAMS.values())})(?:'s)? )*"
+    rf"(?:{_FIGURES}(?: balls?)?|\d+/\d+|{_NUM} an over|{_NUM} runs?|{_NUM})(?: (?:now|still|so far|in over \d+|in|total|left|to go|balls?|runs?|an over|at {_NUM}))*$",
+    re.I,
+)
+_FIGURES_ACT = re.compile(
+    rf"\b(?:(?:his|their)|(?:BATTER|BOWLER|OUT)'s?) {_FIGURES}\b|\b{_FIGURES}(?: balls)? (?:keeps?|stays?|jumps?|holds?|rolls?|climbs?|creeps?|shows?|lifts?|boosts?|pushes)\b",
+    re.I,
+)
+_JUST_RUNS = re.compile(
+    rf"^(?:just |only )?(?:{'|'.join(WORDS)})(?: runs?)?$", re.I
+)  # "One run, and it was well earned" is a sentence
+_WHERE_IT_STANDS = re.compile(
+    rf"^(?:(?:still|now|already|just) (?:stuck )?(?:on |at )?{_FIGURES}(?: balls?)?|(?:and )?(?:{'|'.join(t.name for t in TEAMS.values())}) (?:now |are |sit |stand |move |up )*(?:at |on |to )\d+/\d+)$",
+    re.I,
+)
 # "No run, India need 56 from 29 balls." is true, and the fan has just read it.
-_READ_OUT = re.compile(rf"^(?:(?:no|one|a|two|three|four|six|{_NUM}) ?(?:runs?|single|dot(?: ball)?)?|(?:a )?(?:wide|bye|leg bye|no-ball))[,.!:;]? (?:and |as |so )?(?:{'|'.join(t.name for t in TEAMS.values())})(?: still)? "
-                       rf"(?:needs?|requires?|are|is|sit|stay|move to|reach) (?:at |on )?(?:{_FIGURES}(?: balls?)?|\d+/\d+)[.!]*$", re.I)
-_OVER_NOTE = re.compile(rf"^(?:(?:and |the )?over (?!(?:ends|finishes|closes|goes) (?:with|for) )(?:\d+ )?(?:is )?(?:now|at|holds?|stays?|still|remains?|reaches|unchanged|ends?|finish\w*|closed|complete\w*|done|climbs?|jumps?|caps?|sits?|rises?|ticks?|barely|in|{_NUM})\b|"
-                        r"(?:score|total|tally|team|chase|rate|run rate) (?:up|on|steady|tight\w*|still|flat|unchanged)$)", re.I)
+_READ_OUT = re.compile(
+    rf"^(?:(?:no|one|a|two|three|four|six|{_NUM}) ?(?:runs?|single|dot(?: ball)?)?|(?:a )?(?:wide|bye|leg bye|no-ball))[,.!:;]? (?:and |as |so )?(?:{'|'.join(t.name for t in TEAMS.values())})(?: still)? "
+    rf"(?:needs?|requires?|are|is|sit|stay|move to|reach) (?:at |on )?(?:{_FIGURES}(?: balls?)?|\d+/\d+)[.!]*$",
+    re.I,
+)
+_OVER_NOTE = re.compile(
+    rf"^(?:(?:and |the )?over (?!(?:ends|finishes|closes|goes) (?:with|for) )(?:\d+ )?(?:is )?(?:now|at|holds?|stays?|still|remains?|reaches|unchanged|ends?|finish\w*|closed|complete\w*|done|climbs?|jumps?|caps?|sits?|rises?|ticks?|barely|in|{_NUM})\b|"
+    r"(?:score|total|tally|team|chase|rate|run rate) (?:up|on|steady|tight\w*|still|flat|unchanged)$)",
+    re.I,
+)
 _NO_SUBJECT = re.compile(r"^(?:keeps|adds|lifts|gives|takes|brings|pushes|moves)\b")
 
 
@@ -370,16 +531,33 @@ def sentence(line: str, b: Ball) -> str:
         return "notes"
     for s in re.split(r"(?<=[.!?]) ", t):
         parts = [p.strip(" .!?") for p in re.split(r",(?!\d)|;| - ", s)]
-        if len(parts) == 2 and not re.search(r"\d", parts[0]) and parts[0].count(" ") > 2 and ", " + parts[1] in s and _WHERE_IT_STANDS.match(parts[1]):
+        if (
+            len(parts) == 2
+            and not re.search(r"\d", parts[0])
+            and parts[0].count(" ") > 2
+            and ", " + parts[1] in s
+            and _WHERE_IT_STANDS.match(parts[1])
+        ):
             continue  # "No luck for Brandt here, still on 6 from 8 balls."
         if len(parts) > 1 and any((_BARE.match(p) and not _JUST_RUNS.match(p)) or _OVER_NOTE.match(p) for p in parts):
             return "a list of figures"
-        if len(parts) > 1 and _NO_SUBJECT.match(parts[1]) and not re.search(r"[A-Z]{3}", parts[0]):  # "A neat tuck to fine leg, keeps the rate steady."
+        if (
+            len(parts) > 1 and _NO_SUBJECT.match(parts[1]) and not re.search(r"[A-Z]{3}", parts[0])
+        ):  # "A neat tuck to fine leg, keeps the rate steady."
             return "notes"
     return ""
 
 
-CHECKS: tuple[Callable[[str, Ball], str], ...] = (strangers, sentence, players, shots, standing, moment, wickets, numbers)
+CHECKS: tuple[Callable[[str, Ball], str], ...] = (
+    strangers,
+    sentence,
+    players,
+    shots,
+    standing,
+    moment,
+    wickets,
+    numbers,
+)
 
 
 def fault(line: str, b: Ball) -> str:
@@ -401,21 +579,41 @@ bowler batter pick picks up take takes collect collects get gets now still stay 
 
 def echoes(line: str, b: Ball) -> bool:
     """True if the line says hardly more than the description above it and the score."""
+
     def words(text: str) -> set[str]:
         return {w[:4] for w in re.findall(r"[a-z]{2,}|\d+", text.lower())}  # nudged and nudges are the same word
-    figures = " ".join(re.findall(r"\d+", " ".join(str(v) for k, v in ball_facts(b).items() if k in ("batter_now", "score", "over"))))
+
+    figures = " ".join(
+        re.findall(r"\d+", " ".join(str(v) for k, v in ball_facts(b).items() if k in ("batter_now", "score", "over")))
+    )
     return len(words(line) - words(f"{b['text']} {b['batter']} {b['bowler']} {figures} {_DULL}")) < 3
 
 
 # ---- the headline of an innings ---------------------------------------------------
-_WINNING = re.compile(r"\b(w[io]ns?|winning|winners?|beats?|victor\w*|storm\w*|seal\w*|triumph\w*|clinch\w*|cruis\w*|home|defend\w*|prevail\w*|conquer\w*)\b", re.I)
-_LOSING = re.compile(r"\b(los[et]\w*|losing|defeat\w*|short|crumbl\w*|collaps\w*|fail\w*|surrender\w*|bow\w*|fold\w*)\b", re.I)
-_CLOSE = re.compile(r"\b(narrow\w*|tight|close|nail.?bit\w*|thrill\w*|edge|edged|scrap\w*|squeak\w*|squeez\w*|last.gasp|nerv\w*|tense|cliff.?hanger|photo.finish|hold on|held on|just)\b", re.I)
-_EASY = re.compile(r"\b(dominant|dominat\w*|crush\w*|thrash\w*|rout\w*|eas(?:y|ily)|comfortabl\w*|cruis\w*|stroll\w*|romp\w*|hammer\w*|demolish\w*|one.sided|emphatic\w*|big win|huge win)\b", re.I)
-_BIG_TOTAL = re.compile(r"\b(big|huge|massive|imposing|commanding|formidable|mammoth|daunting|stiff|towering|dominat\w*)\b", re.I)
+_WINNING = re.compile(
+    r"\b(w[io]ns?|winning|winners?|beats?|victor\w*|storm\w*|seal\w*|triumph\w*|clinch\w*|cruis\w*|home|defend\w*|prevail\w*|conquer\w*)\b",
+    re.I,
+)
+_LOSING = re.compile(
+    r"\b(los[et]\w*|losing|defeat\w*|short|crumbl\w*|collaps\w*|fail\w*|surrender\w*|bow\w*|fold\w*)\b", re.I
+)
+_CLOSE = re.compile(
+    r"\b(narrow\w*|tight|close|nail.?bit\w*|thrill\w*|edge|edged|scrap\w*|squeak\w*|squeez\w*|last.gasp|nerv\w*|tense|cliff.?hanger|photo.finish|hold on|held on|just)\b",
+    re.I,
+)
+_EASY = re.compile(
+    r"\b(dominant|dominat\w*|crush\w*|thrash\w*|rout\w*|eas(?:y|ily)|comfortabl\w*|cruis\w*|stroll\w*|romp\w*|hammer\w*|demolish\w*|one.sided|emphatic\w*|big win|huge win)\b",
+    re.I,
+)
+_BIG_TOTAL = re.compile(
+    r"\b(big|huge|massive|imposing|commanding|formidable|mammoth|daunting|stiff|towering|dominat\w*)\b", re.I
+)
 _SMALL_TOTAL = re.compile(r"\b(modest|low|small|below.par|sub.?par|disappointing|meagre|paltry)\b", re.I)
 # How the innings went from over to over is not among the facts the headline is made from.
-_COURSE = re.compile(r"\b(rally|rallied|recover\w*|fight.?back|come.?back|(?:late|strong|flying) (?:surge|flourish|charge|burst|finish|start)|finish\w* strong\w*)\b", re.I)
+_COURSE = re.compile(
+    r"\b(rally|rallied|recover\w*|fight.?back|come.?back|(?:late|strong|flying) (?:surge|flourish|charge|burst|finish|start)|finish\w* strong\w*)\b",
+    re.I,
+)
 
 
 def how_close(b: Ball) -> str:
@@ -432,7 +630,12 @@ def headline_fault(text: str, plain_text: str, options: dict[str, str], b: Ball)
     text = plain(text)
     low = text.lower()
     known = {w.lower() for w in re.findall(r"[A-Za-z]+", " ".join([plain_text, *options.values()]))}
-    if len(text) > 110 or re.search(r"\d|\b(" + "|".join(WORDS) + r")\b", low) or BANNED.search(text) or FAMOUS.search(text):
+    if (
+        len(text) > 110
+        or re.search(r"\d|\b(" + "|".join(WORDS) + r")\b", low)
+        or BANNED.search(text)
+        or FAMOUS.search(text)
+    ):
         return "a number, or something nobody said"
     if name := next((w for w in re.findall(r"(?<!^)\b([A-Z][a-z]+)", text) if w.lower() not in known), None):
         return f"{name} is not in the highlights"
@@ -453,14 +656,18 @@ def _half_way(low: str, b: Ball, decided: bool) -> str:
         return "nothing is decided yet"
     if re.search(r"\bchas\w*|\bpursuit\b", low) and not re.search(r"\bset\w*\b.*\bchase\b|\bto chase\b", low):
         return "nobody has chased yet"
-    if (_BIG_TOTAL.search(low) and runs < PAR_SCORE - 5) or (re.search(r"\bstrong total\b", low) and runs < PAR_SCORE - 15):
+    if (_BIG_TOTAL.search(low) and runs < PAR_SCORE - 5) or (
+        re.search(r"\bstrong total\b", low) and runs < PAR_SCORE - 15
+    ):
         return f"{runs} is not a big total"
     return f"{runs} is not a small total" if _SMALL_TOTAL.search(low) and runs > PAR_SCORE - 25 else ""
 
 
 def _after_the_match(text: str, won: bool, lost: bool, winner: str, b: Ball) -> str:
     chasers, low, how = b["battingTeam"], text.lower(), how_close(b)
-    named = sorted((low.find(TEAMS[c].name.lower()), c) for c in (chasers, b["bowlingTeam"]) if TEAMS[c].name.lower() in low)
+    named = sorted(
+        (low.find(TEAMS[c].name.lower()), c) for c in (chasers, b["bowlingTeam"]) if TEAMS[c].name.lower() in low
+    )
     if named and (won or lost):
         subject = named[0][1]  # "India beat Australia", "Australia fall short against India": the first one does it
         if (subject == winner) != won:
@@ -471,6 +678,9 @@ def _after_the_match(text: str, won: bool, lost: bool, winner: str, b: Ball) -> 
         return "the win was close"
     if re.search(r"\bdefend\w*", low) and winner == chasers:
         return "the winners chased"
-    if re.search(r"\bchase[sd]? down\b|\bcomplet\w* (?:the|a|their) chase\b|\bsuccessful chase\b", low) and winner != chasers:
+    if (
+        re.search(r"\bchase[sd]? down\b|\bcomplet\w* (?:the|a|their) chase\b|\bsuccessful chase\b", low)
+        and winner != chasers
+    ):
         return "the chase failed"
     return ""

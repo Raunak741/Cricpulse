@@ -6,7 +6,12 @@ import type { MatchSummary } from "@/types";
 export function useMatches() {
   const [state, setState] = useState<{ matches: MatchSummary[]; hasReal: boolean }>({ matches: [], hasReal: false });
   useEffect(() => {
-    const load = () => { if (document.visibilityState === "visible") api<{ matches: MatchSummary[]; realScores?: boolean }>("/api/matches").then((r) => setState({ matches: r.matches, hasReal: !!r.realScores })).catch(() => null); };
+    const load = () => {
+      if (document.visibilityState === "visible")
+        api<{ matches: MatchSummary[]; realScores?: boolean }>("/api/matches")
+          .then((r) => setState({ matches: r.matches, hasReal: !!r.realScores }))
+          .catch(() => null);
+    };
     load();
     const t = setInterval(load, 15_000);
     return () => clearInterval(t);

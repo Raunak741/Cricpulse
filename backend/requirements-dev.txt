@@ -2,5 +2,5 @@
 pytest>=8
 fakeredis[lua]>=2.26
 websockets>=14
-ruff>=0.14
+ruff==0.17.8                # exact, because another version may lay code out differently
 nodejs-wheel-binaries>=22   # Node for building the web app when it is not installed

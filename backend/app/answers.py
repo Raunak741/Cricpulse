@@ -5,6 +5,7 @@ a small server time. Instead tests/test_contract.py compares a real answer of ev
 a field that is missing, new or of another type fails the test. So this page cannot drift away from the server.
 The web app has the same shapes in frontend/src/types/index.ts.
 """
+
 from __future__ import annotations
 
 from typing import Any, Literal
@@ -94,6 +95,7 @@ class Ends(Answer):
 
 class Ball(Answer):
     """One delivery with everything that follows from it. The same over HTTP and on the socket."""
+
     type: Literal["ball"]
     matchId: str
     seq: int = Field(description="Consecutive for ever, also from one match to the next")
@@ -133,7 +135,9 @@ class Ball(Answer):
     text: str = Field(examples=["Frost to Rathore, four, driven through the covers"])
     win: dict[str, int] = Field(description="Win chance by team, in percent", examples=[{"IND": 62, "AUS": 38}])
     commentary: str
-    commentarySource: Literal["ai", "rules"] = Field(description="`rules`: from the templates. The AI's line may replace it later")
+    commentarySource: Literal["ai", "rules"] = Field(
+        description="`rules`: from the templates. The AI's line may replace it later"
+    )
 
 
 class Balls(Answer):
@@ -221,7 +225,9 @@ class InningsCard(Answer):
 class Match(MatchSummary):
     toss: Toss
     squads: dict[str, list[Player]]
-    openPrediction: OpenOver = Field(description="The only over that can be predicted now: the next one that has not started")
+    openPrediction: OpenOver = Field(
+        description="The only over that can be predicted now: the next one that has not started"
+    )
     previous: PreviousMatch | None
     summaries: list[InningsCard]
 
@@ -370,6 +376,7 @@ class Standing(Answer):
 
 class Versus(Answer):
     """A fan against the model, on the overs that both predicted."""
+
     overs: int
     you: int
     model: int
@@ -384,6 +391,7 @@ class MyPredictions(Answer):
 
 class ModelRecord(Answer):
     """How the model has done in the match being played."""
+
     played: int
     correct: int
     points: int
@@ -496,9 +504,21 @@ class RealScores(Answer):
     source: Source
 
 
-WHY = {401: "Nobody is signed in", 403: "Not allowed", 404: "No such thing", 409: "Not now, or not again", 422: "Something in the request is wrong", 429: "Too many at once. `Retry-After` says when to come back"}
+WHY = {
+    401: "Nobody is signed in",
+    403: "Not allowed",
+    404: "No such thing",
+    409: "Not now, or not again",
+    422: "Something in the request is wrong",
+    429: "Too many at once. `Retry-After` says when to come back",
+}
 
 
 def answers(model: type[Answer], *errors: int, status: int = 200) -> dict[str, Any]:
     """For a route's decorator: what it answers, and the ways in which it can refuse. Description only."""
-    return {"status_code": status, "response_model": None, "responses": {status: {"model": model, "description": "Done"}} | {code: {"model": Error, "description": WHY[code]} for code in (*errors, 422)}}
+    return {
+        "status_code": status,
+        "response_model": None,
+        "responses": {status: {"model": model, "description": "Done"}}
+        | {code: {"model": Error, "description": WHY[code]} for code in (*errors, 422)},
+    }

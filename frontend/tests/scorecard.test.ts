@@ -11,11 +11,23 @@ test("the browser and the server agree on every figure of five matches", () => {
     assert.equal(mine.length, m.innings.length);
     mine.forEach((inn, i) => {
       const s = m.innings[i];
-      assert.deepEqual([inn.runs, inn.wickets, inn.balls, inn.target, inn.battingTeam], [s.runs, s.wickets, s.balls, s.target, s.battingTeam]);
+      assert.deepEqual(
+        [inn.runs, inn.wickets, inn.balls, inn.target, inn.battingTeam],
+        [s.runs, s.wickets, s.balls, s.target, s.battingTeam],
+      );
       assert.deepEqual(inn.extras, s.extras);
-      assert.deepEqual(inn.batting, s.batting.map(({ strikeRate: _, ...b }: Record<string, unknown>) => b));
-      assert.deepEqual(inn.bowling, s.bowling.map(({ overs: _o, economy: _e, ...b }: Record<string, unknown>) => b));
-      assert.deepEqual(inn.overs.map(({ conceded: _, ...o }) => o), s.overs_list);
+      assert.deepEqual(
+        inn.batting,
+        s.batting.map(({ strikeRate: _, ...b }: Record<string, unknown>) => b),
+      );
+      assert.deepEqual(
+        inn.bowling,
+        s.bowling.map(({ overs: _o, economy: _e, ...b }: Record<string, unknown>) => b),
+      );
+      assert.deepEqual(
+        inn.overs.map(({ conceded: _, ...o }) => o),
+        s.overs_list,
+      );
       assert.deepEqual(inn.fallOfWickets, s.fallOfWickets);
       const stand = s.partnerships.at(-1);
       assert.deepEqual(inn.partnership, { runs: stand.runs, balls: stand.balls });

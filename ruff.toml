@@ -1,8 +1,11 @@
-# `ruff check .` from the root. Lines may be long: a table of rules reads best with one rule to a line.
+# `ruff check .` and `ruff format .` from the root.
 target-version = "py311"
-line-length = 200
+line-length = 120
 exclude = ["node_modules", ".venv", "frontend/node_modules"]
 src = ["backend"]
+
+[format]
+skip-magic-trailing-comma = true
 
 [lint]
 select = ["E", "F", "W", "B", "I", "UP", "ASYNC", "S", "PLE", "RUF"]
@@ -13,6 +16,9 @@ ignore = [
   "RUF001", "RUF002", "RUF003",                     # look-alike letters are the subject in moderation
   "RUF005", "RUF007", "RUF012",
 ]
+
+[lint.isort]
+split-on-trailing-comma = false
 
 [lint.per-file-ignores]
 "backend/tests/*" = ["S", "ASYNC", "B", "RUF"]

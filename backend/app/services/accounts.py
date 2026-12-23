@@ -1,4 +1,5 @@
 """What a fan leaves behind, and how it goes away again: on request, or when nobody can use it any more."""
+
 from __future__ import annotations
 
 import asyncio
@@ -13,14 +14,26 @@ from ..db import BallCall, ChatMessage, Prediction, Room, RoomMember, User, Writ
 
 log = logging.getLogger("cricpulse")
 HOUR = 3_600_000
-PUBLIC_FOR, ROOM_FOR = 6 * HOUR, 7 * 24 * HOUR  # how long a message is on show: a match lasts ten minutes, a group of friends longer
+PUBLIC_FOR, ROOM_FOR = (
+    6 * HOUR,
+    7 * 24 * HOUR,
+)  # how long a message is on show: a match lasts ten minutes, a group of friends longer
 AT_ONCE = 500
 
 
 async def forget(s: AsyncSession, ids: Sequence[str]) -> None:
     """Delete these fans and all that is theirs. A room goes on without them if somebody else is in it."""
-    other = select(func.min(RoomMember.user_id)).where(RoomMember.room_id == Room.id, RoomMember.user_id.not_in(ids)).scalar_subquery()
-    await s.execute(update(Room).where(Room.owner_id.in_(ids), other.is_not(None)).values(owner_id=other).execution_options(synchronize_session=False))
+    other = (
+        select(func.min(RoomMember.user_id))
+        .where(RoomMember.room_id == Room.id, RoomMember.user_id.not_in(ids))
+        .scalar_subquery()
+    )
+    await s.execute(
+        update(Room)
+        .where(Room.owner_id.in_(ids), other.is_not(None))
+        .values(owner_id=other)
+        .execution_options(synchronize_session=False)
+    )
     empty = list((await s.execute(select(Room.id).where(Room.owner_id.in_(ids)))).scalars())
     await s.execute(delete(ChatMessage).where(or_(ChatMessage.user_id.in_(ids), ChatMessage.room_id.in_(empty))))
     await s.execute(delete(RoomMember).where(or_(RoomMember.user_id.in_(ids), RoomMember.room_id.in_(empty))))
@@ -34,11 +47,24 @@ async def tidy() -> tuple[int, int]:
     """Delete messages that are no longer shown, and guests whose sign-in has run out: nobody can get back into those."""
     now = now_ms()
     async with WriteSession() as s:
-        shown = or_(and_(ChatMessage.room_id.is_(None), ChatMessage.created_at > now - PUBLIC_FOR), and_(ChatMessage.room_id.is_not(None), ChatMessage.created_at > now - ROOM_FOR))
-        messages = (await s.execute(delete(ChatMessage).where(~shown).execution_options(synchronize_session=False))).rowcount
+        shown = or_(
+            and_(ChatMessage.room_id.is_(None), ChatMessage.created_at > now - PUBLIC_FOR),
+            and_(ChatMessage.room_id.is_not(None), ChatMessage.created_at > now - ROOM_FOR),
+        )
+        messages = (
+            await s.execute(delete(ChatMessage).where(~shown).execution_options(synchronize_session=False))
+        ).rowcount
         await s.commit()
     async with WriteSession() as s:
-        gone = list((await s.execute(select(User.id).where(User.email.is_(None), User.created_at < now - (settings.token_days + 1) * 24 * HOUR).limit(AT_ONCE))).scalars())
+        gone = list(
+            (
+                await s.execute(
+                    select(User.id)
+                    .where(User.email.is_(None), User.created_at < now - (settings.token_days + 1) * 24 * HOUR)
+                    .limit(AT_ONCE)
+                )
+            ).scalars()
+        )
         if gone:
             await forget(s, gone)
             await s.commit()
@@ -57,4 +83,3 @@ async def run(every: float = 3600) -> None:
         except Exception:
             log.exception("could not tidy up")
         await asyncio.sleep(every)
-

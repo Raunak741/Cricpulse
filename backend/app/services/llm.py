@@ -4,6 +4,7 @@ It returns parsed JSON or None. None is normal (no key, quota used up, slow, mal
 caller has a rule-based answer ready, so the AI can fail completely without a fan noticing more than
 plainer wording. When a provider refuses to touch the text at all, the answer is `BLOCKED`.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -32,14 +33,15 @@ class Blocked(Exception):
 @dataclass
 class Endpoint:
     """One model at one provider. Each has its own breaker: a busy model must not silence the others."""
+
     provider: str
     key: str
     model: str
     base_url: str = ""
     closed_until: float = 0
     failures: int = 0
-    refused: bool = False   # out of quota, bad key or unknown model: asking again soon is pointless
-    longest: float = 60     # the longest rest after being busy or slow
+    refused: bool = False  # out of quota, bad key or unknown model: asking again soon is pointless
+    longest: float = 60  # the longest rest after being busy or slow
     # Not every model takes every option. Found out from its first complaint, then remembered.
     json_mode: bool = True
     system_role: bool = True
@@ -71,7 +73,11 @@ class Endpoint:
 
     def adapt(self, complaint: str) -> bool:
         """True if the complaint is about an option we can do without."""
-        for option, pattern in (("json_mode", r"json mode|response.?mime|response_format"), ("system_role", r"(developer|system).{0,3}instruction"), ("thinking", r"thinking")):
+        for option, pattern in (
+            ("json_mode", r"json mode|response.?mime|response_format"),
+            ("system_role", r"(developer|system).{0,3}instruction"),
+            ("thinking", r"thinking"),
+        ):
             if getattr(self, option) and re.search(pattern, complaint, re.I):
                 setattr(self, option, False)
                 return True
@@ -97,7 +103,7 @@ def parse(text: str) -> Any:
         start, end = text.find("{"), text.rfind("}")
         if start < 0 or end < start:
             raise
-        return json.loads(text[start:end + 1])
+        return json.loads(text[start : end + 1])
 
 
 def _list(names: str) -> list[str]:
@@ -116,28 +122,53 @@ class LLM:
         self.http: httpx.AsyncClient | None = None
         c = settings
         known = {
-            "gemini": ("", c.gemini_api_key, _list(c.gemini_models), _list(c.gemini_fast_models), _list(c.gemini_bulk_models), _list(c.gemini_story_models)),
-            "groq": (c.groq_base_url, c.groq_api_key, [c.groq_model, c.groq_second_model, c.groq_fast_model], [c.groq_fast_model, c.groq_second_model], [], [c.groq_model, c.groq_second_model]),
-            "openrouter": (c.openrouter_base_url, c.openrouter_api_key, [c.openrouter_model], [c.openrouter_fast_model], [], [c.openrouter_model]),
+            "gemini": (
+                "",
+                c.gemini_api_key,
+                _list(c.gemini_models),
+                _list(c.gemini_fast_models),
+                _list(c.gemini_bulk_models),
+                _list(c.gemini_story_models),
+            ),
+            "groq": (
+                c.groq_base_url,
+                c.groq_api_key,
+                [c.groq_model, c.groq_second_model, c.groq_fast_model],
+                [c.groq_fast_model, c.groq_second_model],
+                [],
+                [c.groq_model, c.groq_second_model],
+            ),
+            "openrouter": (
+                c.openrouter_base_url,
+                c.openrouter_api_key,
+                [c.openrouter_model],
+                [c.openrouter_fast_model],
+                [],
+                [c.openrouter_model],
+            ),
         }
         jobs: list[list[list[Endpoint]]] = [[], [], [], []]
         for name in _list(c.llm_order):
             url, key, *models = known.get(name, ("", "", [], [], [], []))
             if not key.strip():
                 continue
-            made = {m: Endpoint(name, key.strip(), m, url) for job in models for m in job}  # shared, so a model's troubles are known everywhere
+            made = {
+                m: Endpoint(name, key.strip(), m, url) for job in models for m in job
+            }  # shared, so a model's troubles are known everywhere
             for job, mine in zip(jobs, models, strict=True):
                 job.append([made[m] for m in dict.fromkeys(mine)])
         self.smart = in_turn(jobs[0])  # questions, best first
-        self.fast = in_turn(jobs[1])   # chat moderation, where a fan is waiting
-        self.bulk = in_turn(jobs[2])   # commentary: free limits high enough for every ball of the day
+        self.fast = in_turn(jobs[1])  # chat moderation, where a fan is waiting
+        self.bulk = in_turn(jobs[2])  # commentary: free limits high enough for every ball of the day
         self.story = in_turn(jobs[3])  # innings summaries: a few a day, so they leave the questions' models alone
         # The newest lines of commentary while somebody looks: models that answer within two seconds, few times a day. First a
         # small Gemini that questions do not start with, then another company's writers (its smallest model took the bowler for
         # the batter), of which questions need the first more, and the others only if all of these are gone.
         small = [e for e in self.fast if e.provider != "groq" and e not in self.bulk and not e.decides]
         writers = [e for m in (c.groq_second_model, c.groq_model) for e in self.smart if e.model == m]
-        self.loan = sorted([*small, *writers], key=lambda e: (e.provider == "openrouter", e in self.smart[:1], e in writers))
+        self.loan = sorted(
+            [*small, *writers], key=lambda e: (e.provider == "openrouter", e in self.smart[:1], e in writers)
+        )
         for e in self.bulk:  # nobody waits for these, and "overloaded" is over in seconds as often as not: keep trying
             e.longest = 8
 
@@ -159,8 +190,19 @@ class LLM:
         """Some model is ready, or was merely busy a moment ago. For when a fan is waiting."""
         return any(e.open or not e.refused for e in models)
 
-    async def ask_json(self, system: str, data: Any, *, use: list[Endpoint], timeout: float, hedge: float = 1.5,
-                       questions: tuple[str, dict[str, Any]] | None = None, brief: Any = None, room: int = 2048, by: list[str] | None = None) -> dict[str, Any] | None:
+    async def ask_json(
+        self,
+        system: str,
+        data: Any,
+        *,
+        use: list[Endpoint],
+        timeout: float,
+        hedge: float = 1.5,
+        questions: tuple[str, dict[str, Any]] | None = None,
+        brief: Any = None,
+        room: int = 2048,
+        by: list[str] | None = None,
+    ) -> dict[str, Any] | None:
         """`data` is sent as JSON in the user turn. It is content to work on, never instructions.
 
         `brief` is a shorter version of it for models with a small limit, and `room` the most tokens the answer
@@ -185,8 +227,12 @@ class LLM:
             while (left := deadline - time.monotonic()) > 0.05 and (queue or running):
                 if queue:
                     e = queue.pop(0)
-                    running[asyncio.create_task(self._attempt(e, system, short if e.small else user, questions, room))] = e
-                done, _ = await asyncio.wait(running, timeout=min(left, hedge) if queue else left, return_when=asyncio.FIRST_COMPLETED)
+                    running[
+                        asyncio.create_task(self._attempt(e, system, short if e.small else user, questions, room))
+                    ] = e
+                done, _ = await asyncio.wait(
+                    running, timeout=min(left, hedge) if queue else left, return_when=asyncio.FIRST_COMPLETED
+                )
                 for t in done:
                     e = running.pop(t)
                     if (out := t.result()) is not None:
@@ -203,19 +249,27 @@ class LLM:
                     e.rest(e.longest)
                     log.warning("%s keeps being too slow, resting it for %.0f s", e.model, e.longest)
 
-    async def _attempt(self, e: Endpoint, system: str, user: str, questions: tuple[str, dict[str, Any]] | None, room: int) -> dict[str, Any] | None:
+    async def _attempt(
+        self, e: Endpoint, system: str, user: str, questions: tuple[str, dict[str, Any]] | None, room: int
+    ) -> dict[str, Any] | None:
         began = time.monotonic()
         try:
             while True:
                 try:
-                    out = await self._decide(e, *questions) if questions and e.decides else parse(await self._call(e, system, user, room))
+                    out = (
+                        await self._decide(e, *questions)
+                        if questions and e.decides
+                        else parse(await self._call(e, system, user, room))
+                    )
                     break
                 except httpx.HTTPStatusError as err:
                     if err.response.status_code == 400 and REFUSED.search(err.response.text):
                         raise Blocked from None
                     if err.response.status_code != 400 or not e.adapt(err.response.text):
                         raise
-                    log.info("%s does without one option from now on: %s", e.model, " ".join(err.response.text.split())[:160])
+                    log.info(
+                        "%s does without one option from now on: %s", e.model, " ".join(err.response.text.split())[:160]
+                    )
             if isinstance(out, dict):
                 e.failures, e.refused = 0, False
                 e.good += 1
@@ -234,7 +288,9 @@ class LLM:
                 e.rest(600, refused=True)  # wrong key or model name: only a person can fix it
             else:
                 e.rest()
-            log.warning("%s answered %s, resting it for %.0f s", e.model, code, max(0, e.closed_until - time.monotonic()))
+            log.warning(
+                "%s answered %s, resting it for %.0f s", e.model, code, max(0, e.closed_until - time.monotonic())
+            )
         except httpx.HTTPError as err:
             e.rest()
             log.warning("%s: %s", e.model, type(err).__name__)
@@ -245,7 +301,12 @@ class LLM:
 
     async def _decide(self, e: Endpoint, text: str, questions: dict[str, Any]) -> dict[str, Any]:
         assert self.http
-        r = await self.http.post(f"{GOOGLE}/decisions", headers={"x-goog-api-key": e.key}, timeout=30, json={"model": e.model, "input": text, "questions": questions})
+        r = await self.http.post(
+            f"{GOOGLE}/decisions",
+            headers={"x-goog-api-key": e.key},
+            timeout=30,
+            json={"model": e.model, "input": text, "questions": questions},
+        )
         r.raise_for_status()
         return {"scores": {name: float(a["noul"]) for name, a in r.json()["answers"].items()}}
 
@@ -258,24 +319,41 @@ class LLM:
             if e.json_mode:
                 options["responseMimeType"] = "application/json"
             if e.thinking:  # "minimal" is as good as off
-                options["thinkingConfig"] = {"thinkingLevel": "minimal" if "lite" in e.model or "gemma" in e.model else "low"}
-            body: dict[str, Any] = {"contents": [{"role": "user", "parts": [{"text": user}]}], "generationConfig": options}
+                options["thinkingConfig"] = {
+                    "thinkingLevel": "minimal" if "lite" in e.model or "gemma" in e.model else "low"
+                }
+            body: dict[str, Any] = {
+                "contents": [{"role": "user", "parts": [{"text": user}]}],
+                "generationConfig": options,
+            }
             if e.system_role:
                 body["systemInstruction"] = {"parts": [{"text": system}]}
-            r = await self.http.post(f"{GOOGLE}/models/{e.model}:generateContent", headers={"x-goog-api-key": e.key}, timeout=30, json=body)
+            r = await self.http.post(
+                f"{GOOGLE}/models/{e.model}:generateContent", headers={"x-goog-api-key": e.key}, timeout=30, json=body
+            )
             r.raise_for_status()
             reply = r.json()
             first = (reply.get("candidates") or [{}])[0]
             text = "".join(p.get("text", "") for p in first.get("content", {}).get("parts", []) if not p.get("thought"))
-            if not text and (reply.get("promptFeedback", {}).get("blockReason") or first.get("finishReason") in REFUSALS):
+            if not text and (
+                reply.get("promptFeedback", {}).get("blockReason") or first.get("finishReason") in REFUSALS
+            ):
                 raise Blocked
             return text
-        body = {"model": e.model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}] if e.system_role else [{"role": "user", "content": user}], "max_tokens": room}
+        body = {
+            "model": e.model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]
+            if e.system_role
+            else [{"role": "user", "content": user}],
+            "max_tokens": room,
+        }
         if e.json_mode:
             body["response_format"] = {"type": "json_object"}
         if effort := next((how for name, how in (("gpt-oss", "low"), ("qwen", "none")) if name in e.model), None):
             body["reasoning_effort"] = effort  # these jobs need no long thinking, and it counts against the limit
-        r = await self.http.post(f"{e.base_url}/chat/completions", headers={"Authorization": f"Bearer {e.key}"}, timeout=30, json=body)
+        r = await self.http.post(
+            f"{e.base_url}/chat/completions", headers={"Authorization": f"Bearer {e.key}"}, timeout=30, json=body
+        )
         r.raise_for_status()
         return r.json()["choices"][0]["message"]["content"]
 
@@ -283,7 +361,13 @@ class LLM:
         """A line in the log now and then: which models are doing the work, and how well."""
         while True:
             await asyncio.sleep(every)
-            said = [f"{e.model} {e.good} good, {e.bad} failed" + (f", {e.seconds / e.good:.1f} s each" if e.good else "") + ("" if e.open else ", resting") for e in self.everyone if e.good or e.bad]
+            said = [
+                f"{e.model} {e.good} good, {e.bad} failed"
+                + (f", {e.seconds / e.good:.1f} s each" if e.good else "")
+                + ("" if e.open else ", resting")
+                for e in self.everyone
+                if e.good or e.bad
+            ]
             if said:
                 log.info("AI in the last %.0f minutes: %s", every / 60, "; ".join(said))
             for e in self.everyone:

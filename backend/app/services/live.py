@@ -1,4 +1,5 @@
 """Runs the matches: bowl, store, fan out. Everything slow happens afterwards."""
+
 from __future__ import annotations
 
 import asyncio
@@ -68,22 +69,41 @@ class Runner:
             else:
                 self.speed = m.speed
         async with Session() as s:
-            prev = (await s.execute(select(RoundResult).where(RoundResult.match_id == self.id)
-                                    .order_by(RoundResult.round.desc()).limit(1))).scalar_one_or_none()
+            prev = (
+                await s.execute(
+                    select(RoundResult)
+                    .where(RoundResult.match_id == self.id)
+                    .order_by(RoundResult.round.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
             self.previous = json.loads(prev.payload) if prev else None
         await self.catch_up()
         async with Session() as s:
-            rows = (await s.execute(select(InningsSummary).where(InningsSummary.match_id == self.id)
-                                    .order_by(InningsSummary.round.desc(), InningsSummary.innings.desc()).limit(4))).scalars()
+            rows = (
+                await s.execute(
+                    select(InningsSummary)
+                    .where(InningsSummary.match_id == self.id)
+                    .order_by(InningsSummary.round.desc(), InningsSummary.innings.desc())
+                    .limit(4)
+                )
+            ).scalars()
             self.summaries = [json.loads(r.payload) for r in rows]
 
     async def _stored(self, *where: Any) -> list[Ball]:
         async with Session() as s:
-            rows = (await s.execute(select(BallRow.payload, BallRow.commentary, BallRow.commentary_source)
-                                    .where(BallRow.match_id == self.id, *where).order_by(BallRow.seq))).all()
+            rows = (
+                await s.execute(
+                    select(BallRow.payload, BallRow.commentary, BallRow.commentary_source)
+                    .where(BallRow.match_id == self.id, *where)
+                    .order_by(BallRow.seq)
+                )
+            ).all()
         balls = [json.loads(r.payload) for r in rows]
         for b, r in zip(balls, rows, strict=True):
-            b["commentary"], b["commentarySource"] = (r.commentary, r.commentary_source) if r.commentary else (engine.generate(b).text, "rules")
+            b["commentary"], b["commentarySource"] = (
+                (r.commentary, r.commentary_source) if r.commentary else (engine.generate(b).text, "rules")
+            )
         return balls
 
     async def catch_up(self) -> None:
@@ -92,7 +112,9 @@ class Runner:
             where = [BallRow.seq > self.log.last]
             if not self.log.items:
                 async with Session() as s:
-                    newest = (await s.execute(select(func.max(BallRow.round)).where(BallRow.match_id == self.id))).scalar() or 0
+                    newest = (
+                        await s.execute(select(func.max(BallRow.round)).where(BallRow.match_id == self.id))
+                    ).scalar() or 0
                 where.append(BallRow.round > newest - settings.replay_rounds)
             balls = await self._stored(*where)
             for i, ball in enumerate(balls):
@@ -183,14 +205,19 @@ class Runner:
     async def _take_lease(self) -> bool:
         now = time.time()
         async with WriteSession() as s:
-            r = await s.execute(update(Match).where(Match.id == self.id, or_(Match.leader_id == SERVER_ID, Match.leader_until < now))
-                                .values(leader_id=SERVER_ID, leader_until=now + self.lease_seconds))
+            r = await s.execute(
+                update(Match)
+                .where(Match.id == self.id, or_(Match.leader_id == SERVER_ID, Match.leader_until < now))
+                .values(leader_id=SERVER_ID, leader_until=now + self.lease_seconds)
+            )
             await s.commit()
         return r.rowcount == 1
 
     async def release(self) -> None:
         async with WriteSession() as s:
-            await s.execute(update(Match).where(Match.id == self.id, Match.leader_id == SERVER_ID).values(leader_until=0))
+            await s.execute(
+                update(Match).where(Match.id == self.id, Match.leader_id == SERVER_ID).values(leader_until=0)
+            )
             await s.commit()
 
     async def bowl(self, force: str | None = None) -> Ball:
@@ -211,12 +238,26 @@ class Runner:
                 m.leader_until = time.time() + self.lease_seconds
                 m.last_seq = ball["seq"]
                 m.open_round, m.open_innings, m.open_over = nxt.open_over()
-                s.add(BallRow(match_id=self.id, seq=ball["seq"], round=ball["round"], innings=ball["innings"], over=ball["over"], payload=dumps(ball),
-                          commentary=ball["commentary"], commentary_source=ball["commentarySource"]))
+                s.add(
+                    BallRow(
+                        match_id=self.id,
+                        seq=ball["seq"],
+                        round=ball["round"],
+                        innings=ball["innings"],
+                        over=ball["over"],
+                        payload=dumps(ball),
+                        commentary=ball["commentary"],
+                        commentary_source=ball["commentarySource"],
+                    )
+                )
                 await predictions.settle(s, ball)
                 if ball["matchEnd"]:
                     s.add(RoundResult(match_id=self.id, round=ball["round"], payload=dumps(self._round_result(nxt))))
-                    await s.execute(delete(BallRow).where(BallRow.match_id == self.id, BallRow.round <= ball["round"] - settings.keep_rounds))
+                    await s.execute(
+                        delete(BallRow).where(
+                            BallRow.match_id == self.id, BallRow.round <= ball["round"] - settings.keep_rounds
+                        )
+                    )
                 await s.commit()
             self._take(ball, nxt)
         hub.ball_added(self.id)
@@ -231,19 +272,33 @@ class Runner:
                 await coro
             except Exception:
                 log.exception("background work after a ball failed")
+
         t = asyncio.create_task(guarded())
         self._tasks.add(t)
         t.add_done_callback(self._tasks.discard)
 
     async def _announce_settlement(self, _: Runner, ball: Ball) -> None:
         if ball["overEnd"]:
-            await self.publish({"type": "settled", "round": ball["round"], "innings": ball["innings"], "over": ball["over"],
-                                "runs": ball["overRuns"], "bucket": bucket_for(ball["overRuns"]), "model": self.state.model_record(),
-                                "leaderboard": await predictions.leaderboard(self.id, limit=20)})
+            await self.publish(
+                {
+                    "type": "settled",
+                    "round": ball["round"],
+                    "innings": ball["innings"],
+                    "over": ball["over"],
+                    "runs": ball["overRuns"],
+                    "bucket": bucket_for(ball["overRuns"]),
+                    "model": self.state.model_record(),
+                    "leaderboard": await predictions.leaderboard(self.id, limit=20),
+                }
+            )
 
     def model_pick(self, round_no: int, innings: int, over: int) -> str:
         """The model's prediction. The first over of the next match may be open already, and there is nothing to go by yet."""
-        return self.state.model_pick(innings, over) if round_no == self.state.round else MatchState(self.fixture, round_no).model_pick(innings, over)
+        return (
+            self.state.model_pick(innings, over)
+            if round_no == self.state.round
+            else MatchState(self.fixture, round_no).model_pick(innings, over)
+        )
 
     async def publish(self, data: dict[str, Any], room_id: str | None = None) -> None:
         await bus.publish({"matchId": self.id, "roomId": room_id, "data": data})
@@ -276,16 +331,24 @@ class Runner:
                 if m.leader_id != SERVER_ID:
                     raise LostLease
                 m.open_round, m.open_innings, m.open_over = state.open_over()
-                await s.execute(update(Prediction).where(Prediction.match_id == self.id, Prediction.round == state.round,
-                                                         Prediction.status == "open").values(status="void"))
+                await s.execute(
+                    update(Prediction)
+                    .where(Prediction.match_id == self.id, Prediction.round == state.round, Prediction.status == "open")
+                    .values(status="void")
+                )
                 await s.commit()
             self.state = state
         await self.bowl()
 
     # ---- views -------------------------------------------------------------
     def _round_result(self, st: MatchState) -> dict[str, Any]:
-        return {"round": st.round, "result": st.result, "innings": [
-            {"battingTeam": i.batting, "runs": i.runs, "wickets": i.wickets, "balls": i.balls} for i in st.innings]}
+        return {
+            "round": st.round,
+            "result": st.result,
+            "innings": [
+                {"battingTeam": i.batting, "runs": i.runs, "wickets": i.wickets, "balls": i.balls} for i in st.innings
+            ],
+        }
 
 
 runners: dict[str, Runner] = {f.id: Runner(f) for f in FIXTURES}
@@ -312,14 +375,27 @@ async def handle_event(event: dict[str, Any]) -> None:
         for line in data["lines"]:
             runner.log.set_commentary(line["seq"], line["text"], line["source"])
     if kind == "summary":
-        runner.summaries = [data["summary"], *(s for s in runner.summaries if (s["round"], s["innings"]) != (data["summary"]["round"], data["summary"]["innings"]))][:4]
+        runner.summaries = [
+            data["summary"],
+            *(
+                s
+                for s in runner.summaries
+                if (s["round"], s["innings"]) != (data["summary"]["round"], data["summary"]["innings"])
+            ),
+        ][:4]
     hub.send(runner.id, data, event.get("roomId"))
 
 
 async def recent_results(match_id: str, limit: int = 5) -> list[dict[str, Any]]:
     async with Session() as s:
-        rows = (await s.execute(select(RoundResult.payload).where(RoundResult.match_id == match_id)
-                                .order_by(RoundResult.round.desc()).limit(limit))).scalars()
+        rows = (
+            await s.execute(
+                select(RoundResult.payload)
+                .where(RoundResult.match_id == match_id)
+                .order_by(RoundResult.round.desc())
+                .limit(limit)
+            )
+        ).scalars()
         return [json.loads(p) for p in rows]
 
 

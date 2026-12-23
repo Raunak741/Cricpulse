@@ -6,5 +6,8 @@ import { useCallback, useRef } from "react";
  */
 export function useNewest(): () => () => boolean {
   const count = useRef(0);
-  return useCallback(() => { const mine = ++count.current; return () => mine === count.current; }, []);
+  return useCallback(() => {
+    const mine = ++count.current;
+    return () => mine === count.current;
+  }, []);
 }

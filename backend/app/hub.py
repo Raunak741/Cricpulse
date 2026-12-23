@@ -9,6 +9,7 @@ That single rule gives us the whole realtime contract:
   * balls cannot arrive twice or out of order, because the cursor only moves up;
   * a slow phone holds back nobody. It just has a cursor further behind.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -26,7 +27,9 @@ from .sockets import PLAIN, REPLAY, Pack
 log = logging.getLogger("cricpulse.hub")
 SEND_TIMEOUT = 15
 BATCH = 64
-WORTH_PACKING = 12  # fewer balls than this are sent one by one to a fan with compression, whose own compressor does better
+WORTH_PACKING = (
+    12  # fewer balls than this are sent one by one to a fan with compression, whose own compressor does better
+)
 
 
 class MatchLog:
@@ -53,7 +56,7 @@ class MatchLog:
     def after(self, seq: int, limit: int | None = None) -> tuple[int, list[str]]:
         """Balls after `seq` and the seq of the first one returned."""
         start = max(0, seq + 1 - self.first)
-        return self.first + start, self.items[start:None if limit is None else start + limit]
+        return self.first + start, self.items[start : None if limit is None else start + limit]
 
     def pack(self, seq: int) -> Pack:
         """Every ball after `seq`, ready to send. Fans who join together from the same ball share it."""
@@ -80,7 +83,9 @@ class MatchLog:
     def set_commentary(self, seq: int, text: str, source: str) -> None:
         i = seq - self.first
         if 0 <= i < len(self.items):
-            self.items[i] = json.dumps({**json.loads(self.items[i]), "commentary": text, "commentarySource": source}, separators=(",", ":"))
+            self.items[i] = json.dumps(
+                {**json.loads(self.items[i]), "commentary": text, "commentarySource": source}, separators=(",", ":")
+            )
             self._changed()
 
     def drop_before(self, seq: int) -> None:
@@ -161,11 +166,20 @@ class Hub:
     async def close_all(self) -> None:
         """Send every fan to the next server. Render's proxy does not pass a closing handshake on, so it is also
         said in a plain message."""
+
         async def goodbye(c: Client) -> None:
             with contextlib.suppress(Exception):  # already gone, or too slow to say goodbye to
                 await asyncio.wait_for(c.ws.send_text('{"type":"bye"}'), 1)
                 await asyncio.wait_for(c.ws.close(1012), 1)  # "service restart": reconnect with your last seq
-        await asyncio.gather(*(goodbye(c) for clients in self.clients.values() for c in list(clients) if c.ws.application_state == WebSocketState.CONNECTED))
+
+        await asyncio.gather(
+            *(
+                goodbye(c)
+                for clients in self.clients.values()
+                for c in list(clients)
+                if c.ws.application_state == WebSocketState.CONNECTED
+            )
+        )
 
 
 hub = Hub()

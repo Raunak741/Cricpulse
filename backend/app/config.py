@@ -32,10 +32,10 @@ class Settings(BaseSettings):
     admin_email: str = ""
     admin_password: str = ""
 
-    ball_speed: float = Field(1.0, gt=0)       # 2 = twice as fast; tests use a large number
-    keep_rounds: int = Field(4, ge=2)          # full matches kept in the database, per fixture
-    guests_for: int = 24 * 3600                # seconds a guest without an account stays on the public leaderboard after playing
-    replay_rounds: int = Field(2, ge=1)        # the newest of those, also held in memory for instant replay
+    ball_speed: float = Field(1.0, gt=0)  # 2 = twice as fast; tests use a large number
+    keep_rounds: int = Field(4, ge=2)  # full matches kept in the database, per fixture
+    guests_for: int = 24 * 3600  # seconds a guest without an account stays on the public leaderboard after playing
+    replay_rounds: int = Field(2, ge=1)  # the newest of those, also held in memory for instant replay
 
     llm_order: str = "gemini,groq,openrouter"  # first configured provider that answers wins
     gemini_api_key: str = ""
@@ -61,24 +61,26 @@ class Settings(BaseSettings):
     # Every ball has a line from the templates at once. Whose does the AI replace? "all" is what the assignment asks for,
     # "key" only the rare moments worth a thought, "off" none.
     commentary_ai: Literal["all", "key", "off"] = "all"
-    commentary_every: float = 8                # seconds between calls to the bulk model while somebody looks; one call covers several balls
+    commentary_every: float = (
+        8  # seconds between calls to the bulk model while somebody looks; one call covers several balls
+    )
     commentary_every_unwatched: float = 40
     # While somebody looks, quick models write the newest lines. Their free limits are small and shared with questions
     # and moderation, so commentary may take this many calls at once, and this many more over a day. Kept in the database.
     commentary_burst: int = 300
     commentary_calls_per_day: int = 400
 
-    cricket_api_key: str = ""                  # real scores beside the demo match; empty = that section is hidden
+    cricket_api_key: str = ""  # real scores beside the demo match; empty = that section is hidden
     cricket_api_url: str = "https://api.cricapi.com/v1/cricScore"
     cricket_calls_per_day: int = Field(95, ge=2)  # the free plan allows 100
 
-    vapid_private_key: str = ""                # empty = generated once and kept in the database
+    vapid_private_key: str = ""  # empty = generated once and kept in the database
     vapid_subject: str = "mailto:admin@example.com"
 
     web_dir: str = str(ROOT / "frontend" / "out")
     # Whose address counts for the rate limits. A visitor can write anything into X-Forwarded-For, and
     # proxies add to its end, so only the last entry, or a header the proxy always overwrites, is true.
-    trust_proxy: bool = False                  # there is a proxy in front: use the last X-Forwarded-For entry
+    trust_proxy: bool = False  # there is a proxy in front: use the last X-Forwarded-For entry
     client_ip_header: str = "cf-connecting-ip" if os.environ.get("RENDER") else ""  # Render sits behind Cloudflare
 
     @model_validator(mode="after")

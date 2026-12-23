@@ -17,10 +17,28 @@ import { chromium } from "playwright-core";
 const U = (process.argv[2] ?? "http://127.0.0.1:8000").replace(/\/$/, "");
 const axe = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8");
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || undefined, headless: true });
-const failed = [], crashes = [];
+const failed = [],
+  crashes = [];
 
-const note = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) failed.push(what); };
-const part = async (name, run) => { try { await run(); } catch (e) { note(false, `${name}: ${String(e.message).replace(/\x1b\[\d+m/g, "").split("\n").slice(0, 9).join("\n       ").slice(0, 900)}`); } };
+const note = (ok, what) => {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failed.push(what);
+};
+const part = async (name, run) => {
+  try {
+    await run();
+  } catch (e) {
+    note(
+      false,
+      `${name}: ${String(e.message)
+        .replace(/\x1b\[\d+m/g, "")
+        .split("\n")
+        .slice(0, 9)
+        .join("\n       ")
+        .slice(0, 900)}`,
+    );
+  }
+};
 const board = (p) => p.locator("section[aria-label=Scoreboard] h2");
 const context = (options = {}) => browser.newContext({ viewport: { width: 1440, height: 900 }, ...options });
 const phone = { viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
@@ -28,14 +46,17 @@ async function open(ctx, path = "/") {
   const p = await ctx.newPage();
   p.on("pageerror", (e) => crashes.push(e.message));
   await p.goto(U + path);
-  await board(p).waitFor({ timeout: 90_000 });  // a free server may have to wake up first
+  await board(p).waitFor({ timeout: 90_000 }); // a free server may have to wake up first
   return p;
 }
 async function join(p, name) {
   await p.getByLabel("Display name").fill(name);
   await p.getByRole("button", { name: "Start playing" }).click();
 }
-const say = async (p, text) => { await p.getByLabel("Message", { exact: true }).fill(text); await p.keyboard.press("Enter"); };
+const say = async (p, text) => {
+  await p.getByLabel("Message", { exact: true }).fill(text);
+  await p.keyboard.press("Enter");
+};
 async function newRoom(p, name, fan) {
   await p.getByText("Watch with friends in a private room").click();
   await p.getByLabel("New room").fill(name);
@@ -44,18 +65,32 @@ async function newRoom(p, name, fan) {
   await p.getByRole("heading", { name }).waitFor({ timeout: 8000 });
 }
 async function accessible(p, what) {
-  await p.emulateMedia({ reducedMotion: "reduce" });  // a line that is still fading in has too little contrast for a moment
+  await p.emulateMedia({ reducedMotion: "reduce" }); // a line that is still fading in has too little contrast for a moment
   await p.evaluate(axe);
-  const { violations } = await p.evaluate(() => globalThis.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] }));
-  note(violations.length === 0, `accessible: ${what}${violations.map((v) => `\n       ${v.id}: ${v.nodes[0].target.join(" ")}`).join("")}`);
+  const { violations } = await p.evaluate(() =>
+    globalThis.axe.run(document, {
+      runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"],
+    }),
+  );
+  note(
+    violations.length === 0,
+    `accessible: ${what}${violations.map((v) => `\n       ${v.id}: ${v.nodes[0].target.join(" ")}`).join("")}`,
+  );
 }
 const sideways = (p) => p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 /** Why the page can be scrolled sideways, or null. A window that is still being resized gets a second look. */
 async function tooWide(p) {
-  if (await sideways(p) <= 0) return null;
+  if ((await sideways(p)) <= 0) return null;
   await p.waitForTimeout(700);
   const by = await sideways(p);
-  return by <= 0 ? null : `${by} px: ${await p.evaluate(() => { const e = [...document.querySelectorAll("body *")].filter((x) => x.getBoundingClientRect().right > innerWidth + 0.5).at(-1); return e ? `${e.tagName} ${e.className} "${e.textContent.slice(0, 60)}"` : "nothing visible"; })}`;
+  return by <= 0
+    ? null
+    : `${by} px: ${await p.evaluate(() => {
+        const e = [...document.querySelectorAll("body *")]
+          .filter((x) => x.getBoundingClientRect().right > innerWidth + 0.5)
+          .at(-1);
+        return e ? `${e.tagName} ${e.className} "${e.textContent.slice(0, 60)}"` : "nothing visible";
+      })}`;
 }
 
 async function laptop() {
@@ -85,17 +120,25 @@ async function onPhone() {
   }
   // The longest things the sticky score can have to show, on the narrowest phones.
   const cut = [];
-  for (const width of [320, 360]) for (const status of ["Live", "Reconnecting", "Checking every 3 s"]) {
-    await p.setViewportSize({ width, height: 812 });
-    const by = await p.evaluate((words) => {
-      const bar = document.querySelector("section[aria-label=Score]"), [score, overs] = bar.querySelectorAll("p .num"), badge = bar.querySelector(".rounded-full .truncate");
-      [score.textContent, overs.textContent, badge.textContent] = ["258/10", "19.5", words];
-      return Math.max(document.documentElement.scrollWidth, bar.querySelector(".rounded-full").getBoundingClientRect().right + 8) - innerWidth;
-    }, status);
-    if (by > 0) cut.push(`${status} at ${width}`);
-  }
+  for (const width of [320, 360])
+    for (const status of ["Live", "Reconnecting", "Checking every 3 s"]) {
+      await p.setViewportSize({ width, height: 812 });
+      const by = await p.evaluate((words) => {
+        const bar = document.querySelector("section[aria-label=Score]"),
+          [score, overs] = bar.querySelectorAll("p .num"),
+          badge = bar.querySelector(".rounded-full .truncate");
+        [score.textContent, overs.textContent, badge.textContent] = ["258/10", "19.5", words];
+        return (
+          Math.max(
+            document.documentElement.scrollWidth,
+            bar.querySelector(".rounded-full").getBoundingClientRect().right + 8,
+          ) - innerWidth
+        );
+      }, status);
+      if (by > 0) cut.push(`${status} at ${width}`);
+    }
   note(!cut.length, `the sticky score fits the narrowest phones, whatever it shows ${cut}`);
-  await p.reload();  // the page's own text again
+  await p.reload(); // the page's own text again
   await p.setViewportSize(phone.viewport);
   await board(p).waitFor();
   await p.getByRole("button", { name: "Join" }).first().click();
@@ -106,17 +149,36 @@ async function onPhone() {
 }
 
 async function predictions() {
-  const c = await context(), p = await open(c);
+  const c = await context(),
+    p = await open(c);
   // The reply that lists our picks is slow, as on a bad network. It must not wipe out the newer pick.
-  await p.route("**/predictions/me", async (r) => { const res = await r.fetch(); await new Promise((x) => setTimeout(x, 500)); await r.fulfill({ response: res }); });
-  const ranges = p.getByRole("group", { name: /Runs in over/ }).getByRole("button"), card = p.locator("section[aria-labelledby=predict-title]");
-  note(await card.getByText(/The model has made its pick/).isVisible() && !await card.getByText(/The model says/).count(), "the model's pick is a secret until the fan has picked");
-  await card.getByText(/Locks in [3-6] balls/).waitFor({ timeout: 25_000 });  // an over that starts while we join would lock the pick
+  await p.route("**/predictions/me", async (r) => {
+    const res = await r.fetch();
+    await new Promise((x) => setTimeout(x, 500));
+    await r.fulfill({ response: res });
+  });
+  const ranges = p.getByRole("group", { name: /Runs in over/ }).getByRole("button"),
+    card = p.locator("section[aria-labelledby=predict-title]");
+  note(
+    (await card.getByText(/The model has made its pick/).isVisible()) &&
+      !(await card.getByText(/The model says/).count()),
+    "the model's pick is a secret until the fan has picked",
+  );
+  await card.getByText(/Locks in [3-6] balls/).waitFor({ timeout: 25_000 }); // an over that starts while we join would lock the pick
   await ranges.first().click();
   await join(p, "Test One");
-  await p.getByText(/You're in with|you said/).first().waitFor({ timeout: 8000 });
+  await p
+    .getByText(/You're in with|you said/)
+    .first()
+    .waitFor({ timeout: 8000 });
   await p.waitForTimeout(1500);
-  note(await p.getByText(/You're in with|you said/).first().isVisible(), "a pick made while joining is placed, and stays on screen");
+  note(
+    await p
+      .getByText(/You're in with|you said/)
+      .first()
+      .isVisible(),
+    "a pick made while joining is placed, and stays on screen",
+  );
   await p.getByRole("group", { name: "Next ball" }).getByRole("button").first().click();
   await p.getByText(/Called it|Not this time/).waitFor({ timeout: 12_000 });
   note(true, "the next ball settles a call");
@@ -124,22 +186,37 @@ async function predictions() {
   await p.locator("section[aria-label=Leaderboard]").getByText("you", { exact: true }).waitFor({ timeout: 6000 });
   note(true, "the fan hears how the over went, and is on the leaderboard");
   await card.getByText(/lead the model by|model leads by|Level with the model/).waitFor({ timeout: 8000 });
-  note(await p.locator("section[aria-label=Leaderboard]").getByText("The model to beat").first().isVisible(), "and is compared with the model on the overs both predicted");
+  note(
+    await p.locator("section[aria-label=Leaderboard]").getByText("The model to beat").first().isVisible(),
+    "and is compared with the model on the overs both predicted",
+  );
 }
 
 async function questions() {
   const c = await context();
   // A stand-in for the browser's speech recogniser: what it hears is up to us.
   await c.addInitScript(() => {
-    globalThis.said = ["", "who won the toss"]; globalThis.spoken = [];
+    globalThis.said = ["", "who won the toss"];
+    globalThis.spoken = [];
     globalThis.SpeechRecognition = globalThis.webkitSpeechRecognition = class {
-      start() { setTimeout(() => { const t = globalThis.said.shift(); if (t) this.onresult({ results: [[{ transcript: t }]] }); this.onend(); }, 50); }
+      start() {
+        setTimeout(() => {
+          const t = globalThis.said.shift();
+          if (t) this.onresult({ results: [[{ transcript: t }]] });
+          this.onend();
+        }, 50);
+      }
       stop() {}
     };
     globalThis.speechSynthesis.speak = (u) => globalThis.spoken.push(u.text);
   });
-  const p = await open(c), panel = p.locator("section[aria-labelledby=ask-title]"), answers = panel.locator(".border-indigo p:first-child");
-  const reply = async (n) => { await answers.nth(n).waitFor({ timeout: 12_000 }); return answers.nth(n).textContent(); };
+  const p = await open(c),
+    panel = p.locator("section[aria-labelledby=ask-title]"),
+    answers = panel.locator(".border-indigo p:first-child");
+  const reply = async (n) => {
+    await answers.nth(n).waitFor({ timeout: 12_000 });
+    return answers.nth(n).textContent();
+  };
   await panel.getByRole("button", { name: "Who is the top scorer?" }).click();
   note(/top scorer|scored a run/.test(await reply(0)), "answers a question about the match");
   await panel.getByLabel("Your question").fill("What is Virat Kohli's average?");
@@ -148,11 +225,16 @@ async function questions() {
   await panel.getByRole("button", { name: "Ask by voice" }).click();
   await panel.getByText("Didn't catch that").waitFor({ timeout: 4000 });
   await panel.getByRole("button", { name: "Ask by voice" }).click();
-  note(/won the toss/.test(await reply(2)) && (await p.evaluate(() => globalThis.spoken)).some((t) => /toss/.test(t)), "a spoken question is answered on screen and out loud, and silence is explained");
+  note(
+    /won the toss/.test(await reply(2)) && (await p.evaluate(() => globalThis.spoken)).some((t) => /toss/.test(t)),
+    "a spoken question is answered on screen and out loud, and silence is explained",
+  );
 }
 
 async function rooms() {
-  const c = await context({ permissions: ["clipboard-read", "clipboard-write"] }), p = await open(c), log = p.getByRole("log", { name: "Messages" });
+  const c = await context({ permissions: ["clipboard-read", "clipboard-write"] }),
+    p = await open(c),
+    log = p.getByRole("log", { name: "Messages" });
   await newRoom(p, "Test room", "Test Two");
   await p.getByRole("button", { name: /Share the invite/ }).click();
   await p.getByText("Invite link copied").waitFor();
@@ -167,10 +249,11 @@ async function rooms() {
   await say(p, "you are a stupid idiot");
   await p.getByText(/Not sent. Keep it friendly/).waitFor({ timeout: 8000 });
   note(true, "abuse is refused, with the reason");
-  const limit = p.getByText(/5 messages every 10 seconds/), box = p.getByLabel("Message", { exact: true });
+  const limit = p.getByText(/5 messages every 10 seconds/),
+    box = p.getByLabel("Message", { exact: true });
   for (let i = 0; i < 7 && !(await limit.isVisible()); i++) {
     await say(p, `shot ${i}`);
-    for (let n = 0; n < 40 && (await box.inputValue()) && !(await limit.isVisible()); n++) await p.waitForTimeout(100);  // it is judged first
+    for (let n = 0; n < 40 && (await box.inputValue()) && !(await limit.isVisible()); n++) await p.waitForTimeout(100); // it is judged first
   }
   await limit.waitFor({ timeout: 8000 });
   note(true, "the limit of 5 messages in 10 seconds is explained");
@@ -182,13 +265,18 @@ async function rooms() {
 /** On a slow network a reply can arrive after newer news. It must not undo what is on the screen. */
 async function slowNetwork() {
   const wait = (ms) => new Promise((x) => setTimeout(x, ms));
-  const late = (p, path, ms) => p.route(path, async (r) => {
-    if (r.request().method() !== "GET") { await wait(300); return r.continue(); }
-    const res = await r.fetch();
-    await wait(ms);
-    await r.fulfill({ response: res }).catch(() => null);  // the page may have moved on
-  });
-  const p = await open(await context()), room = (page) => page.getByRole("heading", { name: "Slow room" });
+  const late = (p, path, ms) =>
+    p.route(path, async (r) => {
+      if (r.request().method() !== "GET") {
+        await wait(300);
+        return r.continue();
+      }
+      const res = await r.fetch();
+      await wait(ms);
+      await r.fulfill({ response: res }).catch(() => null); // the page may have moved on
+    });
+  const p = await open(await context()),
+    room = (page) => page.getByRole("heading", { name: "Slow room" });
   await late(p, "**/api/rooms", 1200);
   await newRoom(p, "Slow room", "Test Five");
   await p.waitForTimeout(1500);
@@ -196,7 +284,8 @@ async function slowNetwork() {
   if (!(await room(p).isVisible())) return;
 
   const code = (await p.getByRole("button", { name: /Share the invite/ }).textContent()).slice(0, 6);
-  const q = await (await context(phone)).newPage(), log = (page) => page.getByRole("log", { name: "Messages" });
+  const q = await (await context(phone)).newPage(),
+    log = (page) => page.getByRole("log", { name: "Messages" });
   await late(q, "**/chat?room=*", 1500);
   await late(q, "**/api/rooms", 1500);
   await late(q, "**/api/rooms/join", 0);
@@ -206,7 +295,10 @@ async function slowNetwork() {
   await say(p, "good to see you");
   await log(q).getByText("good to see you").waitFor({ timeout: 6000 });
   await q.waitForTimeout(1800);
-  note(await room(q).isVisible() && await log(q).getByText("good to see you").isVisible(), "an invited friend stays in the room, and a message stays when an older list arrives");
+  note(
+    (await room(q).isVisible()) && (await log(q).getByText("good to see you").isVisible()),
+    "an invited friend stays in the room, and a message stays when an older list arrives",
+  );
 
   await late(p, "**/api/matches/demo/chat", 1200);
   await p.getByRole("button", { name: "Everyone" }).click();
@@ -217,7 +309,16 @@ async function slowNetwork() {
   await p.route("**/leaderboard?*", async (r) => {
     const game = /game=balls/.test(r.request().url()) ? "Balls" : "Overs";
     if (game === "Overs") await wait(1200);
-    await r.fulfill({ json: { leaderboard: [{ userId: game, name: `${game} fan`, points: 10, played: 1, accuracy: 100, streak: 1, rank: 1 }], me: null } }).catch(() => null);
+    await r
+      .fulfill({
+        json: {
+          leaderboard: [
+            { userId: game, name: `${game} fan`, points: 10, played: 1, accuracy: 100, streak: 1, rank: 1 },
+          ],
+          me: null,
+        },
+      })
+      .catch(() => null);
   });
   const table = p.locator("section[aria-label=Leaderboard]").last();
   for (const game of ["Balls", "Overs", "Balls"]) await table.getByRole("button", { name: game }).click();
@@ -228,7 +329,10 @@ async function slowNetwork() {
   await p.reload();
   await myAccount(p, "Log out");
   await p.waitForTimeout(3000);
-  note(await p.getByRole("button", { name: "Join", exact: true }).isVisible(), "logging out holds when the server confirms the sign-in late");
+  note(
+    await p.getByRole("button", { name: "Join", exact: true }).isVisible(),
+    "logging out holds when the server confirms the sign-in late",
+  );
 }
 
 /** A free host puts the server to sleep. Until it is up again, pages get the host's own loading page and everything else has to wait. */
@@ -236,38 +340,73 @@ async function sleepingServer() {
   const { hostname, port, protocol } = new URL(U);
   if (protocol !== "http:") return note(true, "a sleeping server: skipped, needs a local one");
   let awake = true;
-  const waiting = [], sockets = new Set();
-  const pass = (req, res) => req.pipe(http.request({ hostname, port, path: req.url, method: req.method, headers: req.headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); }).on("error", () => res.destroy()));
+  const waiting = [],
+    sockets = new Set();
+  const pass = (req, res) =>
+    req.pipe(
+      http
+        .request({ hostname, port, path: req.url, method: req.method, headers: req.headers }, (r) => {
+          res.writeHead(r.statusCode, r.headers);
+          r.pipe(res);
+        })
+        .on("error", () => res.destroy()),
+    );
   const host = http.createServer((req, res) => {
     if (awake) pass(req, res);
-    else if (req.headers.accept?.includes("text/html")) res.writeHead(200, { "content-type": "text/html" }).end("<h1>Your service is starting</h1>");
+    else if (req.headers.accept?.includes("text/html"))
+      res.writeHead(200, { "content-type": "text/html" }).end("<h1>Your service is starting</h1>");
     else waiting.push(() => pass(req, res));
   });
   host.on("upgrade", (req, socket, head) => {
     if (!awake) return socket.destroy();
     const up = net.connect(+port, hostname, () => {
-      up.write(`${req.method} ${req.url} HTTP/1.1\r\n${Object.entries(req.headers).map(([k, v]) => `${k}: ${v}`).join("\r\n")}\r\n\r\n`);
+      up.write(
+        `${req.method} ${req.url} HTTP/1.1\r\n${Object.entries(req.headers)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join("\r\n")}\r\n\r\n`,
+      );
       up.write(head);
       up.pipe(socket).pipe(up);
     });
-    for (const s of [up, socket]) { sockets.add(s); s.on("error", () => s.destroy()).on("close", () => { up.destroy(); socket.destroy(); }); }
+    for (const s of [up, socket]) {
+      sockets.add(s);
+      s.on("error", () => s.destroy()).on("close", () => {
+        up.destroy();
+        socket.destroy();
+      });
+    }
   });
   await new Promise((r) => host.listen(0, "127.0.0.1", r));
-  const p = await (await context()).newPage(), at = `http://127.0.0.1:${host.address().port}/`;
+  const p = await (await context()).newPage(),
+    at = `http://127.0.0.1:${host.address().port}/`;
   try {
     await p.goto(at);
-    await p.waitForFunction(() => navigator.serviceWorker.controller && localStorage.getItem("cricpulse:match:demo"), null, { timeout: 30_000 });
+    await p.waitForFunction(
+      () => navigator.serviceWorker.controller && localStorage.getItem("cricpulse:match:demo"),
+      null,
+      { timeout: 30_000 },
+    );
     awake = false;
     sockets.forEach((s) => s.destroy());
     await p.reload();
     await p.getByText(/Waking the server up.*as of/).waitFor({ timeout: 9000 });
-    note(await board(p).isVisible() && !await p.getByText("Your service is starting").count(), "while the server wakes up, a visitor sees the last score and why it stands still");
+    note(
+      (await board(p).isVisible()) && !(await p.getByText("Your service is starting").count()),
+      "while the server wakes up, a visitor sees the last score and why it stands still",
+    );
     await accessible(p, "a sleeping server");
     awake = true;
     waiting.splice(0).forEach((go) => go());
     await p.getByText(/Waking the server up/).waitFor({ state: "detached", timeout: 9000 });
-    await p.waitForFunction(() => /Live/.test(document.querySelector("section[aria-label=Scoreboard]")?.textContent ?? ""), null, { timeout: 9000 });
-    note(await p.evaluate(async () => (await (await caches.match("/")).text()).includes("/_next/static/")), "then it goes live by itself, and the host's page was never kept as ours");
+    await p.waitForFunction(
+      () => /Live/.test(document.querySelector("section[aria-label=Scoreboard]")?.textContent ?? ""),
+      null,
+      { timeout: 9000 },
+    );
+    note(
+      await p.evaluate(async () => (await (await caches.match("/")).text()).includes("/_next/static/")),
+      "then it goes live by itself, and the host's page was never kept as ours",
+    );
   } finally {
     host.close();
     host.closeAllConnections();
@@ -276,18 +415,24 @@ async function sleepingServer() {
 }
 
 async function offline() {
-  const c = await context(), p = await open(c);
+  const c = await context(),
+    p = await open(c);
   await p.evaluate(() => navigator.serviceWorker.ready.then(() => 0));
-  await p.waitForTimeout(13_000);  // the scorecard is saved every few balls
+  await p.waitForTimeout(13_000); // the scorecard is saved every few balls
   await c.setOffline(true);
   await p.getByText(/You're offline/).waitFor({ timeout: 2000 });
   note(true, "a lost network is shown at once");
   await p.reload();
   await board(p).waitFor({ timeout: 6000 });
   await p.getByRole("tab", { name: "Scorecard" }).click();
-  note(await p.getByRole("rowheader", { name: "Total" }).isVisible(), "with no network the app still opens, with the scorecard");
+  note(
+    await p.getByRole("rowheader", { name: "Total" }).isVisible(),
+    "with no network the app still opens, with the scorecard",
+  );
   await c.setOffline(false);
-  await p.waitForFunction(() => /Live/.test(document.querySelector("header")?.textContent ?? ""), null, { timeout: 45_000 });
+  await p.waitForFunction(() => /Live/.test(document.querySelector("header")?.textContent ?? ""), null, {
+    timeout: 45_000,
+  });
   note(true, "and catches up by itself afterwards");
 }
 
@@ -298,7 +443,11 @@ async function myAccount(p, button) {
 }
 
 async function accounts() {
-  const p = await open(await context()), email = `test-${Date.now()}@example.com`, box = p.locator("dialog[open]"), form = box.locator("form"), named = (n) => p.getByRole("button", { name: new RegExp(`${n}.*your account`) });
+  const p = await open(await context()),
+    email = `test-${Date.now()}@example.com`,
+    box = p.locator("dialog[open]"),
+    form = box.locator("form"),
+    named = (n) => p.getByRole("button", { name: new RegExp(`${n}.*your account`) });
   const logIn = async (password) => {
     await p.getByRole("button", { name: "Join" }).click();
     await p.getByRole("button", { name: "Log in" }).first().click();
@@ -310,7 +459,8 @@ async function accounts() {
   await box.getByLabel("Display name").fill("Test Four");
   await form.getByRole("button", { name: "Start playing" }).click();
   await named("Test Four").waitFor({ timeout: 15_000 });
-  const me = () => p.evaluate(() => JSON.parse(localStorage.getItem("cricpulse:session")).user), guest = await me();
+  const me = () => p.evaluate(() => JSON.parse(localStorage.getItem("cricpulse:session")).user),
+    guest = await me();
   await named("Test Four").click();
   await accessible(p, "a guest's account");
   await p.getByRole("button", { name: "Sign up and keep your points" }).click();
@@ -352,14 +502,20 @@ async function accounts() {
   note(true, "a forgotten password is replaced with the recovery code, and then changed");
 
   const other = await open(await context());
-  await other.evaluate((s) => localStorage.setItem("cricpulse:session", s), await p.evaluate(() => localStorage.getItem("cricpulse:session")));
+  await other.evaluate(
+    (s) => localStorage.setItem("cricpulse:session", s),
+    await p.evaluate(() => localStorage.getItem("cricpulse:session")),
+  );
   await other.reload();
   await other.getByRole("button", { name: /your account/ }).waitFor({ timeout: 8000 });
   await myAccount(p, "Sign out on all other devices");
   await p.getByText("Every other device is signed out").waitFor({ timeout: 8000 });
   await other.reload();
   await other.getByText(/Your sign-in has ended/).waitFor({ timeout: 8000 });
-  note(await other.getByRole("button", { name: "Join" }).isVisible() && await named("Test Five").isVisible(), "signing out everywhere else leads the other device back to joining, and not this one");
+  note(
+    (await other.getByRole("button", { name: "Join" }).isVisible()) && (await named("Test Five").isVisible()),
+    "signing out everywhere else leads the other device back to joining, and not this one",
+  );
 
   await myAccount(p, "Delete account");
   await accessible(p, "deleting an account");
@@ -372,25 +528,39 @@ async function accounts() {
 
   await p.goto(`${U}/privacy`);
   await accessible(p, "the privacy page");
-  note(await p.getByRole("heading", { name: "What we keep and who sees it" }).isVisible() && await tooWide(p) === null, "the privacy page says what is kept");
+  note(
+    (await p.getByRole("heading", { name: "What we keep and who sees it" }).isVisible()) && (await tooWide(p)) === null,
+    "the privacy page says what is kept",
+  );
   await p.evaluate(() => navigator.serviceWorker.ready.then(() => 0));
   await p.goto(U);
-  note(await p.evaluate(async () => (await (await caches.match("/")).text()).includes("Skip to the match")), "and is never kept in place of the app");
+  note(
+    await p.evaluate(async () => (await (await caches.match("/")).text()).includes("Skip to the match")),
+    "and is never kept in place of the app",
+  );
 }
 
 async function gettingAround() {
-  const c = await context(), p = await open(c);
+  const c = await context(),
+    p = await open(c);
   await p.getByRole("navigation", { name: "Matches" }).getByRole("button").last().click();
-  await board(p).filter({ hasText: /England|New Zealand/ }).waitFor({ timeout: 8000 });
+  await board(p)
+    .filter({ hasText: /England|New Zealand/ })
+    .waitFor({ timeout: 8000 });
   await p.reload();
-  await board(p).filter({ hasText: /England|New Zealand/ }).waitFor({ timeout: 8000 });
+  await board(p)
+    .filter({ hasText: /England|New Zealand/ })
+    .waitFor({ timeout: 8000 });
   note(true, "switching match works and survives a reload");
   const q = await c.newPage();
   await q.goto(`${U}/?match=nope`);
   await q.getByText("The match didn't load").waitFor({ timeout: 8000 });
   await q.getByRole("button", { name: /demo match/i }).click();
   await board(q).waitFor({ timeout: 8000 });
-  note((await q.goto(`${U}/nope`)).status() === 404 && await q.getByText("There's no page here").isVisible(), "wrong links explain themselves and lead back");
+  note(
+    (await q.goto(`${U}/nope`)).status() === 404 && (await q.getByText("There's no page here").isVisible()),
+    "wrong links explain themselves and lead back",
+  );
 }
 
 async function admin() {
@@ -409,13 +579,35 @@ async function admin() {
   await p.getByRole("button", { name: "Bowl six" }).click();
   await p.waitForTimeout(700);
   const { balls } = await (await fetch(`${U}/api/matches/demo/balls?since=${before}`)).json();
-  note(balls.some((b) => b.isSix), "the admin can bowl a six");
+  note(
+    balls.some((b) => b.isSix),
+    "the admin can bowl a six",
+  );
 }
 
 const started = Date.now();
-const parts = { laptop, phone: onPhone, predictions, questions, rooms, slow: slowNetwork, asleep: sleepingServer, offline, accounts, around: gettingAround, admin }, only = process.argv.slice(3);
-await Promise.all(Object.entries(parts).filter(([name]) => !only.length || only.includes(name)).map(([name, run]) => part(name, run)));
+const parts = {
+    laptop,
+    phone: onPhone,
+    predictions,
+    questions,
+    rooms,
+    slow: slowNetwork,
+    asleep: sleepingServer,
+    offline,
+    accounts,
+    around: gettingAround,
+    admin,
+  },
+  only = process.argv.slice(3);
+await Promise.all(
+  Object.entries(parts)
+    .filter(([name]) => !only.length || only.includes(name))
+    .map(([name, run]) => part(name, run)),
+);
 note(crashes.length === 0, `no script errors on any page ${[...new Set(crashes)]}`);
 await browser.close();
-console.log(`\n${failed.length ? `${failed.length} FAILED` : "ALL PASSED"} in ${Math.round((Date.now() - started) / 1000)} s`);
+console.log(
+  `\n${failed.length ? `${failed.length} FAILED` : "ALL PASSED"} in ${Math.round((Date.now() - started) / 1000)} s`,
+);
 process.exit(failed.length ? 1 : 0);

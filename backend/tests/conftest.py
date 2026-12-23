@@ -2,6 +2,7 @@
 
 Set BASE_URL (and ADMIN_EMAIL / ADMIN_PASSWORD) to run them against a deployment.
 """
+
 import asyncio
 import hashlib
 import os
@@ -18,8 +19,20 @@ import pytest
 
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
-NO_AI = {"GEMINI_API_KEY": "", "GROQ_API_KEY": "", "OPENROUTER_API_KEY": "", "CRICKET_API_KEY": ""}  # nothing outside this machine
-os.environ.update({**NO_AI, "DATABASE_URL": "sqlite+aiosqlite:///:memory:", "REDIS_URL": "", "JWT_SECRET": "unit-tests-only-0123456789abcdef-xyz"})
+NO_AI = {
+    "GEMINI_API_KEY": "",
+    "GROQ_API_KEY": "",
+    "OPENROUTER_API_KEY": "",
+    "CRICKET_API_KEY": "",
+}  # nothing outside this machine
+os.environ.update(
+    {
+        **NO_AI,
+        "DATABASE_URL": "sqlite+aiosqlite:///:memory:",
+        "REDIS_URL": "",
+        "JWT_SECRET": "unit-tests-only-0123456789abcdef-xyz",
+    }
+)
 ADMIN = ("admin@test.dev", "admin-test-1")
 
 
@@ -41,6 +54,7 @@ def database_url(db: Path) -> str:
         if not await c.fetchval("select 1 from pg_database where datname = $1", name):
             await c.execute(f"create database {name}")
         await c.close()
+
     asyncio.run(create())
     return f"{base}/{name}"
 
@@ -51,10 +65,21 @@ class Server:
         self.url = f"http://127.0.0.1:{self.port}"
         self.log = open(db.with_name(f"{self.port}.log"), "w+")
         self.proc = subprocess.Popen(
-            [sys.executable, "-m", "app", "--port", str(self.port), "--log-level", env.pop("LOG_LEVEL", "warning")], cwd=BACKEND,
-            stdout=self.log, stderr=subprocess.STDOUT,
-            env={**os.environ, **NO_AI, "DATABASE_URL": database_url(db), "ADMIN_EMAIL": ADMIN[0], "ADMIN_PASSWORD": ADMIN[1],
-                 "JWT_SECRET": "tests-only-0123456789abcdef-0123456789", "REDIS_URL": "", **env})
+            [sys.executable, "-m", "app", "--port", str(self.port), "--log-level", env.pop("LOG_LEVEL", "warning")],
+            cwd=BACKEND,
+            stdout=self.log,
+            stderr=subprocess.STDOUT,
+            env={
+                **os.environ,
+                **NO_AI,
+                "DATABASE_URL": database_url(db),
+                "ADMIN_EMAIL": ADMIN[0],
+                "ADMIN_PASSWORD": ADMIN[1],
+                "JWT_SECRET": "tests-only-0123456789abcdef-0123456789",
+                "REDIS_URL": "",
+                **env,
+            },
+        )
         for _ in range(120):
             try:
                 if httpx.get(self.url + "/api/health").status_code == 200:

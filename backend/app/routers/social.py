@@ -1,4 +1,5 @@
 """Fan chat and private rooms."""
+
 from __future__ import annotations
 
 import asyncio
@@ -71,7 +72,13 @@ async def take_down(r: Runner, message_id: int) -> bool:
     return True
 
 
-WAITS = (0, 20, 60, 180, 600)  # seconds before each try: a limit per minute is over by the third, an outage perhaps by the last
+WAITS = (
+    0,
+    20,
+    60,
+    180,
+    600,
+)  # seconds before each try: a limit per minute is over by the third, an outage perhaps by the last
 _looking = asyncio.Semaphore(2)
 
 
@@ -88,14 +95,34 @@ async def second_look(r: Runner, message_id: int, text: str) -> None:
 
 
 @router.get("/matches/{match_id}/chat", **answers(A.Messages, 404))
-async def history(r: LiveMatch, user: OptionalUser, room: Code | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 50) -> dict:
+async def history(
+    r: LiveMatch, user: OptionalUser, room: Code | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 50
+) -> dict:
     rm = await member_room(room, user, r.id) if room else None
     async with Session() as s:
-        rows = (await s.execute(select(ChatMessage).where(ChatMessage.match_id == r.id, ChatMessage.room_id == (rm.id if rm else None), ChatMessage.removed.is_(False),
-                                                                ChatMessage.created_at > now_ms() - (ROOM_FOR if rm else PUBLIC_FOR))
-                                .order_by(ChatMessage.id.desc()).limit(limit))).scalars().all()
+        rows = (
+            (
+                await s.execute(
+                    select(ChatMessage)
+                    .where(
+                        ChatMessage.match_id == r.id,
+                        ChatMessage.room_id == (rm.id if rm else None),
+                        ChatMessage.removed.is_(False),
+                        ChatMessage.created_at > now_ms() - (ROOM_FOR if rm else PUBLIC_FOR),
+                    )
+                    .order_by(ChatMessage.id.desc())
+                    .limit(limit)
+                )
+            )
+            .scalars()
+            .all()
+        )
     # Rechecked on the way out: when the rules learn something new, it applies to old messages too.
-    return {"messages": [message(m, rm.code if rm else None) for m in reversed(rows) if not moderation.blocked_by_rules(m.text)]}
+    return {
+        "messages": [
+            message(m, rm.code if rm else None) for m in reversed(rows) if not moderation.blocked_by_rules(m.text)
+        ]
+    }
 
 
 @router.delete("/matches/{match_id}/chat/{message_id}", **answers(A.Ok, 401, 403, 404))
@@ -115,7 +142,9 @@ class JoinIn(BaseModel):
 
 
 async def room_view(s, room: Room) -> dict[str, Any]:
-    members = (await s.execute(select(func.count()).select_from(RoomMember).where(RoomMember.room_id == room.id))).scalar_one()
+    members = (
+        await s.execute(select(func.count()).select_from(RoomMember).where(RoomMember.room_id == room.id))
+    ).scalar_one()
     return {"code": room.code, "name": room.name, "matchId": room.match_id, "members": members}
 
 
@@ -125,7 +154,12 @@ async def create_room(body: RoomIn, user: CurrentUser) -> dict:
         raise HTTPException(404, "No such match")
     await enforce(f"room:{user.id}", 10, 600, "Too many rooms. Try again in a few minutes")
     for _ in range(5):
-        room = Room(code="".join(secrets.choice(ALPHABET) for _ in range(6)), name=body.name, match_id=body.matchId, owner_id=user.id)
+        room = Room(
+            code="".join(secrets.choice(ALPHABET) for _ in range(6)),
+            name=body.name,
+            match_id=body.matchId,
+            owner_id=user.id,
+        )
         async with WriteSession() as s:
             s.add(room)
             try:
@@ -154,7 +188,15 @@ async def join_room(body: JoinIn, user: CurrentUser) -> dict:
 @router.get("/rooms", **answers(A.Rooms, 401))
 async def my_rooms(user: CurrentUser) -> dict:
     async with Session() as s:
-        rooms = (await s.execute(select(Room).join(RoomMember, RoomMember.room_id == Room.id).where(RoomMember.user_id == user.id))).scalars().all()
+        rooms = (
+            (
+                await s.execute(
+                    select(Room).join(RoomMember, RoomMember.room_id == Room.id).where(RoomMember.user_id == user.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
         return {"rooms": [await room_view(s, r) for r in rooms]}
 
 

@@ -1,4 +1,5 @@
 """Guests join with one tap. The public leaderboard is for those who are playing."""
+
 import time
 
 import httpx
@@ -11,13 +12,22 @@ def test_an_idle_guest_leaves_the_public_table_and_is_back_after_the_next_go(tmp
     s = Server(tmp_path / "g.db", BALL_SPEED="8", GUESTS_FOR="7")
 
     def table(http=httpx, **q):
-        return [r["name"] for r in http.get((s.url if http is httpx else "") + M + "/leaderboard", params=q).json()["leaderboard"]]
+        return [
+            r["name"]
+            for r in http.get((s.url if http is httpx else "") + M + "/leaderboard", params=q).json()["leaderboard"]
+        ]
 
     def play(*players):
         """Each predicts the next over. Returns when it is settled."""
         for _ in range(200):
             o = httpx.get(s.url + M).json()["match"]["openPrediction"]
-            if all(p.post(M + "/predictions", json={"innings": o["innings"], "over": o["over"], "bucket": "6-10"}).status_code == 201 for p in players):
+            if all(
+                p.post(
+                    M + "/predictions", json={"innings": o["innings"], "over": o["over"], "bucket": "6-10"}
+                ).status_code
+                == 201
+                for p in players
+            ):
                 break
             time.sleep(0.1)
         until(lambda: players[0].get(M + "/predictions/me").json()["predictions"][0]["status"] != "open")
@@ -27,6 +37,7 @@ def test_an_idle_guest_leaves_the_public_table_and_is_back_after_the_next_go(tmp
         while not true():
             assert time.time() < end
             time.sleep(0.1)
+
     try:
         regular = Fan(s.url, "Regular").http
         token = httpx.post(s.url + "/api/auth/guest", json={"name": "Passing by"}).json()["token"]

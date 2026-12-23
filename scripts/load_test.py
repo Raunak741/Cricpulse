@@ -7,6 +7,7 @@ connection half way, stay away for 6 seconds and must be sent everything they mi
 
 With --from-start they all connect at once with since=0, so each needs hundreds of old balls first.
 """
+
 import argparse
 import asyncio
 import json
@@ -30,7 +31,9 @@ async def clock_offset(url: str) -> float:
     return best[1]
 
 
-async def fan(url: str, since: int, until: float, offset: float, drops: bool, start: float, caught_up: list[float]) -> tuple[list[int], list[float], int]:
+async def fan(
+    url: str, since: int, until: float, offset: float, drops: bool, start: float, caught_up: list[float]
+) -> tuple[list[int], list[float], int]:
     seqs, delays, missed = [], [], 0
     away = start + (until - start) / 2 if drops else None
     while time.time() < until:
@@ -73,15 +76,28 @@ async def main() -> int:
     if o.from_start:
         since = 0
     start, caught_up = time.time(), []
-    out = await asyncio.gather(*(fan(url, since, start + o.seconds, offset, i % 5 == 0, start, caught_up) for i in range(o.clients)))
+    out = await asyncio.gather(
+        *(fan(url, since, start + o.seconds, offset, i % 5 == 0, start, caught_up) for i in range(o.clients))
+    )
     delays = sorted(d for _, ds, _ in out for d in ds)
     end, first = min(s[-1] for s, _, _ in out if s), out[0][0][0] if o.from_start else since + 1
-    bad = [i for i, (s, _, _) in enumerate(out) if s != list(range(s[0] if o.from_start and s else first, (s[0] if o.from_start and s else first) + len(s))) or not s]
+    bad = [
+        i
+        for i, (s, _, _) in enumerate(out)
+        if s != list(range(s[0] if o.from_start and s else first, (s[0] if o.from_start and s else first) + len(s)))
+        or not s
+    ]
     pct = lambda p: delays[min(len(delays) - 1, int(len(delays) * p))]
-    print(f"clients {o.clients}, balls {end - first + 1}, live deliveries {len(delays)}, old balls replayed {sum(m for *_, m in out)}")
+    print(
+        f"clients {o.clients}, balls {end - first + 1}, live deliveries {len(delays)}, old balls replayed {sum(m for *_, m in out)}"
+    )
     if o.from_start and caught_up:
-        print(f"caught up from the first ball: median {statistics.median(caught_up):.1f} s, slowest {max(caught_up):.1f} s")
-    print(f"delay ms: median {statistics.median(delays):.0f}, p95 {pct(.95):.0f}, p99 {pct(.99):.0f}, max {delays[-1]:.0f}")
+        print(
+            f"caught up from the first ball: median {statistics.median(caught_up):.1f} s, slowest {max(caught_up):.1f} s"
+        )
+    print(
+        f"delay ms: median {statistics.median(delays):.0f}, p95 {pct(0.95):.0f}, p99 {pct(0.99):.0f}, max {delays[-1]:.0f}"
+    )
     print(f"clients with a gap, repeat or wrong order: {len(bad)}")
     ok = not bad and delays[-1] < 1000
     print("PASS" if ok else "FAIL")

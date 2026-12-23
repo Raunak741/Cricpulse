@@ -22,43 +22,169 @@
 }
 
 @layer base {
-  html { background: var(--color-night); color-scheme: dark; -webkit-text-size-adjust: 100%; }
-  body { font-family: var(--font-sans); color: var(--color-ink); font-size: 15px; line-height: 1.5; overflow-x: clip; }
-  button, a, summary, [role="slider"] { touch-action: manipulation; }
-  button:not(:disabled), summary { cursor: pointer; }
-  :focus-visible { outline: 2px solid var(--color-sky); outline-offset: 2px; }
-  ::placeholder { color: var(--color-muted); opacity: 1; }
-  ::selection { background: rgb(56 189 248 / 0.3); }
+  html {
+    background: var(--color-night);
+    color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    font-family: var(--font-sans);
+    color: var(--color-ink);
+    font-size: 15px;
+    line-height: 1.5;
+    overflow-x: clip;
+  }
+  button,
+  a,
+  summary,
+  [role="slider"] {
+    touch-action: manipulation;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-sky);
+    outline-offset: 2px;
+  }
+  ::placeholder {
+    color: var(--color-muted);
+    opacity: 1;
+  }
+  ::selection {
+    background: rgb(56 189 248 / 0.3);
+  }
 }
 
 @layer components {
   /* Every number that changes during play. */
-  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-feature-settings: "zero" 0; letter-spacing: -0.02em; }
-  .panel { background: var(--color-card); border: 1px solid var(--color-line); border-radius: 14px; }
-  .panel-title { font-size: 1.0625rem; font-weight: 650; letter-spacing: -0.01em; }
-  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 44px; padding: 0 1rem; border-radius: 9px; font-weight: 600; font-size: 0.9375rem; transition: background-color 0.15s, border-color 0.15s; }
-  .btn:disabled { opacity: 0.55; }
-  .btn-main { background: var(--color-ink); color: var(--color-night); }
-  .btn-main:hover:not(:disabled) { background: #fff; }
-  .btn-quiet { background: var(--color-raised); border: 1px solid var(--color-line); }
-  .btn-quiet:hover:not(:disabled) { border-color: var(--color-muted); }
-  .field { width: 100%; min-height: 44px; border-radius: 9px; border: 1px solid var(--color-line); background: var(--color-night); padding: 0 0.875rem; font-size: 16px; }
-  .field:focus-visible { outline-offset: 0; }
-  .scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--color-line) transparent; overscroll-behavior: contain; }
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "zero" 0;
+    letter-spacing: -0.02em;
+  }
+  .panel {
+    background: var(--color-card);
+    border: 1px solid var(--color-line);
+    border-radius: 14px;
+  }
+  .panel-title {
+    font-size: 1.0625rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0 1rem;
+    border-radius: 9px;
+    font-weight: 600;
+    font-size: 0.9375rem;
+    transition:
+      background-color 0.15s,
+      border-color 0.15s;
+  }
+  .btn:disabled {
+    opacity: 0.55;
+  }
+  .btn-main {
+    background: var(--color-ink);
+    color: var(--color-night);
+  }
+  .btn-main:hover:not(:disabled) {
+    background: #fff;
+  }
+  .btn-quiet {
+    background: var(--color-raised);
+    border: 1px solid var(--color-line);
+  }
+  .btn-quiet:hover:not(:disabled) {
+    border-color: var(--color-muted);
+  }
+  .field {
+    width: 100%;
+    min-height: 44px;
+    border-radius: 9px;
+    border: 1px solid var(--color-line);
+    background: var(--color-night);
+    padding: 0 0.875rem;
+    font-size: 16px;
+  }
+  .field:focus-visible {
+    outline-offset: 0;
+  }
+  .scroll {
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line) transparent;
+    overscroll-behavior: contain;
+  }
 }
 
 /* Motion happens only when a ball does. */
-@keyframes arrive { from { transform: scale(0.4); opacity: 0; } 60% { transform: scale(1.12); } }
-@keyframes rise { from { transform: translateY(12px); opacity: 0; } }
-@keyframes ping-ring { from { transform: scale(1); opacity: 0.7; } to { transform: scale(2.6); opacity: 0; } }
-@keyframes tick { from { transform: scaleY(0); } }
-.arrive { animation: arrive 0.35s ease-out; }
-.toast { animation: rise 0.25s ease-out; }
-.ring-live { animation: ping-ring 1.8s ease-out infinite; }
-.tick-new { animation: tick 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2); transform-box: fill-box; }
+@keyframes arrive {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+@keyframes ping-ring {
+  from {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+@keyframes tick {
+  from {
+    transform: scaleY(0);
+  }
+}
+.arrive {
+  animation: arrive 0.35s ease-out;
+}
+.toast {
+  animation: rise 0.25s ease-out;
+}
+.ring-live {
+  animation: ping-ring 1.8s ease-out infinite;
+}
+.tick-new {
+  animation: tick 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  transform-box: fill-box;
+}
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
-dialog { margin: auto; color: inherit; }
-dialog::backdrop { background: rgb(8 11 16 / 0.72); }
+dialog {
+  margin: auto;
+  color: inherit;
+}
+dialog::backdrop {
+  background: rgb(8 11 16 / 0.72);
+}

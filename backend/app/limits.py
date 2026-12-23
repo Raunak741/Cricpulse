@@ -1,4 +1,5 @@
 """Sliding-window rate limits, shared through Redis when there is one."""
+
 from __future__ import annotations
 
 import logging

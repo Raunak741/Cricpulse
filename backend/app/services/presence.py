@@ -1,4 +1,5 @@
 """How many fans have a match open, and whether anybody is looking at it, across all servers."""
+
 from __future__ import annotations
 
 import asyncio
@@ -18,7 +19,11 @@ def record(match_id: str, server: str, count: int, looking: int) -> None:
 
 def _elsewhere(match_id: str) -> list[tuple[int, int]]:
     fresh = time.monotonic() - 3 * EVERY
-    return [(count, looking) for server, (count, looking, at) in _counts.get(match_id, {}).items() if server != SERVER_ID and at > fresh]
+    return [
+        (count, looking)
+        for server, (count, looking, at) in _counts.get(match_id, {}).items()
+        if server != SERVER_ID and at > fresh
+    ]
 
 
 def total(match_id: str) -> int:
@@ -32,12 +37,25 @@ def touch(match_id: str) -> None:
 
 def watched(match_id: str) -> bool:
     """Somebody looks at this match right now. A tab in the background does not count: the AI's free calls are few."""
-    return hub.looking(match_id) + sum(looking for _, looking in _elsewhere(match_id)) > 0 or time.monotonic() - _touched.get(match_id, -1e9) < 60
+    return (
+        hub.looking(match_id) + sum(looking for _, looking in _elsewhere(match_id)) > 0
+        or time.monotonic() - _touched.get(match_id, -1e9) < 60
+    )
 
 
 async def run(match_ids: list[str]) -> None:
     while True:
         await asyncio.sleep(EVERY)
         for m in match_ids:
-            await bus.publish({"matchId": m, "data": {"type": "presence", "server": SERVER_ID, "count": hub.viewers(m), "looking": hub.looking(m)}})
+            await bus.publish(
+                {
+                    "matchId": m,
+                    "data": {
+                        "type": "presence",
+                        "server": SERVER_ID,
+                        "count": hub.viewers(m),
+                        "looking": hub.looking(m),
+                    },
+                }
+            )
             hub.send(m, {"type": "viewers", "count": total(m)})

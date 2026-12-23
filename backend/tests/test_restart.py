@@ -1,4 +1,5 @@
 """A server that dies mid-match picks the match up from its stored balls."""
+
 import asyncio
 import json
 import os
@@ -29,6 +30,7 @@ def test_restart_continues_the_same_match(tmp_path):
 
 def test_a_ball_never_exists_without_its_line(tmp_path):
     """The line used to be written just after the ball, so a server stopped in between lost it for good."""
+
     async def as_bowled(url):
         async with websockets.connect(url.replace("http", "ws") + "/ws?matchId=demo") as ws:
             got = []
@@ -37,6 +39,7 @@ def test_a_ball_never_exists_without_its_line(tmp_path):
                 if m["type"] == "ball":
                     got.append(m)
             return got
+
     s = Server(tmp_path / "two.db", BALL_SPEED="10")
     try:
         assert all(b["commentary"] and b["commentarySource"] == "rules" for b in asyncio.run(as_bowled(s.url)))
@@ -52,7 +55,12 @@ def test_balls_left_without_a_line_by_an_older_version_get_one(tmp_path):
     for attempt in range(50):  # Windows lets go of the files a moment after the process ends
         db = sqlite3.connect(tmp_path / "three.db")
         try:
-            assert db.execute("update balls set commentary = null, commentary_source = null where match_id = 'demo' and seq in (3, 5)").rowcount == 2
+            assert (
+                db.execute(
+                    "update balls set commentary = null, commentary_source = null where match_id = 'demo' and seq in (3, 5)"
+                ).rowcount
+                == 2
+            )
             db.commit()
             break
         except sqlite3.OperationalError:

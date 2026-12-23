@@ -1,4 +1,5 @@
 """The scorecard, checked by hand and then by invariants over whole simulated matches."""
+
 import json
 import random
 
@@ -34,7 +35,18 @@ def wicket(kind, st_or_id, fielder="Someone Else", **kw):
 
 def test_one_over_by_hand():
     # 1, 4, wide, 6, no-ball + 1, dot, 2 leg byes, 3 -> 6 legal balls, 19 runs
-    st, balls = play([1, 4, {"extraType": "wide", "extras": 1}, 6, {"extraType": "noball", "extras": 1, "batRuns": 1}, 0, {"extraType": "legbye", "extras": 2}, 3])
+    st, balls = play(
+        [
+            1,
+            4,
+            {"extraType": "wide", "extras": 1},
+            6,
+            {"extraType": "noball", "extras": 1, "batRuns": 1},
+            0,
+            {"extraType": "legbye", "extras": 2},
+            3,
+        ]
+    )
     inn = st.current
     p1, p2 = list(inn.bat.values())
     assert (inn.runs, inn.wickets, inn.balls) == (19, 0, 6)
@@ -55,7 +67,7 @@ def test_strike_changes_on_odd_runs_and_at_the_end_of_the_over():
     st, balls = play([1])
     a, b = balls[0]["batterId"], balls[0]["nonStrikerId"]
     assert balls[0]["next"] == {"strikerId": b, "nonStrikerId": a}
-    st, balls = play([0, 0, 0, 0, 1], st)       # b faces; single off the last ball, then ends swap: b keeps strike
+    st, balls = play([0, 0, 0, 0, 1], st)  # b faces; single off the last ball, then ends swap: b keeps strike
     assert balls[-1]["overEnd"] and balls[-1]["next"]["strikerId"] == b
     st, balls = play([{"extraType": "wide", "extras": 2}], st)  # they ran one on the wide
     assert balls[-1]["next"]["strikerId"] == a
@@ -136,9 +148,17 @@ def test_whole_matches_hold_every_invariant():
             balls.append(b)
         for i in st.innings:
             mine = [b for b in balls if b["innings"] == i.number]
-            assert i.runs == sum(b["runs"] for b in mine) == sum(x.runs for x in i.bat.values()) + sum(i.extras.values())
+            assert (
+                i.runs == sum(b["runs"] for b in mine) == sum(x.runs for x in i.bat.values()) + sum(i.extras.values())
+            )
             assert i.balls == sum(b["isLegal"] for b in mine) == sum(x.balls for x in i.bowl.values()) <= MAX_BALLS
-            assert i.wickets == sum(b["isWicket"] for b in mine) == len(i.fow) == sum(x.out is not None for x in i.bat.values()) <= 10
+            assert (
+                i.wickets
+                == sum(b["isWicket"] for b in mine)
+                == len(i.fow)
+                == sum(x.out is not None for x in i.bat.values())
+                <= 10
+            )
             assert i.runs == sum(o["runs"] for o in i.overs) == sum(p["runs"] for p in i.partnerships)
             assert all(x.balls <= 24 for x in i.bowl.values()), "nobody bowls more than 4 overs"
             order = [o["bowler"] for o in i.overs]
@@ -152,7 +172,14 @@ def test_whole_matches_hold_every_invariant():
 
 
 def test_expected_runs_fall_with_wickets_and_balls():
-    assert expected_runs(120, 0) > expected_runs(120, 5) > expected_runs(60, 5) > expected_runs(60, 9) > expected_runs(0, 0) == 0
+    assert (
+        expected_runs(120, 0)
+        > expected_runs(120, 5)
+        > expected_runs(60, 5)
+        > expected_runs(60, 9)
+        > expected_runs(0, 0)
+        == 0
+    )
 
 
 def test_win_chance_does_not_jump_when_the_sides_change_over():

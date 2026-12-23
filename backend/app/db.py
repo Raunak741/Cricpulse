@@ -3,6 +3,7 @@
 A column that is added to a table later reaches older databases by itself (migrations.py), if it has a
 server_default or may be NULL.
 """
+
 from __future__ import annotations
 
 import time
@@ -17,10 +18,13 @@ from .config import settings
 IS_SQLITE = settings.database_url.startswith("sqlite")
 engine = create_async_engine(
     settings.database_url,
-    **({"connect_args": {"timeout": 15}} if IS_SQLITE else {"pool_size": 10, "max_overflow": 10, "pool_pre_ping": True}),
+    **(
+        {"connect_args": {"timeout": 15}} if IS_SQLITE else {"pool_size": 10, "max_overflow": 10, "pool_pre_ping": True}
+    ),
 )
 
 if IS_SQLITE:
+
     @event.listens_for(engine.sync_engine, "connect")
     def _connect(dbapi, _):
         dbapi.isolation_level = None  # we emit BEGIN ourselves, below
@@ -34,6 +38,7 @@ if IS_SQLITE:
         # Writers take the write lock up front: check-then-insert is then atomic,
         # which is what SELECT ... FOR UPDATE gives us on Postgres.
         conn.exec_driver_sql("BEGIN IMMEDIATE" if conn.get_execution_options().get("writes") else "BEGIN")
+
 
 Session = async_sessionmaker(engine, expire_on_commit=False)
 WriteSession = async_sessionmaker(engine.execution_options(writes=True), expire_on_commit=False)
@@ -58,7 +63,9 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(40))
     password_hash: Mapped[str | None] = mapped_column(String(200))
     role: Mapped[str] = mapped_column(String(10), default="fan")
-    sign_in: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # tokens carry it. Raising it ends every sign-in made so far
+    sign_in: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0"
+    )  # tokens carry it. Raising it ends every sign-in made so far
     recovery_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[int] = mapped_column(BigInteger, default=now_ms)
 
@@ -129,9 +136,12 @@ class Prediction(Base):
 
 class BallCall(Base):
     """The quick game: call the very next ball. Scored apart from over predictions."""
+
     __tablename__ = "ball_calls"
-    __table_args__ = (UniqueConstraint("user_id", "match_id", "seq", name="one_call_per_ball"),
-                      Index("ix_ball_calls_seq", "match_id", "seq"))
+    __table_args__ = (
+        UniqueConstraint("user_id", "match_id", "seq", name="one_call_per_ball"),
+        Index("ix_ball_calls_seq", "match_id", "seq"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
     match_id: Mapped[str] = mapped_column(ForeignKey("matches.id"))
@@ -171,6 +181,7 @@ class ChatMessage(Base):
 
 class PushSub(Base):
     """Wicket alerts for one round of one match. Dropped when that round ends."""
+
     __tablename__ = "push_subs"
     endpoint: Mapped[str] = mapped_column(String(600), primary_key=True)
     match_id: Mapped[str] = mapped_column(ForeignKey("matches.id"), primary_key=True)
@@ -183,4 +194,3 @@ class Kv(Base):
     __tablename__ = "kv"
     key: Mapped[str] = mapped_column(String(40), primary_key=True)
     value: Mapped[str] = mapped_column(Text)
-

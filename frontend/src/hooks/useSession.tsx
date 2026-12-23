@@ -31,18 +31,27 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const save = useCallback((s: Session | null) => {
     setSession(s);
     try {
-      if (s) localStorage.setItem(KEY, JSON.stringify(s)); else localStorage.removeItem(KEY);
-    } catch { /* private mode: the session lasts as long as the tab */ }
+      if (s) localStorage.setItem(KEY, JSON.stringify(s));
+      else localStorage.removeItem(KEY);
+    } catch {
+      /* private mode: the session lasts as long as the tab */
+    }
   }, []);
 
   useEffect(() => {
     let s: Session | null = null;
-    try { s = JSON.parse(localStorage.getItem(KEY) ?? "null"); } catch { /* ignore */ }
+    try {
+      s = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    } catch {
+      /* ignore */
+    }
     if (!s) return;
     setSession(s);
     api<{ user: Session["user"] }>("/api/auth/me", { token: s.token })
-      .then(({ user }) => { if (current.current?.token === s.token) save({ ...s, user }); })  // unless the fan has logged out by now
-      .catch(() => null);  // a refused sign-in is handled below, no network is fine
+      .then(({ user }) => {
+        if (current.current?.token === s.token) save({ ...s, user });
+      }) // unless the fan has logged out by now
+      .catch(() => null); // a refused sign-in is handled below, no network is fine
   }, [save]);
 
   // A sign-in can end while the page is open (a week is up, or the account is gone). Say so and ask again.
@@ -50,7 +59,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const ended = (e: Event) => {
       if (!current.current || (e as CustomEvent<string>).detail !== current.current.token) return;
-      current.current = null;  // several requests may fail at once: say it once
+      current.current = null; // several requests may fail at once: say it once
       save(null);
       toast("Your sign-in has ended. Join again to keep playing", "bad");
     };
@@ -59,11 +68,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [save, toast]);
 
   const value: SessionApi = {
-    session, dialog,
-    withSession: (action) => { if (session) void action(session); else { waiting.current = action; setDialog("guest"); } },
-    openDialog: (mode = "guest") => { waiting.current = null; setDialog(mode); },
-    closeDialog: () => { waiting.current = null; setDialog(null); },
-    signIn: (s) => { save(s); setDialog(null); const next = waiting.current; waiting.current = null; if (next) void next(s); },
+    session,
+    dialog,
+    withSession: (action) => {
+      if (session) void action(session);
+      else {
+        waiting.current = action;
+        setDialog("guest");
+      }
+    },
+    openDialog: (mode = "guest") => {
+      waiting.current = null;
+      setDialog(mode);
+    },
+    closeDialog: () => {
+      waiting.current = null;
+      setDialog(null);
+    },
+    signIn: (s) => {
+      save(s);
+      setDialog(null);
+      const next = waiting.current;
+      waiting.current = null;
+      if (next) void next(s);
+    },
     signOut: () => save(null),
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

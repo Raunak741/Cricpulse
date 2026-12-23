@@ -1,4 +1,5 @@
 """The sentences of "Ask the match", counted again from the balls by other means."""
+
 import random
 import re
 
@@ -31,7 +32,9 @@ def test_every_ball_of_whole_matches_has_all_its_facts(seed):
         assert not gone, "an answer that was there a ball ago"
         ids = set(f)
         for i, text in f.items():
-            assert text.endswith((".", "?")) and not re.search(r"None|\.\.|[{}]|  |-\d|\b1 (?:runs|balls|wickets|fours|sixes)\b", text), (i, text)
+            assert text.endswith((".", "?")) and not re.search(
+                r"None|\.\.|[{}]|  |-\d|\b1 (?:runs|balls|wickets|fours|sixes)\b", text
+            ), (i, text)
 
 
 @pytest.mark.parametrize("seed", range(6))
@@ -44,15 +47,22 @@ def test_figures_agree_with_a_recount(seed):
         assert numbers(f[f"dots:{c}"])[:2] == [sum(not b["batRuns"] for b in faced), len(faced)]
         fours, sixes = sum(b["isFour"] for b in balls), sum(b["isSix"] for b in balls)
         assert numbers(f[f"boundaries:{c}"])[:4] == [fours, sixes, 4 * fours + 6 * sixes, sum(b["runs"] for b in balls)]
-        stands = [facts_id for facts_id in f if facts_id.startswith("stand:") and set(facts_id.split(":")[1:]) <= set(i.bat)]
+        stands = [
+            facts_id for facts_id in f if facts_id.startswith("stand:") and set(facts_id.split(":")[1:]) <= set(i.bat)
+        ]
         assert len(stands) == len(i.partnerships) and sum(numbers(f[s])[0] for s in stands) == i.runs
         batted = {b["batterId"] for b in balls} | {b["nonStrikerId"] for b in balls} | {i.striker, i.non_striker}
         waiting = [p.name for p in TEAMS[c].players if p.id not in batted]
-        assert (f[f"yet_to_bat:{c}"] == f"Still to bat for {TEAMS[c].name}: {', '.join(waiting)}.") is (bool(waiting) and not i.done)
+        assert (f[f"yet_to_bat:{c}"] == f"Still to bat for {TEAMS[c].name}: {', '.join(waiting)}.") is (
+            bool(waiting) and not i.done
+        )
         for bowler in {b["bowler"] for b in balls}:
             mine = [b for b in balls if b["bowler"] == bowler]
             wickets = sum(b["isWicket"] and b["wicket"]["kind"] != "run out" for b in mine)
-            assert f"{bowler} {wickets}/{sum(b['runs'] for b in mine if b['extraType'] not in ('bye', 'legbye'))} (" in f[f"attack:{i.bowling}"]
+            assert (
+                f"{bowler} {wickets}/{sum(b['runs'] for b in mine if b['extraType'] not in ('bye', 'legbye'))} ("
+                in f[f"attack:{i.bowling}"]
+            )
         after = {}
         for b in balls:
             after[b["over"]] = f"{b['score']['runs']}/{b['score']['wickets']}"
@@ -62,14 +72,19 @@ def test_figures_agree_with_a_recount(seed):
         whole.setdefault(b["over"], []).append(b)
     five = [o for o in whole.values() if sum(b["isLegal"] for b in o) == 6][-5:]
     if five:
-        assert numbers(f["last_5_overs"])[-2:] == [sum(b["runs"] for o in five for b in o), sum(b["isWicket"] for o in five for b in o)]
+        assert numbers(f["last_5_overs"])[-2:] == [
+            sum(b["runs"] for o in five for b in o),
+            sum(b["isWicket"] for o in five for b in o),
+        ]
 
 
 def test_two_players_together_and_against_each_other():
     st = match_at(230)
     known = facts.build(st)
     assert facts.between(st, "aus1", "aus2") == {} and "stand:aus1:aus2" in known, "the pair is already among the facts"
-    assert facts.between(st, "aus1", "aus9") == {"stand:aus1:aus9": "Jack Whitmore and Dylan Frost have not batted together in this match."}
+    assert facts.between(st, "aus1", "aus9") == {
+        "stand:aus1:aus9": "Jack Whitmore and Dylan Frost have not batted together in this match."
+    }
     met = [(b["batterId"], b["bowlerId"]) for b in st.balls]
     batter, bowler = max(set(met), key=met.count)
     text = facts.between(st, bowler, batter)[f"duel:{batter}:{bowler}"]
@@ -81,10 +96,21 @@ def test_two_players_together_and_against_each_other():
 def test_an_over_that_has_not_come_is_said_to_be_missing():
     st = match_at(150)
     now, before = st.current.batting, st.innings[0].batting
-    assert facts.not_bowled(st, 3, None) == {} and facts.not_bowled(st, 19, None) == {}, "the first side had a 19th over"
-    assert facts.not_bowled(st, 19, now) == {"over:2:19": f"Over 19 of {TEAMS[now].name}'s innings has not been bowled yet."}
-    assert facts.not_bowled(st, 19, before) == {} and facts.not_bowled(st, 35, None) == {} and facts.not_bowled(match_at(9), 4, now) == {"over:2:4": f"{TEAMS[now].name} have not batted yet in this match."}
-    assert ask.by_rules(f"what happened in over 19 for {TEAMS[now].name}", st, facts.build(st) | facts.not_bowled(st, 19, now)) == ["over:2:19"]
+    assert facts.not_bowled(st, 3, None) == {} and facts.not_bowled(st, 19, None) == {}, (
+        "the first side had a 19th over"
+    )
+    assert facts.not_bowled(st, 19, now) == {
+        "over:2:19": f"Over 19 of {TEAMS[now].name}'s innings has not been bowled yet."
+    }
+    assert (
+        facts.not_bowled(st, 19, before) == {}
+        and facts.not_bowled(st, 35, None) == {}
+        and facts.not_bowled(match_at(9), 4, now)
+        == {"over:2:4": f"{TEAMS[now].name} have not batted yet in this match."}
+    )
+    assert ask.by_rules(
+        f"what happened in over 19 for {TEAMS[now].name}", st, facts.build(st) | facts.not_bowled(st, 19, now)
+    ) == ["over:2:19"]
 
 
 def test_a_hat_trick_is_three_wickets_of_the_bowlers_own_in_a_row():
@@ -98,10 +124,17 @@ def test_a_hat_trick_is_three_wickets_of_the_bowlers_own_in_a_row():
                 d = next_delivery(st, rng, "W")
             st, _ = st.play(d, at=0)
         return st
+
     st = bowl(["0", "W", "W", "W"])
-    assert len(facts.hat_tricks(st)) == 1 and facts.build(st)["hat_trick"] == f"There has been a hat-trick: {st.balls[-1]['bowler']} at 0.4 in innings 1."
+    assert (
+        len(facts.hat_tricks(st)) == 1
+        and facts.build(st)["hat_trick"] == f"There has been a hat-trick: {st.balls[-1]['bowler']} at 0.4 in innings 1."
+    )
     for almost in (["W", "0", "W", "W"], ["W", "W", "run out", "W"], ["W", "W"]):
-        assert facts.hat_tricks(bowl(almost)) == [] and "Nobody has taken a hat-trick" in facts.build(bowl(almost))["hat_trick"]
+        assert (
+            facts.hat_tricks(bowl(almost)) == []
+            and "Nobody has taken a hat-trick" in facts.build(bowl(almost))["hat_trick"]
+        )
 
 
 def test_time_left_follows_the_pace_of_the_match():
@@ -118,4 +151,6 @@ def test_why_says_who_is_ahead_even_if_the_question_has_it_wrong():
         lead = max(st.balls[-1]["win"], key=st.balls[-1]["win"].get)
         for q in ("Why is India losing?", "why are australia losing", "why is india ahead"):
             f = facts.build(st)
-            assert ask.by_rules(q, st, f) == ["why"] and (f["why"].startswith((f"{TEAMS[lead].name} are ahead", st.result["text"] if st.result else "-")))
+            assert ask.by_rules(q, st, f) == ["why"] and (
+                f["why"].startswith((f"{TEAMS[lead].name} are ahead", st.result["text"] if st.result else "-"))
+            )

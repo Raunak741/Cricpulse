@@ -1,4 +1,5 @@
 """Two servers, one Redis, one database: every fan gets every ball, and a dead server is replaced."""
+
 import asyncio
 import json
 import os
@@ -45,6 +46,7 @@ def test_fan_out_chat_limits_and_failover(pair):
         got = await asyncio.gather(collect(a.url, 0, 14, ta), collect(b.url, 0, 14, tb))
         assert got[0] == got[1] == list(range(1, 15))
         assert max(abs(ta[s] - tb[s]) for s in range(8, 15)) < 0.25
+
     asyncio.run(balls())
 
     # A chat sent to one server is heard on the other, and the limit is shared between them.
@@ -55,7 +57,16 @@ def test_fan_out_chat_limits_and_failover(pair):
             codes = []
             for i in range(6):
                 url = (a if i % 2 else b).url
-                codes.append((await asyncio.to_thread(httpx.post, url + "/api/matches/demo/chat", json={"text": f"hello {i}"}, headers={"Authorization": f"Bearer {fan.token}"})).status_code)
+                codes.append(
+                    (
+                        await asyncio.to_thread(
+                            httpx.post,
+                            url + "/api/matches/demo/chat",
+                            json={"text": f"hello {i}"},
+                            headers={"Authorization": f"Bearer {fan.token}"},
+                        )
+                    ).status_code
+                )
             assert codes == [201] * 5 + [429]
             heard = set()
             async with asyncio.timeout(5):
@@ -63,18 +74,29 @@ def test_fan_out_chat_limits_and_failover(pair):
                     m = json.loads(await ws.recv())
                     if m["type"] == "chat":
                         heard.add(m["message"]["text"])
+
     asyncio.run(chat())
 
     # Wrong passwords add up across servers. Right ones are not held against anyone.
     def login(i, password):
-        return httpx.post(pair[i % 2].url + "/api/auth/login", json={"email": fan.email, "password": password}).status_code
+        return httpx.post(
+            pair[i % 2].url + "/api/auth/login", json={"email": fan.email, "password": password}
+        ).status_code
+
     assert [login(i, fan.password) for i in range(14)] == [200] * 14
     assert [login(i, "wrong-one") for i in range(12)] == [401] * 10 + [429] * 2
 
     # An admin command sent to either server reaches the one that is bowling.
     for s in pair:
         token = httpx.post(s.url + "/api/auth/login", json={"email": ADMIN[0], "password": ADMIN[1]}).json()["token"]
-        assert httpx.post(s.url + "/api/matches/demo/simulate", json={"action": "ball", "outcome": "6"}, headers={"Authorization": f"Bearer {token}"}).status_code == 200
+        assert (
+            httpx.post(
+                s.url + "/api/matches/demo/simulate",
+                json={"action": "ball", "outcome": "6"},
+                headers={"Authorization": f"Bearer {token}"},
+            ).status_code
+            == 200
+        )
 
     # Kill the first server outright. The other takes over within its lease and the sequence has no hole.
     a.stop()

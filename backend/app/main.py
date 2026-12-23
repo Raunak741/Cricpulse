@@ -73,9 +73,16 @@ async def lifespan(_: FastAPI):
     await commentary.allowance.load()
     if llm.everyone:
         tasks.append(asyncio.create_task(llm.report()))
-        log.info("AI models. Questions: %s. Moderation: %s. Commentary: %s. Summaries: %s", *(", ".join(e.model for e in group) or "none" for group in (llm.smart, llm.fast, llm.bulk, llm.story)))
-    log.info("ready. AI: %s. Events: %s. Real scores: %s", ", ".join(llm.names) or "off, using rules",
-             "redis" if bus.redis else "in-process", real_scores.state)
+        log.info(
+            "AI models. Questions: %s. Moderation: %s. Commentary: %s. Summaries: %s",
+            *(", ".join(e.model for e in group) or "none" for group in (llm.smart, llm.fast, llm.bulk, llm.story)),
+        )
+    log.info(
+        "ready. AI: %s. Events: %s. Real scores: %s",
+        ", ".join(llm.names) or "off, using rules",
+        "redis" if bus.redis else "in-process",
+        real_scores.state,
+    )
     yield
     for t in tasks:
         t.cancel()
@@ -116,7 +123,15 @@ then goes on live. Without `since` it starts with the next ball, and `since=0` i
 | `{"type": "auth", "token": "..."}` | To hear the chat of your private rooms |
 | `{"type": "look", "on": false}` | This tab went to the background |
 """
-app = FastAPI(title="CricPulse API", description=ABOUT, version="1.1.0", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+app = FastAPI(
+    title="CricPulse API",
+    description=ABOUT,
+    version="1.1.0",
+    lifespan=lifespan,
+    docs_url="/api/docs",
+    openapi_url="/api/openapi.json",
+    redoc_url=None,
+)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 # Auth is a bearer header and never a cookie, so open CORS gives other sites nothing.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -132,7 +147,10 @@ async def invalid(_: Request, e: RequestValidationError) -> JSONResponse:
     first = e.errors()[0]
     field = ".".join(str(x) for x in first["loc"][1:])
     text = first["msg"].removeprefix("Value error, ")
-    return JSONResponse({"error": text if first["type"] == "value_error" else f"{field}: {text}" if field else text, "field": field}, 422)
+    return JSONResponse(
+        {"error": text if first["type"] == "value_error" else f"{field}: {text}" if field else text, "field": field},
+        422,
+    )
 
 
 @app.head("/api/health", include_in_schema=False)
@@ -155,8 +173,10 @@ def _policy() -> str:
     for page in WEB.rglob("*.html") if WEB.is_dir() else ():
         for script in re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", page.read_text("utf-8"), re.S):
             hashes.add("'sha256-" + base64.b64encode(hashlib.sha256(script.encode()).digest()).decode() + "'")
-    return ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' ws: wss:; "
-            f"script-src 'self' {' '.join(sorted(hashes))}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'")
+    return (
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' ws: wss:; "
+        f"script-src 'self' {' '.join(sorted(hashes))}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+    )
 
 
 POLICY = _policy()
@@ -183,7 +203,11 @@ class Asset:
         self.body = file.read_bytes()
         self.kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
         self.etag = f'"{hashlib.sha256(self.body).hexdigest()[:20]}"'
-        small = gzip.compress(self.body, 9) if len(self.body) > 500 and not self.kind.startswith(("image/png", "font/")) else self.body
+        small = (
+            gzip.compress(self.body, 9)
+            if len(self.body) > 500 and not self.kind.startswith(("image/png", "font/"))
+            else self.body
+        )
         self.zipped = small if len(small) < len(self.body) * 0.9 else None
 
     def answer(self, request: Request, status: int = 200) -> Response:
@@ -219,4 +243,6 @@ async def web(path: str, request: Request) -> Response:
         return asset.answer(request)
     if "404" in ASSETS:
         return ASSETS["404"].answer(request, 404)
-    raise HTTPException(404, "Not found" if ASSETS else "The web app has not been built yet. Run `npm run build` in frontend/")
+    raise HTTPException(
+        404, "Not found" if ASSETS else "The web app has not been built yet. Run `npm run build` in frontend/"
+    )

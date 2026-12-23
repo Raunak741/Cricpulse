@@ -11,12 +11,18 @@ export class ApiError extends Error {
 /** Fired when the server no longer accepts a sign-in this browser still has. */
 export const SIGNED_OUT = "cricpulse:signed-out";
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown; token?: string | null } = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  init: { method?: string; body?: unknown; token?: string | null } = {},
+): Promise<T> {
   let res: Response;
   try {
     res = await fetch(BASE + path, {
       method: init.method ?? (init.body === undefined ? "GET" : "POST"),
-      headers: { ...(init.body === undefined ? {} : { "Content-Type": "application/json" }), ...(init.token ? { Authorization: `Bearer ${init.token}` } : {}) },
+      headers: {
+        ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(init.token ? { Authorization: `Bearer ${init.token}` } : {}),
+      },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       signal: AbortSignal.timeout(15_000),
     });
@@ -25,7 +31,11 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   }
   const data = await res.json().catch(() => null);
   if (res.status === 401 && init.token) window.dispatchEvent(new CustomEvent(SIGNED_OUT, { detail: init.token }));
-  if (!res.ok) throw new ApiError(res.status, (data as { error?: string } | null)?.error ?? "Something went wrong on the server. Try again");
+  if (!res.ok)
+    throw new ApiError(
+      res.status,
+      (data as { error?: string } | null)?.error ?? "Something went wrong on the server. Try again",
+    );
   return data as T;
 }
 
