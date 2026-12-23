@@ -83,6 +83,13 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
       if (asking) return; // the last request may still be waiting for the server to wake up
       asking = true;
       let m: Match;
+      // A first visit needs the whole match. Asking for both at once saves a round trip.
+      const all = saved
+        ? null
+        : api<{ balls: Ball[] }>(`/api/matches/${matchId}/balls?since=0`).then(
+            (r) => r.balls,
+            () => null,
+          );
       const slow = setTimeout(() => {
         if (!gone && navigator.onLine) setStatus("waking");
       }, SLOW_MS);
@@ -189,7 +196,7 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
         },
       }));
       f.look(looking);
-      void f.start(m.lastSeq - f.last);
+      void f.start(m.lastSeq - f.last, kept.length ? null : all);
     };
     let again: ReturnType<typeof setTimeout> | undefined;
     void begin();

@@ -1,5 +1,10 @@
 const BASE = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "";
 
+/** What the page asks for while its program is still loading (app/page.tsx), so that the score is there when it starts. */
+export const FIRST = ["/api/matches/demo", "/api/matches/demo/balls?since=0", "/api/matches"].map(
+  (path) => BASE + path,
+);
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {

@@ -144,19 +144,16 @@ function Centre() {
               </p>
             )}
             <WhileAway key={matchId} live={live} />
-            {match?.previous && last && last.innings === 1 && last.score.balls < 24 && (
-              <p className={`text-sm text-muted ${show("score")}`}>
-                Last match: <span className="font-semibold text-ink">{match.previous.result.text}</span>.{" "}
-                {match.previous.innings.map((i) => `${i.battingTeam} ${i.runs}/${i.wickets}`).join(", ")}
-              </p>
-            )}
-            {match?.simulated && (
+            {(match?.simulated ?? true) && (
               <p className={`text-sm text-muted ${show("score")}`}>
                 <b className="font-semibold text-ink">Demo match.</b> Simulated, with made-up players.
-                {hasReal && (
+                {hasReal !== false && (
                   <>
                     {" "}
-                    <button onClick={showReal} className="py-1 font-semibold text-ink underline underline-offset-2">
+                    <button
+                      onClick={showReal}
+                      className={`py-1 font-semibold text-ink underline underline-offset-2 ${hasReal ? "" : "invisible"}`}
+                    >
                       See real matches
                     </button>
                   </>
@@ -166,6 +163,12 @@ function Centre() {
             <div ref={hero} className={show("score")}>
               <Scoreboard live={live} />
             </div>
+            {match?.previous && last && last.innings === 1 && last.score.balls < 24 && (
+              <p className={`text-sm text-muted ${show("score")}`}>
+                Last match: <span className="font-semibold text-ink">{match.previous.result.text}</span>.{" "}
+                {match.previous.innings.map((i) => `${i.battingTeam} ${i.runs}/${i.wickets}`).join(", ")}
+              </p>
+            )}
             <SimulatorControls matchId={matchId} />
             <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.92fr)]">
               <div className={`min-w-0 space-y-4 ${show("score")}`}>

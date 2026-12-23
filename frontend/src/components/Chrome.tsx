@@ -55,7 +55,7 @@ export interface Switcher {
   matches: MatchSummary[];
   matchId: string;
   onMatch: (id: string) => void;
-  hasReal: boolean;
+  hasReal: boolean | null;
   real: boolean;
   onReal: () => void;
 }
@@ -77,7 +77,7 @@ export function Header(p: Switcher) {
         <div className="order-3 w-full min-w-0 lg:order-none lg:w-auto lg:flex-1">
           <MatchSwitcher {...p} />
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex min-h-11 items-center gap-2">
           {!real && (
             <>
               <span className="hidden lg:block">
@@ -127,7 +127,10 @@ function MatchSwitcher({ live, matches, matchId, onMatch, hasReal, real, onReal 
   const look = (on: boolean) =>
     `flex min-h-11 shrink-0 items-center gap-2.5 rounded-lg border px-3 text-sm ${on ? "border-muted/60 bg-card" : "border-line text-muted hover:text-ink"}`;
   return (
-    <nav aria-label="Matches" className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] lg:mx-0 lg:px-0">
+    <nav
+      aria-label="Matches"
+      className="-mx-4 flex min-h-11 gap-2 overflow-x-auto px-4 [scrollbar-width:none] lg:mx-0 lg:px-0"
+    >
       {hasReal && (
         <button aria-current={real ? "true" : undefined} onClick={onReal} className={`${look(real)} font-semibold`}>
           <Globe aria-hidden className="size-4" />

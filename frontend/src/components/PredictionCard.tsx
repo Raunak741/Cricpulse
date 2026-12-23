@@ -122,9 +122,11 @@ export function PredictionCard({ live }: { live: LiveMatch }) {
 
   if (!match || !last || !open)
     return (
-      <section className="panel space-y-4 p-4">
+      <section className="panel min-h-[335px] space-y-5 p-4 lg:p-5">
         <Skeleton className="h-6 w-56" />
-        <Skeleton className="h-20" />
+        <Skeleton className="h-[4.5rem]" />
+        <Skeleton className="h-10" />
+        <Skeleton className="h-16" />
       </section>
     );
   const newInnings = open.innings !== last.innings || open.round !== last.round;

@@ -52,11 +52,12 @@ export class Feed {
     this.last = options.since;
   }
 
-  /** With `history`, a long way behind is first caught up over HTTP, which is compressed. Most proxies pass a socket's replay on at full size. */
-  async start(history = 0) {
+  /** With `history`, a long way behind is first caught up over HTTP, which is compressed. Most proxies pass a socket's
+   *  replay on at full size. `asked` are the balls that somebody has asked for already. */
+  async start(history = 0, asked: Promise<Ball[] | null> | null = null) {
     if (history > 20) {
       try {
-        this.accept(await this.o.fetchBalls(this.last));
+        this.accept((await asked) ?? (await this.o.fetchBalls(this.last)));
       } catch {
         /* then the socket brings it all */
       }

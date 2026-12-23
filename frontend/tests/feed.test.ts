@@ -155,6 +155,32 @@ test("a hole in the sequence is never shown: it asks again from the last good ba
   t.feed.stop();
 });
 
+test("takes the balls that the page has asked for already, and asks itself if they do not fit", async () => {
+  const match = Array.from({ length: 100 }, (_, i) => ball(i + 1)) as never[];
+  for (const [early, asks, got] of [
+    [match, 0, 100],
+    [null, 1, 100], // that request failed
+    [match.slice(40), 0, 0], // a new match has begun in between: nothing fits, and the socket brings everything
+  ] as const) {
+    let asked = 0;
+    FakeSocket.all = [];
+    const seqs: number[] = [];
+    const feed = new Feed({
+      since: 0,
+      socketUrl: (s) => `ws://x/ws?since=${s}`,
+      fetchBalls: async () => (asked++, match),
+      onBalls: (b) => seqs.push(...b.map((x) => x.seq)),
+      onEvent: () => {},
+      onStatus: () => {},
+      onReset: () => {},
+      WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    });
+    running.push(feed);
+    await feed.start(100, Promise.resolve(early as never[] | null));
+    assert.deepEqual([asked, seqs.length, FakeSocket.all.at(-1)!.url], [asks, got, `ws://x/ws?since=${got}`]);
+  }
+});
+
 test("starts again when the server's history cannot join up with ours", () => {
   const a = setup(500);
   a.socket().open({ lastSeq: 20 });

@@ -39,15 +39,13 @@ export const DemoTag = () => (
 );
 
 export function equation(live: LiveMatch): string {
-  const { last, match, innings } = live;
+  const { last, match } = live;
   if (!last || !match) return "";
   if (last.result) return last.result.text;
   const s = last.score;
   const name = (c: string) => match.teams[c]?.name ?? c;
   if (last.inningsEnd) return `${name(last.bowlingTeam)} need ${s.runs + 1} to win`;
   if (s.need !== null) return `Need ${plural(s.need, "run")} in ${plural(s.ballsLeft, "ball")}`;
-  if (innings.length === 1 && last.score.balls === 0)
-    return `${name(match.toss.winner)} won the toss and chose to ${match.toss.decision}`;
   return `First innings, ${plural(s.ballsLeft, "ball")} left`;
 }
 
@@ -119,18 +117,22 @@ export function Scoreboard({ live }: { live: LiveMatch }) {
           <p className={`mt-3 text-lg font-semibold lg:text-xl ${pressure && !last.result ? "text-coral" : ""}`}>
             {equation(live)}
           </p>
-          {other && (
-            <p className="mt-0.5 text-sm text-muted">
-              {name(other.battingTeam)} made{" "}
-              <span className="num">
-                {other.runs}/{other.wickets}
-              </span>{" "}
-              in{" "}
-              <span className="num">
-                {Math.floor(other.balls / 6)}.{other.balls % 6}
-              </span>
-            </p>
-          )}
+          <p className="mt-0.5 truncate text-sm text-muted">
+            {other ? (
+              <>
+                {name(other.battingTeam)} made{" "}
+                <span className="num">
+                  {other.runs}/{other.wickets}
+                </span>{" "}
+                in{" "}
+                <span className="num">
+                  {Math.floor(other.balls / 6)}.{other.balls % 6}
+                </span>
+              </>
+            ) : (
+              `${name(match.toss.winner)} won the toss and chose to ${match.toss.decision}`
+            )}
+          </p>
           <dl className="mt-3 flex gap-7">
             <Stat label="Run rate" value={s.runRate.toFixed(2)} />
             {s.target !== null && <Stat label="Required" value={(s.requiredRate ?? 0).toFixed(2)} alert={pressure} />}
@@ -221,6 +223,9 @@ function Crease({ inn }: { inn: Innings }) {
       </tbody>
       {bowler && (
         <tbody>
+          <tr>
+            <td colSpan={5} className="h-1.5 p-0" />
+          </tr>
           <tr className="border-t border-line">
             <td colSpan={5} className="h-2 p-0" />
           </tr>
@@ -262,12 +267,13 @@ function Crease({ inn }: { inn: Innings }) {
   );
 }
 
+/** Exactly as tall as the board that takes its place, so that nothing below it jumps. */
 export function ScoreboardSkeleton() {
   return (
     <section
       aria-busy="true"
       aria-label="Loading the scoreboard"
-      className="panel grid gap-8 p-4 lg:grid-cols-2 lg:p-7"
+      className="panel grid min-h-[590px] content-between gap-8 p-4 lg:min-h-[398px] lg:grid-cols-2 lg:p-7"
     >
       <div className="space-y-4">
         <Skeleton className="h-6 w-28" />

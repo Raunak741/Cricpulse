@@ -2,9 +2,12 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { MatchSummary } from "@/types";
 
-/** Every match this server runs, for the switcher, and whether it also has real scores to show. */
+/** Every match this server runs, for the switcher, and whether it also has real scores to show (null: not known yet). */
 export function useMatches() {
-  const [state, setState] = useState<{ matches: MatchSummary[]; hasReal: boolean }>({ matches: [], hasReal: false });
+  const [state, setState] = useState<{ matches: MatchSummary[]; hasReal: boolean | null }>({
+    matches: [],
+    hasReal: null,
+  });
   useEffect(() => {
     const load = () => {
       if (document.visibilityState === "visible")

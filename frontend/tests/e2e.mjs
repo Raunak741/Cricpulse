@@ -6,7 +6,7 @@
  * BROWSER_CHANNEL=msedge or chrome uses an installed browser; otherwise Playwright's own Chromium
  * (`npx playwright-core install chromium`). ADMIN_EMAIL and ADMIN_PASSWORD add the admin's part.
  * Test messages only ever go to private rooms. The predictions part puts a test fan on the leaderboard, so
- * against the live site name the other parts: laptop phone questions rooms slow offline accounts around
+ * against the live site name the other parts: first laptop phone questions rooms slow offline accounts around
  * The part "asleep" needs a server on this machine.
  */
 import { readFileSync } from "node:fs";
@@ -107,6 +107,35 @@ async function tooWide(p) {
           .at(-1);
         return e ? `${e.tagName} ${e.className} "${e.textContent.slice(0, 60)}"` : "nothing visible";
       })}`;
+}
+
+/** A first visit on a slow line: what comes later must not push away what is there, and nothing is asked for twice. */
+async function firstVisit() {
+  for (const [name, options] of Object.entries({ phone, laptop: {} })) {
+    const ctx = await context({ ...options, serviceWorkers: "block" }),
+      asked = [];
+    await ctx.addInitScript(() => {
+      globalThis.jumps = 0;
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) if (!e.hadRecentInput) globalThis.jumps += e.value;
+      }).observe({ type: "layout-shift", buffered: true });
+    });
+    await ctx.route("**/api/**", async (r) => {
+      asked.push(new URL(r.request().url()).pathname);
+      await new Promise((go) => setTimeout(go, 600));
+      await r.continue().catch(() => null);
+    });
+    const p = await open(ctx);
+    await p.waitForTimeout(1500);
+    const jumps = await p.evaluate(() => globalThis.jumps);
+    note(
+      jumps < 0.05,
+      `a ${name}: the page does not jump while it loads (${jumps.toFixed(3)}, up to 0.1 is called good)`,
+    );
+    const twice = asked.filter((u, i) => /\/(matches|demo|balls)$/.test(u) && asked.indexOf(u) !== i);
+    note(!twice.length, `a ${name}: asks for nothing twice ${twice}`);
+    await ctx.close();
+  }
 }
 
 async function laptop() {
@@ -684,6 +713,7 @@ async function admin() {
 
 const started = Date.now();
 const parts = {
+    first: firstVisit,
     laptop,
     phone: onPhone,
     predictions,
