@@ -305,11 +305,19 @@ def _standing(sentence: str, b: Ball) -> str:
     return ""
 
 
+_PAST = re.compile(r"\b(?:past|beyond|pass(?:es|ed)) (?:the |a |his )?(\d+|fifty|hundred)\b", re.I)
+_WORDS = {"fifty": 50, "hundred": 100}
+
+
 def false_claim(line: str, b: Ball) -> str:
     """The first claim in a line (names already replaced by roles) that this ball does not bear out, or ""."""
     for words, true, why in CLAIMS:
         if (m := words.search(line)) and not true(b):
             return f"{why}: {m[0]!r}"
+    if m := _PAST.search(line):
+        mark = _WORDS.get(m[1].lower()) or int(m[1])
+        if mark in (b["score"]["runs"], b["batterScore"]["runs"]):
+            return "it was reached, not passed"
     if (m := _SAID_OF_THE_OVER.search(line)) and int(m[1] or m[2]) != b["batRuns"]:
         return "nobody said who made the runs of the over"
     return next((why for s in re.split(r"(?<=[.!?]) ", line) if (why := _standing(s, b))), "")

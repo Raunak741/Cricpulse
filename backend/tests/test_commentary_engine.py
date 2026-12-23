@@ -79,6 +79,14 @@ def test_a_misspelled_template_stops_the_server_and_not_a_match(tmp_path, bad):
         ce.load_bank(tmp_path / "bank.json")
 
 
+def test_a_mark_is_reached_and_not_passed():
+    """The total may be exactly 150, and then "Australia go past 150" is not true."""
+    marks = [x for event in ce.MILESTONES if re.search(r"_\d+$", event) for x in BANK[event]]
+    assert len(marks) > 90
+    for x in marks:
+        assert not re.search(r"\b(?:past|beyond|above|pass(?:es|ed)|cleared|more than)\b", x.text, re.I), x.text
+
+
 # ---- placeholders ------------------------------------------------------------
 def test_every_placeholder_is_filled(matches):
     for balls in matches:

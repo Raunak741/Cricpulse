@@ -549,7 +549,9 @@ def _rare(st: MatchState) -> Facts:
         if x.id in quick
     ]
     said = (
-        f"Past fifty in this match: {', '.join(fifties)}." if fifties else "Nobody has made a fifty in this match yet."
+        f"Fifty or more in this match: {', '.join(fifties)}."
+        if fifties
+        else "Nobody has made a fifty in this match yet."
     ) + _next_milestone(st)
     if fifties and not any(x.runs >= 100 for x, _ in _everyone(st)):
         said += " Nobody has made a hundred."

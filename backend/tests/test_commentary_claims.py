@@ -9,6 +9,7 @@ import pytest
 from test_commentary_checks import HIGHLIGHTS, ball, last, whole
 
 from app.services.commentary_checks import fault, headline_fault
+from app.services.commentary_claims import false_claim
 
 
 def out(text, player, kind, how, fielder=None, pid="aus7", runs=20, balls=13):
@@ -299,6 +300,23 @@ def test_the_rates_move_the_way_the_line_says(what, line, ok):
 
 
 # ---- false headlines, made up in the same way -----------------------------------------------
+@pytest.mark.parametrize(
+    "line,total,own,ok",
+    [
+        ("Australia go past 150 with that single.", 150, 20, False),
+        ("Australia go past 150 with that single.", 151, 20, True),
+        ("Nash moves past fifty.", 143, 50, False),
+        ("Nash moves past fifty.", 143, 51, True),
+        ("Nash passes the hundred mark.", 188, 100, False),
+        ("Australia move beyond 100.", 100, 20, False),
+        ("Nash guides it past point.", 150, 50, True),
+    ],
+)
+def test_fifty_is_not_past_fifty(line, total, own, ok):
+    b = ball(bat=(own, 33), score=(total, 3, 94, 196))
+    assert (false_claim(line.replace("Nash", "BATTER"), b) == "") is ok
+
+
 HEADLINES = (
     (  # India made 182/5, the chase is to come
         last((182, 5)),

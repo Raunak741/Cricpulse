@@ -676,7 +676,7 @@
       "{batter} brings up the fifty, from {batter_balls} balls.",
       "Half-century! {batter} has done a fine job here.",
       "Fifty up for {batter}, and there is no sign of slowing down.",
-      "{batter} goes past fifty, and {team} needed it.",
+      "{batter} gets to fifty, and {team} needed it.",
       "A fine fifty from {batter}, off {batter_balls} balls.",
       "{batter} has a half-century, and wants more."
     ]
@@ -696,12 +696,12 @@
   "batter_150": {
     "any": [
       "150 for {batter}! This is something else.",
-      "{batter} goes past 150, from only {batter_balls} balls.",
+      "{batter} gets to 150, from only {batter_balls} balls.",
       "One hundred and fifty. {batter} is batting on another planet.",
       "{batter} has 150 of them. {bowling_team} have run out of ideas.",
-      "Not many innings in this format go past 150. {batter} is playing one.",
+      "Not many innings in this format get to 150. {batter} is playing one.",
       "150 up. Somebody check the bat of {batter}.",
-      "{batter} is past 150 and still hungry.",
+      "{batter} has made 150 and is still hungry.",
       "{batter_score} for {batter}. Read that twice."
     ]
   },
@@ -714,7 +714,7 @@
       "{batter_score}. Yes, that is one player's score.",
       "{batter} reaches 200, and {bowling_team} can only shake hands.",
       "Two hundred to {batter}, a team score all alone.",
-      "{batter} has gone past 200. Remember where you were."
+      "{batter} has made it to 200. Remember where you were."
     ]
   },
   "duck": {
@@ -869,7 +869,7 @@
       "A fifty partnership, and {bowling_team} need to break it.",
       "This pair has added {partnership_runs} now.",
       "{batter} and {non_striker} bring up a fifty stand.",
-      "The partnership goes past fifty.",
+      "The partnership reaches fifty.",
       "Fifty and counting for this pair."
     ]
   },
@@ -880,20 +880,20 @@
       "The hundred partnership is up. {bowling_team} are searching.",
       "This pair has added {partnership_runs}, and it has changed the game.",
       "One hundred together! {batter} and {non_striker} have been superb.",
-      "The stand goes past a hundred.",
+      "The stand reaches a hundred.",
       "{partnership_runs} together for {batter} and {non_striker}.",
       "A hundred stand, and {bowling_team} have tried everything."
     ]
   },
   "partnership_150": {
     "any": [
-      "The stand goes past 150! {batter} and {non_striker} are running away with it.",
+      "The stand reaches 150! {batter} and {non_striker} are running away with it.",
       "{batter} and {non_striker} have put on {partnership_runs}. Enormous.",
       "A partnership of 150 and more. Teams make less than that.",
       "{bowling_team} cannot part {batter} and {non_striker}.",
       "The 150 stand is up, and it has broken {bowling_team}.",
       "{partnership_runs} for this pair. Remarkable batting.",
-      "Past 150 together. {batter} and {non_striker} have owned this innings.",
+      "150 together. {batter} and {non_striker} have owned this innings.",
       "This stand alone would be a decent total."
     ]
   },
@@ -912,11 +912,11 @@
   "team_50": {
     "any": [
       "The 50 is up for {team}.",
-      "{team} go past 50.",
+      "{team} get to 50.",
       "50 on the board for {team}.",
       "{team} bring up their 50 in {overs} overs.",
       "The team 50 comes up.",
-      "That takes {team} past 50.",
+      "That brings {team} their 50.",
       "{team} have their 50, and something to build on.",
       "50 up for {team}, who are {team_score}."
     ]
@@ -927,7 +927,7 @@
       "{team} go into three figures.",
       "100 on the board for {team}.",
       "{team} bring up the 100 in {overs} overs.",
-      "That takes {team} past 100.",
+      "That brings {team} their 100.",
       "The team hundred comes up.",
       "Three figures for {team}, who are {team_score}.",
       "{team} have 100, and plenty still to play for."
@@ -936,11 +936,11 @@
   "team_150": {
     "any": [
       "150 up for {team}.",
-      "{team} go past 150.",
+      "{team} get to 150.",
       "That brings up the 150 for {team}.",
       "{team} have 150 on the board, in {overs} overs.",
       "The 150 comes up, and {team} are {team_score}.",
-      "{team} are past 150 and going well.",
+      "{team} have their 150 and are going well.",
       "A big number: 150 for {team}.",
       "{team} reach 150."
     ]
@@ -948,19 +948,19 @@
   "team_200": {
     "any": [
       "200 up for {team}! What batting.",
-      "{team} go past 200.",
+      "{team} get to 200.",
       "That is 200 on the board for {team}.",
       "{team} bring up the 200 in {overs} overs.",
       "The 200 comes up, and {bowling_team} look tired.",
       "Two hundred for {team}! {team_score}.",
-      "{team} have cleared 200. That is a serious score.",
+      "{team} have made 200. That is a serious score.",
       "200 and counting for {team}."
     ]
   },
   "team_250": {
     "any": [
       "250! {team} are playing a different game.",
-      "{team} go past 250. Incredible.",
+      "{team} get to 250. Incredible.",
       "That is 250 on the board. Pinch yourself.",
       "{team} bring up 250 in {overs} overs.",
       "The 250 is up. {bowling_team} want to go home.",
