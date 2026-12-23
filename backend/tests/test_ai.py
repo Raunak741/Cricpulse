@@ -692,6 +692,16 @@ def test_ai_moderation_blocks_what_rules_miss(model):
     )
 
 
+def test_emojis_and_numbers_need_no_verdict_and_no_ai_is_no_reason_to_be_silent(model, monkeypatch):
+    model["reply"] = {"allow": False}
+    for cheer in ("🔥🔥🔥", "4 6 6!!", "100* (58)", "😂😂 ???"):
+        assert asyncio.run(moderation.check(cheer)) == (True, "rules")
+    assert asyncio.run(moderation.check("good over")) == (False, "ai"), "words are for the AI, even kind ones"
+    monkeypatch.setattr(moderation.llm, "fast", [])
+    assert asyncio.run(moderation.check("good over")) == (True, "rules")
+    assert asyncio.run(moderation.check("you are an idiot")) == (False, "rules")
+
+
 def test_a_late_verdict_still_takes_the_message_down(model, monkeypatch):
     from app.routers import social
 
