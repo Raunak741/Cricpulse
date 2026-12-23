@@ -75,6 +75,10 @@ FALSE = {
         A lovely drive from Nash, and the over cost 9 runs in total.
     """,
     "dot": """
+        Nash defends well to bring Australia to 143/7.
+        That push to cover takes Australia to 143/7.
+        Nash moves to 20 from 13 balls.
+        Nash blocks it and goes to 20.
         Nash finds the fence with that push.
         Nash collects a couple to cover.
         Nash steals a run to cover.
@@ -229,6 +233,9 @@ FALSE = {
 TRUE = [
     ("one", "Nash drives it to long-off and jogs a single."),
     ("one", "Nash gets a run, and the strike changes."),
+    ("one", "Nash drives to long-off to bring Australia to 143/7."),
+    ("one", "Nash moves to 20 from 13 balls."),
+    ("dot", "Nash stays on 20, and Australia are 143/7."),
     ("two", "Nash clips it and comes back for two."),
     ("two", "A brace for Nash through midwicket."),
     ("three", "Nash guides it away and they run three."),

@@ -141,7 +141,7 @@ At start-up the database is compared with the models. Tables that are missing ar
 
 * Balls are kept for the last 4 matches per fixture (30 to 40 minutes of `demo`). A fan away longer starts at the current match. Results, predictions and chat are kept.
 * `demo` loops, so `seq` keeps rising from one match to the next and each match has a `round` number.
-* The AI's commentary is free text, and the checks stop only what somebody has thought of. Of the last 165 live lines read by hand none was clearly false, 3 were debatable and about 11 clumsy; a few hours earlier it was 9 false ones in 300.
+* The AI's commentary is free text, and the checks stop only what somebody has thought of. Of the last 225 live lines read by hand none was clearly false, 4 were debatable and about 14 clumsy; a few hours earlier it was 9 false ones in 300.
 * The free AI models are overloaded at times. Then an AI line comes later than the 10 seconds it takes otherwise, up to a minute, and a few balls keep the line from the templates.
 * No e-mail is ever sent, so nobody proves that an address is theirs, and a password is lost with it if no recovery code was made.
 * Guests can make new accounts to get around the per-fan chat limit. Account creation is itself limited per address.

@@ -236,6 +236,19 @@ CLAIMS: tuple[tuple[re.Pattern[str], Test, str], ...] = (
     ),
     (_any(rf"(?<!required )(?<!asking )run rate (?:\w+ )?{UP}"), _rate(1, required=False), "the run rate went down"),
     (_any(rf"(?<!required )(?<!asking )run rate (?:\w+ )?{DOWN}"), _rate(-1, required=False), "the run rate went up"),
+    # the score moved
+    (
+        _any(
+            r"(?:brings?|bringing|takes?|taking|moves?|moving|lifts?|lifting|push(?:es)?|carr(?:y|ies)) (?:the )?\w+ (?:up |on )?to \d+/\d+"
+        ),
+        lambda b: b["runs"] > 0 or b["isWicket"],
+        "the score has not moved",
+    ),
+    (
+        _any(r"BATTER (?:\w+ )?(?:\w+ )?(?:moves?|goes|climbs|races|advances|jumps) (?:on |up )?to \d+"),
+        lambda b: b["batRuns"] > 0,
+        "that batter has as many as before",
+    ),
     # who made the runs
     (
         _any(
