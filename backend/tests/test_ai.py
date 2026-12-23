@@ -15,7 +15,7 @@ from app.cricket.simulator import next_delivery
 from app.cricket.squads import FIXTURES, TEAMS
 from app.services import ask, facts, moderation
 from app.services import commentary_checks as checks
-from app.services.llm import BLOCKED, LLM, Endpoint, llm
+from app.services.llm import BLOCKED, LLM, Endpoint, llm, next_hour
 
 
 def match_at(balls, seed=3):
@@ -977,7 +977,7 @@ def test_one_request_that_does_not_fit_does_not_bench_a_provider():
         "openrouter",
     )
     asyncio.run(c.ask_json("s", {}, use=c.fast, timeout=1))
-    assert c.fast[0].closed_until - time.monotonic() > 3500
+    assert c.fast[0].closed_until - time.monotonic() > 59
 
 
 def test_a_model_that_lacks_an_option_is_asked_again_without_it():
@@ -1019,7 +1019,14 @@ def test_waits_as_long_as_gemini_asks():
         "gemini",
     )
     asyncio.run(c.ask_json("s", {}, use=c.fast, timeout=1))
-    assert c.fast[0].closed_until - time.monotonic() > 3500, "no point knocking every few seconds until tomorrow"
+    assert c.fast[0].closed_until - time.monotonic() > 59, "no point knocking every few seconds until tomorrow"
+
+
+def test_a_new_day_is_noticed_within_two_minutes():
+    """Google's day ends on the hour. An hour's rest from three minutes before would waste the first hour of the new one."""
+    reset = 8 * 3600
+    assert next_hour(reset - 180) == 180 + 60
+    assert next_hour(reset - 1) == 1 + 60 and next_hour(reset) == 3600 + 60, "and after that once an hour"
 
 
 def test_gemini_reply_is_parsed_and_thoughts_are_dropped():

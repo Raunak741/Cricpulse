@@ -84,14 +84,22 @@ class Endpoint:
         return False
 
 
+def next_hour(now: float) -> float:
+    """Seconds until just after the next full hour. A day's allowance is renewed on the hour somewhere in the world
+    (Google's at midnight in California), so once an hour is often enough to look, if it is at the right minute."""
+    return 3600 - now % 3600 + 60
+
+
 def quota_wait(r: httpx.Response) -> float | None:
     """How long a 429 asks us to wait. Gemini says it in the body, others in a header."""
     if "PerDay" in r.text:
-        return 3600  # the day's allowance is gone; look again in an hour
+        return next_hour(time.time())  # the day's allowance is gone
     said = r.headers.get("retry-after", "")
     if not re.fullmatch(r"\d+(\.\d+)?", said):
         found = re.search(r'"retryDelay":\s*"(\d+(?:\.\d+)?)s"', r.text)
-        said = found[1] if found else "3600" if re.search(r"per.day", r.text, re.I) else ""
+        if not found and re.search(r"per.day", r.text, re.I):
+            return next_hour(time.time())
+        said = found[1] if found else ""
     return min(3600.0, float(said)) + 0.5 if said else None
 
 

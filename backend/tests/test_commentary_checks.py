@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from app.cricket.engine import MAX_BALLS, MatchState, overs_text, run_rate
-from app.cricket.simulator import next_delivery
+from app.cricket.simulator import SHOTS, next_delivery
 from app.cricket.squads import FIXTURES, TEAMS
 from app.services import commentary
 from app.services import commentary_checks as checks
@@ -273,6 +273,54 @@ def test_the_model_is_told_who_bowled_and_who_batted_and_not_the_score_every_tim
 def test_a_ball_that_got_a_dull_line_comes_back_with_something_else():
     b = ball(score=(100, 3, 70, 196)) | {"seq": 40}
     assert len({json.dumps(commentary.told(b, turn)) for turn in range(5)}) >= 4
+
+
+# ---- where the ball went, for everything the simulator can say -----------------------------
+WHERE = {
+    "fine leg": "fine leg", "square leg": "square leg", "midwicket": "midwicket", "cow corner": "cow corner", "long-on": "long-on", "long-off": "long-off",
+    "mid-off": "mid-off", "third man": "third man", "the covers": "cover", "backward point": "point",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("said,there", WHERE.items())
+def test_a_line_may_only_name_the_part_of_the_field_the_ball_went_to(said, there):
+    seen = set()
+    for runs, shots in SHOTS.items():
+        for verb, place in shots:
+            what = "no run" if not runs else {1: "1 run", 4: "four", 6: "six"}.get(runs, f"{runs} runs")
+            b = ball(f"Gill to Nash, {what}, {verb} {place}")
+            wrong = checks.places(f"Nash finds that ball at {said}.", b)
+            near = (
+                there in place
+                or {there, place.split()[-1]} == {"cow corner", "midwicket"}
+                or "corner" in place
+                and there == "midwicket"
+            )
+            assert bool(wrong) is not near, f"{said}: {verb} {place}: {wrong or 'passes'}"
+            seen.add(near)
+    assert seen == {True, False}
+    for elsewhere in ("Gill to Nash, wide", "Gill to Nash, 1 bye", "Gill to Nash, out! Nash b Gill, 20 (13)"):
+        assert checks.places(f"Gill sends that one to {said}.", ball(elsewhere)), "nobody said where that went"
+
+
+# ---- the same words again and again ----------------------------------------------------------
+def test_a_turn_of_speech_is_known_again_and_facts_are_not_one():
+    b, c = ball(), ball("Gill to Nash, four, cut behind point", bat=(24, 14))
+    first = checks.phrases("Nash finds the gap and keeps the scoreboard moving.", b)
+    assert first >= {"find the gap", "keep the scor", "the scor movi"}
+    assert first & checks.phrases("Will Nash find the gap?", c), "find and finds are the same word"
+    assert checks.wording("Nash finds the gap! 9 off the over, and Gill needs a plan.", b) == [
+        "finds the gap",
+        "off the over",
+        "needs a plan",
+    ]
+    for facts in (
+        "Australia need 53 from 26.",
+        "Nash to square leg.",
+        "9 runs in the over so far.",
+        "Gill to Nash for a single.",
+    ):
+        assert not checks.phrases(facts, b), facts
 
 
 # ---- the headline of an innings --------------------------------------------------------

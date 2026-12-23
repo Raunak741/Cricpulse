@@ -24,7 +24,7 @@ from ..cricket.squads import TEAMS
 from ..db import BallRow, InningsSummary, Kv, Session, WriteSession
 from ..text import clean
 from . import facts as F
-from .commentary_checks import echoes, fault, headline_fault, how_close, plain, without_memory
+from .commentary_checks import echoes, fault, headline_fault, how_close, phrases, plain, without_memory, wording
 from .commentary_engine import engine
 from .llm import Endpoint, llm
 from .presence import watched
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("cricpulse.commentary")
 
-SYSTEM = """You are the cricket commentator fans in India love: warm, quick and a little cheeky. You get JSON: {"balls": [{"seq": n, "bowler": "...", "batter": "...", "what": "...", ...}]}.
+SYSTEM = """You are the cricket commentator fans in India love: warm, quick and a little cheeky. You get JSON: {"balls": [{"seq": n, "bowler": "...", "batter": "...", "what": "...", ...}], "said": ["..."]}.
 "bowler" bowled the ball. "batter" faced it: every shot, run, four and six is the batter's, never the bowler's.
 The fan has just read "what" on a phone. For each ball write the one line that goes right under it: 6 to 20 words, in whole sentences, the way a commentator speaks. Never notes such as "Nash 15 from 14, 86/5".
 - Never repeat or reword "what". Say what it means for the batter, the bowler, the over or the chase, with feeling.
@@ -45,10 +45,11 @@ The fan has just read "what" on a phone. For each ball write the one line that g
 - Nobody is chasing unless the ball has a "chase". On "no run" nothing moves on: nothing is "ticking" and no gap is found.
 - A ball with "tone": "simple" needs just one plain, true sentence about the bowler and the batter, in your own words, without a number.
 - Do not invent what happened: no misses, edges, drops, yorkers or spin unless "what" says so.
+- "said" is what the fan has just read under other balls. Find other words, and never use one phrase for two balls.
 - Vary the openings and the rhythm. No emoji, no hashtags.
 Examples, each with the ball and then the line:
 {"bowler": "Khan", "batter": "Bose", "what": "no run, cut straight to point", "batter_now": "Bose has 2 from 7 balls"} -> "Good shot, wrong address. Bose is still stuck on 2 from 7."
-{"bowler": "Khan", "batter": "Bose", "what": "six, lifted over long-off", "over": "21 runs in this over so far"} -> "That one is not coming back! 21 off the over, and Khan needs a plan."
+{"bowler": "Khan", "batter": "Bose", "what": "six, lifted over long-off", "over": "the over has cost 21 runs"} -> "That one is not coming back! 21 off the over, and Khan needs a plan."
 {"bowler": "Khan", "batter": "Bose", "what": "1 run, nudged to square leg", "chase": "India need 120 from 68 balls"} -> "Singles alone won't do it. 120 still needed from 68."
 {"bowler": "Khan", "batter": "Bose", "what": "no run, defended to cover"} -> "Khan asks the question, and Bose has the answer ready."
 {"bowler": "Khan", "batter": "Bose", "what": "out! Bose c Roy b Khan, 4 (3)", "score": "India are 34/3"} -> "Gone! Khan gets his man, and at 34/3 somebody has to dig in."
@@ -68,11 +69,15 @@ def told(b: Ball, turn: int = 0, *, simple: bool = False) -> dict[str, Any]:
     ball = {"seq": b["seq"], "bowler": bowl, "batter": bat, "what": b["text"].partition(", ")[2]}
     if simple and not b["inningsEnd"]:
         return ball | {"tone": "simple"}
+    # Whatever a fact is called here comes back in half the lines, so the over has two names.
+    cost = plural(b["overRuns"])
+    over = (
+        (f"the over has cost {cost}", f"{cost} off the over so far"),
+        (f"the over went for {cost}", f"end of the over, {cost} from it"),
+    )
     facts = {
         "batter_now": f"{bat} has {b['batterScore']['runs']} from {plural(b['batterScore']['balls'], 'ball')}",
-        "over": f"{plural(b['overRuns'])} in this over, which is finished"
-        if b["overEnd"]
-        else f"{plural(b['overRuns'])} in this over so far",
+        "over": over[b["overEnd"]][(b["seq"] // 5 + turn) % 2],
         "score": f"{team} are all out for {s['runs']}"
         if s["wickets"] == 10
         else f"{team} are {s['runs']}/{s['wickets']}",
@@ -150,6 +155,7 @@ class Commentator:
         8,
     )  # balls that may wait (more than an innings), in one call, and in a call that should be back soon
     TRIES, LIVELY = 5, 2  # in all, and of those the ones for a lively line; then a plain true sentence will do
+    FRESH = 12  # balls before a turn of speech may come back
     QUICK, BIG, AGAIN = (
         10,
         5,
@@ -161,6 +167,9 @@ class Commentator:
         self.waiting: dict[int, Ball] = {}  # by seq, oldest first
         self.tries: dict[int, int] = {}
         self.asked: set[int] = set()  # with a model right now
+        self.said: dict[
+            int, tuple[set[str], list[str]]
+        ] = {}  # the turns of speech and the wording of the last lines, by seq
         self.wakes = asyncio.Event(), asyncio.Event()
         self.next_quick = self.next_steady = self.quick_works_until = 0.0
 
@@ -268,16 +277,14 @@ class Commentator:
         tries = {seq: self.tries.get(seq, 0) for seq in seqs}
         writer: list[str] = []
         self.asked.update(seqs)
+        payload: dict[str, Any] = {
+            "balls": [told(b, tries[b["seq"]], simple=tries[b["seq"]] >= self.LIVELY) for b in batch]
+        }
+        near = [at for at in sorted(self.said) if seqs[0] - self.FRESH <= at <= seqs[-1] + self.FRESH]
+        if said := [words for at in near[-self.FRESH :] for words in self.said[at][1]]:
+            payload["said"] = said
         try:
-            out = await llm.ask_json(
-                SYSTEM,
-                {"balls": [told(b, tries[b["seq"]], simple=tries[b["seq"]] >= self.LIVELY) for b in batch]},
-                use=use,
-                timeout=timeout,
-                hedge=hedge,
-                room=1400,
-                by=writer,
-            )
+            out = await llm.ask_json(SYSTEM, payload, use=use, timeout=timeout, hedge=hedge, room=1400, by=writer)
         finally:
             self.asked.difference_update(seqs)
         if out is None:
@@ -311,10 +318,11 @@ class Commentator:
             if why := fault(text, ball):
                 verdicts["refused"] += 1
                 log.info("refused, %s: %s | %s", why, ball["text"], text[:200])
-            elif echoes(text, ball) and ball["seq"] not in plain_will_do:
-                verdicts["dull"] += (
-                    1  # ask for a better one. A dull AI line is still an AI line, so it is taken in the end
-                )
+            # Ask for a better one. A dull or worn AI line is still an AI line, so it is taken in the end.
+            elif ball["seq"] not in plain_will_do and echoes(text, ball):
+                verdicts["dull"] += 1
+            elif self._worn(text, ball) and ball["seq"] not in plain_will_do:
+                verdicts["worn"] += 1
             else:
                 verdicts["kept"] += 1
                 rows[ball["seq"]] = {
@@ -329,6 +337,14 @@ class Commentator:
             ", ".join(f"{n} {what}" for what, n in sorted(verdicts.items())) or "none usable",
         )
         return rows
+
+    def _worn(self, text: str, ball: Ball) -> bool:
+        """True if the fan has read these words a few balls ago. If not, they count as read from now on."""
+        seq, new = ball["seq"], phrases(text, ball)
+        if any(0 < abs(seq - at) <= self.FRESH and new & old for at, (old, _) in self.said.items()):
+            return True
+        self.said = {at: x for at, x in self.said.items() if at > seq - self.KEEP} | {seq: (new, wording(text, ball))}
+        return False
 
     async def _store(self, rows: list[dict[str, Any]]) -> None:
         if not rows:

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import random
+import re
 
 import httpx
 import pytest
@@ -43,6 +44,7 @@ def desk(monkeypatch):
 
     allowance = type("A", (), {"take": staticmethod(take)})()
     monkeypatch.setattr(commentary, "allowance", allowance)
+    monkeypatch.setattr(commentary.Commentator, "FRESH", 0)  # these models know one sentence, and may repeat it
     llm = LLM()
     llm.bulk, llm.loan = [Endpoint("gemini", "k", "gemma")], [Endpoint("gemini", "k", "small-lite")]
     monkeypatch.setattr(commentary, "llm", llm)
@@ -192,6 +194,34 @@ def test_a_line_that_only_repeats_the_ball_gets_two_more_chances(desk):
     assert sum(n for *_, n in desk.asked) > 2 * len(seqs), "a better line is asked for, twice"
     assert len(simple) == len(set(simple)) > 200, "then a plain one, and that is taken"
     assert sum(s in desk.stored for s in seqs[:-20]) / len(seqs[:-20]) > 0.95, "but a dull AI line is still an AI line"
+
+
+@pytest.mark.parametrize("fresh,repeated", [(0, "most"), (12, "hardly any")])
+def test_the_same_words_do_not_come_back_for_a_dozen_balls(desk, monkeypatch, fresh, repeated):
+    """A model with 36 sentences. In one call it uses each once, but it starts from the same one every time: it does not
+    know what it said in the call before. So it has to be told."""
+    monkeypatch.setattr(commentary.Commentator, "FRESH", fresh)
+    how = "calm neat sharp smart brave clever tidy honest bold simple quiet clean crisp proper patient careful relaxed cheeky fresh gentle steady stern lively eager polite modest sincere tricky funny lovely serious sensible earnest curious playful tense"
+    what = "moment idea answer contest battle duel thought plan look question story lesson scene choice puzzle response gesture reply exchange argument message promise statement attempt effort habit attitude mood test bargain task job riddle chat debate deal"
+    ways, said = [f"What a {h} {w} that is" for h, w in zip(how.split(), what.split(), strict=True)], []
+    ask = commentary.llm.ask_json
+
+    async def listen(system, payload, **more):
+        said[:] = payload.get("said", [])
+        return await ask(system, payload, **more)
+
+    def reply(n, _, balls):
+        free = [w for w in ways if not any(w.lower() in words for words in said)]
+        return [{"seq": b["seq"], "text": f"{free[i]} for {b['bowler']}."} for i, b in enumerate(balls)]
+
+    monkeypatch.setattr(commentary.llm, "ask_json", listen)
+    lines = [re.match(r"What a \w+ \w+", desk.stored.get(s, "") or "-") for s in desk.run(reply)]
+    said_at = {i: m[0] for i, m in enumerate(lines) if m}
+    again = sum(any(said_at.get(j) == x for j in range(i - 12, i)) for i, x in said_at.items()) / len(said_at)
+    assert len(said_at) / len(lines) > 0.85, "every ball still gets its line"
+    assert again > 0.9 if repeated == "most" else again < 0.15, (
+        f"{again:.0%} of the lines were used in the dozen balls before"
+    )
 
 
 def test_nobody_watching_means_fewer_and_larger_calls(desk):

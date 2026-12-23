@@ -170,7 +170,15 @@ def _misused(low: str, b: Ball) -> str:
         (r"(?:needed|required|to win|to get|to go) (?:from|off|in) (?:just |only |the last )?(\d+)", {(left,)}),
         (r"(\d+) balls? (?:left|remaining|to go|to play|to get)", {(left,)}),
         (r"(\d+(?:\.\d+)?) an over", {(s["runRate"],), (s["requiredRate"],)}),
+        (r"\badd(?:s|ed|ing) to (?:the |his |their )?(\d+)", set()),  # every figure has this ball's runs in it already
     ]
+    if target := s["target"] or (b.get("inningsEnd") and s["runs"] + 1):
+        # What is left to get is not the target. "18 from 8 is the target now" explains itself.
+        for p in (
+            r"(?<!from )(?<!off )\b(\d+) is the target\b(?! (?:from|off))",
+            r"\btarget (?:is|now|stands at) (?:now )?(\d+)\b(?! (?:from|off))",
+        ):
+            meanings.append((p, {(target,)}))
     if b.get("inningsEnd") and need is None:  # "India need 221 to win"
         meanings[2] = (meanings[2][0], {(s["runs"] + 1,)})
         meanings[3] = (meanings[3][0], {(s["runs"] + 1,)})
@@ -283,7 +291,10 @@ _PRAISE = re.compile(
 def shots(line: str, b: Ball) -> str:
     """Only what the description says: the shot that was played, and what came of it."""
     low, what = line.lower(), b["text"].lower().replace("beaten", "beaten missed")
-    for e in _EVENTS.findall(low):
+    missed_line = (
+        r"\bmiss\w* (?:his|the) (?:line|mark|target)\b" if "wide" in what else r"(?!)"
+    )  # that is what a wide is
+    for e in _EVENTS.findall(re.sub(missed_line, "", low)):
         if e[:4] not in what:
             return f"there was no {e!r}"
     for s in re.findall(rf"\b({'|'.join(_SHOTS)})", low):
@@ -309,6 +320,41 @@ def shots(line: str, b: Ball) -> str:
         return "an edge is no fine shot"
     if b["batRuns"] and re.search(r"\bno runs?\b|(?<!not )\ba dot\b|\bdot ball\b|\bnothing added\b", low):
         return "there were runs"
+    return ""
+
+
+# The parts of the field as a line may call them, and what the description says if the ball went there.
+_PLACES = tuple(
+    (re.compile(said, re.I), re.compile(there))
+    for said, there in (
+        (r"\bfine.leg\b", "fine leg"),
+        (r"\bsquare.leg\b", "square leg"),
+        (r"\bmid.?wicket\b|\bcow corner\b", "midwicket|cow corner"),
+        (r"\blong-on\b|\b(?:to|over|past|of|at|towards?) long on\b", "long-on"),
+        (r"\blong-off\b|\b(?:to|over|past|of|at|towards?) long off\b", "long-off"),
+        (r"\bmid-off\b|\b(?:to|over|past|at|towards?) mid off\b", "mid-off"),
+        (r"\bmid-on\b|\b(?:to|over|past|at|towards?) mid on\b", "mid-on"),
+        (r"\bthird.man\b", "third man"),
+        (r"\b(?:to|at|through|past|over|the|extra) covers?\b|\bcover drive\b", "cover"),
+        (r"\b(?:to|at|behind|past|through|over|near|towards?|backward) point\b", "point"),
+        (r"\b(?:to|at|through|past|over) (?:the )?(?:(?:first|second) )?slips?\b|\bgully\b", "slip"),
+        (r"\bleg.side\b|\bon-side\b|\bthe on side\b", "fine leg|square leg|midwicket|cow corner|long-on"),
+        (r"\boff.?side\b", "cover|point|third man|mid-off|long-off|slip|off stump"),
+        (r"\bdown the ground\b|\bback (?:over|past) (?:BOWLER|his head)", "bowler|long-on|long-off|mid-off"),
+        (
+            r"\b(?:works?|nudg\w+|tucks?|glanc\w+|turns?|helps?|picks?|clips?|flicks?|guid\w+|plays?|steers?|dabs?|push\w*) (?:it|that|this|the ball|one)(?: (?:away|very|nice and))? fine\b",
+            "fine leg|third man",
+        ),
+    )
+)
+
+
+def places(line: str, b: Ball) -> str:
+    """A part of the field may only be named if the ball went there. A wide, a bye or a wicket went nowhere we know of."""
+    t, what = in_roles(line, b), b["text"].lower()
+    for said, there in _PLACES:
+        if (m := said.search(t)) and not there.search(what):
+            return f"it did not go there: {m[0]!r}"
     return ""
 
 
@@ -409,6 +455,15 @@ def moment(line: str, b: Ball) -> str:
         and b["score"]["balls"] > 24
     ):
         return "that start was long ago"
+    t = in_roles(line, b)
+    if not b["runs"] and not b["isWicket"] and re.search(r"\b(?:pressure|heat|squeeze) (?:back )?on (?:to )?BOWLER", t):
+        return "a dot ball is no pressure on the bowler"
+    if b["batRuns"] >= 4 and re.search(r"\b(?:pressure|heat|squeeze) (?:back )?on (?:to )?BATTER", t):
+        return "a boundary is no pressure on the batter"
+    if not re.search("edged|beaten|out!", b["text"]) and re.search(
+        r"\bBOWLER \w+ (?:(?:a|some) (?:bit|little|touch|stroke) of |some |a little )?luck\b", t
+    ):
+        return "there was no luck in it"
     if _TROUBLE.search(low) and b["win"][b["battingTeam"]] >= 45 and b["score"]["runs"] > 22 * b["score"]["wickets"]:
         return "that side is not in trouble"
     if _NEW_BATTER.search(low) and bat["balls"] > 2 and not b["isWicket"]:
@@ -516,6 +571,14 @@ _OVER_NOTE = re.compile(
 _NO_SUBJECT = re.compile(r"^(?:keeps|adds|lifts|gives|takes|brings|pushes|moves)\b")
 
 
+# What becomes of "14 runs, and the over is finished" in a tired model. Nobody speaks like that.
+_ODD = re.compile(
+    rf"\b{_NUM} (?:runs? )?(?:(?:finish(?:es)?|conclude|complete) the over|(?:is|are|have been) (?:recorded|completed|finished|registered|noted|logged|away|on the board (?:this|in the) over)\b)|"
+    r"\b(?:this|the) finished over\b|\bover,? which is finished\b",
+    re.I,
+)
+
+
 def sentence(line: str, b: Ball) -> str:
     """Spoken English, not notes such as "Nash still 15 from 14; 86/5"."""
     if not re.search(r"[.!?]['\")]?$", line):
@@ -527,6 +590,8 @@ def sentence(line: str, b: Ball) -> str:
         return "a score does nothing by itself"
     if _READ_OUT.match(line):
         return "it only reads out the score"
+    if m := _ODD.search(line):
+        return f"nobody says {m[0]!r}"
     if re.search(rf"\bafter (?:just |only )?{_NUM} runs?\b(?! (?:in|off|from|came)\b)", t, re.I):
         return "notes"
     for s in re.split(r"(?<=[.!?]) ", t):
@@ -553,6 +618,7 @@ CHECKS: tuple[Callable[[str, Ball], str], ...] = (
     sentence,
     players,
     shots,
+    places,
     standing,
     moment,
     wickets,
@@ -587,6 +653,33 @@ def echoes(line: str, b: Ball) -> bool:
         re.findall(r"\d+", " ".join(str(v) for k, v in ball_facts(b).items() if k in ("batter_now", "score", "over")))
     )
     return len(words(line) - words(f"{b['text']} {b['batter']} {b['bowler']} {figures} {_DULL}")) < 3
+
+
+_LITTLE = frozenset(
+    "a an the to for of off on in at by from with and as is are was be it its that this his he him they no not so but away up out".split()
+)
+_FACT = re.compile(r"(?:overs?|runs?|balls?|singles?|one|two|three|four|six|wickets?|need\w*|target|chase|wins?)")
+
+
+def wording(line: str, b: Ball) -> list[str]:
+    """What is left of a line without names, figures and stops: ["finds the gap and keeps the scoreboard moving"]."""
+    parts = re.split(r"[A-Z]{3,}(?:'s)?|\d[\d./]*|[.!?,;:]", in_roles(plain(line), b))
+    words = (re.findall(r"[a-z'-]+", part.lower()) for part in parts)
+    return [" ".join(w) for w in words if len(w) > 2]
+
+
+def phrases(line: str, b: Ball) -> set[str]:
+    """The turns of speech in a line, three words each, by the beginnings of their words: "find the gap" is "finds the gap".
+    What the ball did is none, nor are the over and its runs. Those have to be said again and again."""
+    teams = f"{TEAMS[b['battingTeam']].name} {TEAMS[b['bowlingTeam']].name}"
+    told = {w[:4] for w in re.findall(r"[a-z]+", f"{b['text']} {teams}".lower())}
+    out = set()
+    for part in wording(line, b):
+        w = part.split()
+        for three in zip(w, w[1:], w[2:], strict=False):
+            if not any(map(_FACT.fullmatch, three)) and not all(x in _LITTLE or x[:4] in told for x in three):
+                out.add(" ".join(x[:4] for x in three))
+    return out
 
 
 # ---- the headline of an innings ---------------------------------------------------
