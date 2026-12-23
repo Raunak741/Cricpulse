@@ -13,6 +13,7 @@ import copy
 import math
 import random
 from dataclasses import dataclass, field
+from functools import cache
 from typing import Any
 
 from .squads import TEAMS, Fixture
@@ -158,7 +159,7 @@ class MatchState:
 
     def win_chance(self) -> dict[str, int]:
         inn = self.current
-        p = batting_win_probability(inn, self.balls)
+        p = batting_win_probability(inn)
         if self.result:
             winner = self.result["winner"]
             p = 0.5 if winner is None else float(winner == inn.batting)
@@ -376,45 +377,32 @@ def plural(n: int, word: str = "run") -> str:
 
 
 # ---- win probability -----------------------------------------------------
-PAR_SCORE = 190
-_WICKET_FACTOR = (1.0, .97, .93, .87, .79, .69, .57, .44, .31, .18, 0.0)
+# The numbers were fitted to 4,000 simulated matches and tested on 4,000 others, by scripts/win_model.py. Where it says
+# 45%, the side goes on to win 45 or 46 of 100 matches. Before, they were guesses, and a chasing side won 54 of 100.
+PACE = 1.58, 1.62    # runs a ball for a side with everything to come: batting first, and chasing
+RISE = .33, .38      # how much faster than that it goes at the end
+WICKETS = 1, .97, .94, .89, .83, .75, .63, .52, .28, .1, 0  # what is left of the pace after 0 to 10 wickets
+SPREAD = 18.4        # runs by which a chase of 20 overs tends to miss its forecast
+PAR_SCORE = round(PACE[1] * MAX_BALLS)  # a first innings that both sides would take
 
 
-def expected_runs(balls_left: int, wickets: int) -> float:
-    """Runs a side is likely to add: balls left, discounted by wickets lost.
-
-    Early wickets hurt less when few balls remain, so the discount is relaxed
-    towards 1 as the innings runs out (the idea behind DLS resource tables).
-    """
+@cache
+def expected_runs(balls_left: int, wickets: int, chasing: bool = False) -> float:
+    """Runs a side is likely to add. Lost wickets hurt less when few balls remain, the idea behind the DLS tables."""
     if balls_left <= 0 or wickets >= 10:
         return 0.0
-    frac = balls_left / MAX_BALLS
-    factor = _WICKET_FACTOR[wickets] ** (0.35 + 0.65 * frac)
-    late_boost = 1 + 0.36 * (1 - frac)  # sides score faster at the end
-    return PAR_SCORE / MAX_BALLS * balls_left * factor * late_boost
+    left = balls_left / MAX_BALLS
+    runs = PACE[chasing] * balls_left * WICKETS[wickets] ** (.15 + 1.13 * left) * (1 + RISE[chasing] * (1 - left))
+    return max(runs, expected_runs(balls_left - 1, wickets, chasing))  # an extra ball never hurts, not even the last pair
 
 
-def _recent_form(balls: list[Ball], innings: int) -> float:
-    """-1..1 from the last 12 balls of this innings: scoring against par, less wickets."""
-    last = [b for b in balls[-12:] if b["innings"] == innings]
-    if len(last) < 6:
-        return 0.0
-    runs, wkts = sum(b["runs"] for b in last), sum(b["isWicket"] for b in last)
-    return max(-1.0, min(1.0, (runs / len(last) - 1.43) / 1.5 - 0.25 * wkts))
-
-
-def batting_win_probability(inn: Innings, balls: list[Ball]) -> float:
-    left = expected_runs(inn.balls_left, inn.wickets) if not inn.done else 0.0
-    form = _recent_form(balls, inn.number)
-    if inn.target is None:
-        # Narrows to exactly the chase formula below as the innings ends, so the number
-        # does not jump when the sides change over.
-        frac = 0.0 if inn.done else inn.balls_left / MAX_BALLS
-        margin = inn.runs + 1 + left - PAR_SCORE - 5 * frac
-        spread = 32 + 22 * frac
-    else:
-        margin = left - (inn.target - inn.runs)
-        spread = 5 + 27 * math.sqrt(max(inn.balls_left, 0) / MAX_BALLS)
-    if not inn.done:
-        margin += form * 5 * min(1, inn.balls_left / 30)
-    return 1 / (1 + math.exp(-1.7 * margin / spread))
+def batting_win_probability(inn: Innings) -> float:
+    """From runs, balls and wickets left, and nothing else."""
+    balls_left = 0 if inn.done else inn.balls_left
+    left = balls_left / MAX_BALLS
+    if inn.target is None:  # at the end of the innings this is exactly the other side's chance before the first ball of the chase
+        margin, spread = inn.runs + 1 + expected_runs(balls_left, inn.wickets) - PACE[1] * MAX_BALLS, SPREAD + 7 * left
+    else:  # the spread follows the root of the runs to come, so that a wasted ball can never help
+        to_come = max(.02, expected_runs(balls_left, inn.wickets, chasing=True))
+        margin, spread = to_come - (inn.target - inn.runs), SPREAD * math.sqrt(to_come / (PACE[1] * MAX_BALLS))
+    return 1 / (1 + math.exp(min(50, -margin / spread)))
