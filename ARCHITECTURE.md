@@ -4,12 +4,11 @@ One Python process bowls the match, stores it, sends it to the fans and serves t
 
 ```mermaid
 flowchart TD
-  sim[Simulator picks what happens] --> eng[Engine works out the score]
-  eng -->|one transaction: ball, lock, points| db[(Postgres or SQLite)]
+  sim[Simulator and engine make the next ball] -->|one transaction| db[(Postgres or SQLite)]
   db --> log[List of balls in memory]
   db -.->|once the ball is out| ai[Commentary, summary, alerts]
   log <-->|Redis pub/sub| other[Other servers]
-  log -->|each fan from their own position| ws[WebSocket clients]
+  log --> ws[Fans on WebSockets]
   ai -.-> ws
 ```
 
