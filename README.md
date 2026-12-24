@@ -17,10 +17,10 @@ Half a minute from the live site. **[The whole film](https://github.com/Raunak74
 
 ## What is different here
 
-- **The AI cannot make up a number.** It never writes an answer. It chooses among some 150 true sentences that the server counts from the balls, and says so if none fits ([how](docs/ARCHITECTURE.md#ai)). The tests count their figures a second time, in another way.
+- **The AI cannot make up a number.** It never writes an answer. It chooses among some 150 true sentences that the server counts from the balls, and says so if none fits ([how](ARCHITECTURE.md#ai)). The tests count their figures a second time, in another way.
 - **Commentary is checked claim by claim.** Every ball has a line at once, from templates. The AI's line replaces it only after ten checks: who did what, how many runs came, where the ball went. Almost 500 real lines and 220 false ones, made up to fool the checks, are the tests ([how](docs/COMMENTARY.md)).
 - **You play against a model that was measured.** It picks the runs of the next over before you do, and shows its pick after yours. Its chances were fitted to thousands of simulated matches, and so was the win chance: where that says 45%, 42 to 45 of 100 matches are won. `python scripts/forecast.py` counts it again.
-- **Coming back is nothing special.** To the server every fan is only a position in the list of balls. Newcomers, live fans and fans who were in a tunnel for a minute are served by the same few lines of code ([how](docs/ARCHITECTURE.md#realtime-hubpy-socketspy)).
+- **Coming back is nothing special.** To the server every fan is only a position in the list of balls. Newcomers, live fans and fans who were in a tunnel for a minute are served by the same few lines of code ([how](ARCHITECTURE.md#realtime-hubpy-socketspy)).
 
 ## Try it
 
@@ -49,7 +49,7 @@ cp .env.example .env
 
 Two servers with Postgres and Redis: set `JWT_SECRET` in `.env`, run `docker compose up --build`, and open ports 8000 and 8001. `scripts/cluster_check.py` shows that a fan on either is equally well served, also when one is taken away.
 
-**Turn the AI on** by putting `GEMINI_API_KEY`, `GROQ_API_KEY` or `OPENROUTER_API_KEY` in `.env`. Without one, templates write the commentary and rules answer questions. A free Gemini key is enough: each job uses the models whose free limits suit it (Gemma 4 for a line on every ball, Flash-Lite for questions, a decision model for chat, Flash for summaries). A free Groq key beside it keeps chat, questions, summaries and commentary on AI when Google is overloaded ([who does what](docs/ARCHITECTURE.md#ai)).
+**Turn the AI on** by putting `GEMINI_API_KEY`, `GROQ_API_KEY` or `OPENROUTER_API_KEY` in `.env`. Without one, templates write the commentary and rules answer questions. A free Gemini key is enough: each job uses the models whose free limits suit it (Gemma 4 for a line on every ball, Flash-Lite for questions, a decision model for chat, Flash for summaries). A free Groq key beside it keeps chat, questions, summaries and commentary on AI when Google is overloaded ([who does what](ARCHITECTURE.md#ai)).
 
 **Turn real scores on** by putting a free [CricketData.org](https://cricketdata.org/) key in `CRICKET_API_KEY`. Without one, the Real matches page is hidden. The free plan allows 100 requests a day for non-commercial use, so the server makes at most 95 and shares each answer with every fan: about every 5 minutes through a T20, less often when nothing is on.
 
@@ -96,7 +96,7 @@ Errors are `{ "error": "..." }`. Send `Authorization: Bearer <token>`. Interacti
 | `GET /api/matches/:id/balls?since=<seq>` | Every ball after `seq`. `since=0` is the whole match being played |
 | `GET /api/matches/:id/scorecard` | |
 | `WS /ws?matchId=<id>&since=<seq>` | Missed balls in order, then live. `since=0` is the whole match being played, without `since` it is live only |
-| `POST /api/matches/:id/predictions` | `{ innings, over, bucket }`. 409 if locked, not open yet or already made. The answer includes what [the model](docs/ARCHITECTURE.md#the-forecasts-cricketforecastpy) picked |
+| `POST /api/matches/:id/predictions` | `{ innings, over, bucket }`. 409 if locked, not open yet or already made. The answer includes what [the model](ARCHITECTURE.md#the-forecasts-cricketforecastpy) picked |
 | `GET /api/matches/:id/leaderboard` | `?scope=round` for this match only, `?room=CODE`, `?game=balls`. A guest who has not played for 12 hours is left out until the next go, and so is an account with an address at example.com, which only a test can have |
 | `POST /api/matches/:id/chat` | `{ text, room? }`. 429 over the limit, 422 if blocked |
 | `POST /api/matches/:id/ask` | `{ question }` gives `{ answer, answered, facts, source }` |
@@ -135,4 +135,4 @@ The web app also uses `GET /api/auth/me`, `GET /api/rooms`, `DELETE /api/rooms/:
 * **The database ends after 30 days,** with everything in it. A backup is one file: `python scripts/copy_database.py "<external address>" backup.db`, and with the two swapped it goes into a new database, on any host. (On Render, first add your own network address under the database's *Access Control*, and take it out again afterwards.) Then set `DATABASE_URL` to the new address, just as the host shows it. Nobody has to log in again. [Supabase](https://supabase.com) (use the *session pooler* address) fits better than Neon, whose free 100 compute hours a month last about 17 days for a match that never stops.
 * **The clean way** is Render's smallest paid plan for the weeks that count: no sleep, more processor, no tricks.
 
-More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/SPEC.md](docs/SPEC.md).
+More: [ARCHITECTURE.md](ARCHITECTURE.md), [docs/SPEC.md](docs/SPEC.md).

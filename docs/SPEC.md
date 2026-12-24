@@ -18,7 +18,7 @@ Where to see each point on the [live site](https://cricpulse-9md0.onrender.com),
 | **Bonus** Installs, and shows the scorecard offline | Install it, then switch to flight mode | `e2e.mjs`, parts `offline` and `asleep` |
 | **Bonus** Ask by voice | The microphone beside the question | `e2e.mjs`: a spoken question is answered on screen and out loud |
 
-Not asked for, but there: a [model to play against](ARCHITECTURE.md#the-forecasts-cricketforecastpy), a win chance that was measured, private watch rooms, "You missed 18 balls", real scores on a page of their own, and account care with a [privacy page](https://cricpulse-9md0.onrender.com/privacy).
+Not asked for, but there: a [model to play against](../ARCHITECTURE.md#the-forecasts-cricketforecastpy), a win chance that was measured, private watch rooms, "You missed 18 balls", real scores on a page of their own, and account care with a [privacy page](https://cricpulse-9md0.onrender.com/privacy).
 
 # What changed from the first prompt
 
