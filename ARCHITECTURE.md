@@ -1,147 +1,183 @@
 # Architecture
 
+One Python process bowls the match, stores it, sends it to the fans and serves the API and the web app. Several of them can run side by side if they share a database and Redis. Most of the design follows from one wish: a ball should never wait for something slow, and the slowest thing here is the AI.
+
 ```mermaid
 flowchart LR
-  sim[Simulator<br/>what happens next] --> eng[Engine<br/>what it means]
-  eng -->|one transaction:<br/>ball, lock, settlement| db[(Postgres or SQLite)]
-  db --> log[Ball log in memory]
-  log -->|cursor per client| ws[WebSocket clients]
+  sim[Simulator<br/>picks what happens] --> eng[Engine<br/>works out the score]
+  eng -->|one transaction:<br/>ball, lock, points| db[(Postgres or SQLite)]
+  db --> log[List of balls in memory]
+  log -->|each fan from<br/>their own position| ws[WebSocket clients]
   log <-->|Redis pub/sub| other[Other servers]
-  db -.after the ball is out.-> ai[Commentary, summary, push]
+  db -.once the ball is out.-> ai[Commentary, summary, alerts]
   ai -.-> ws
 ```
 
-## The life of a ball (`services/live.py`, `Runner.bowl`)
+Where to find things:
 
-1. `next_delivery` picks an outcome. `MatchState.play` returns a **new** state and the full ball; nothing is changed yet.
-2. One transaction checks this server still holds the match, inserts the ball with the next `seq`, moves the open-over marker, and settles predictions if the over ended.
-3. After commit, the ball joins the in-memory log and every client's writer wakes up. Then it goes to Redis.
-4. Only now do commentary, summary, leaderboard and push start, as background tasks. If they all fail, the score is unaffected.
+- `backend/app/cricket/` has the rules, the simulator and the win chance, without database or network.
+- `backend/app/services/` has everything around a match: bowling it (`live.py`), predictions, commentary, questions, moderation, real scores.
+- `backend/app/routers/` has the HTTP endpoints and the WebSocket.
+- `backend/app/hub.py`, `sockets.py` and `door.py` get a ball to many fans quickly.
+- `frontend/src/lib/` has the live feed and the scorecard, without React, so that they can be tested on their own.
 
-Storing before sending means a fan never sees a ball that a reconnecting fan could not replay.
+## What happens to a ball
 
-## The scorecard is never stored
+`demo` gets a ball every 2.5 seconds. Each one goes through `Runner.bowl` in `services/live.py`:
 
-It is a fold over the balls. A restart, a second server and the browser each rebuild it from the same facts. `frontend/tests/scorecard.test.ts` compares the browser's fold with the server's on every figure of whole matches.
+1. The simulator picks an outcome. The engine turns it into a new match state and a complete ball, and the ball gets a line of commentary from the templates. Nothing has been changed so far.
+2. One database transaction checks that this server is still the one bowling, stores the ball under the next `seq`, moves the marker for the over that fans may predict, and gives out the points if an over has ended.
+3. After the commit, the ball joins the list in memory and goes out to every fan, and through Redis to the other servers.
+4. Only then does the slow work start, in the background: AI commentary, the innings summary, the leaderboard and wicket alerts. If all of that fails, the score is still right.
 
-## Realtime (`hub.py`, `sockets.py`)
+Because a ball is stored before it is sent, no fan ever sees one that a reconnecting fan couldn't get.
 
-Each match has one append-only log. Each connection is a cursor into it with one writer task. A new fan, a live fan and a reconnecting fan run the same loop from different starting points, so there is no moment of "switching from replay to live" where a ball can be lost or doubled. A slow phone holds back nobody.
+The scorecard is not stored at all. It is added up from the balls, by a server when it starts, by every other server, and by the browser. `frontend/tests/scorecard.test.ts` compares the browser's scorecard with the server's for whole matches, figure by figure.
 
-**A crowd joining at once.** 50 fans who each need the last 400 balls are 20,000 messages. Sent and compressed one by one, that took the free server (0.15 of a processor core) 8 seconds, and live balls waited. So a replay is built once: the balls as finished WebSocket frames, compressed as one stream, 140 bytes a ball instead of 1,000. Everybody who starts from the same ball is sent those same bytes, and each connection then continues with a copy of the compressor as it stood at the end (RFC 7692 allows it, since the stream only refers back to itself). A fan costs under 1 ms instead of 6. Clients without compression get the plain frames, also built once.
+## Realtime
 
-**A ball goes first (`door.py`).** 50 requests at the same moment are a line of a second on 0.15 of a processor, and a ball whose time comes would stand at the end of it. So requests are let in one after the other, and nobody while a ball is on its way to the fans. In a container of that size, with 50 people signing up, logging in and predicting at once, the slowest ball took 0.4 to 1.1 seconds without the door and 0.2 to 0.4 with it (`scripts/rush_test.py`, four runs each).
+Each match has one list of balls that only grows. A connected fan is a position in that list and a small task that sends whatever comes after it (`hub.py`). A new fan, a live fan and a reconnecting fan all run the same loop and only start at different places. The server never switches from "replay" to "live", so no ball can get lost or arrive twice at such a switch. A slow phone falls behind on its own and holds up nobody else.
 
-**One ball, many fans.** Without compression every fan gets the same bytes, so a live ball or a chat message is packed once for the whole crowd as well.
+A client says with `since` where it wants to start. `since=0` means "I have nothing" and gives the current match from its first ball. Any other number gives everything after that ball, from memory for the last two matches and from the database for the two before.
 
-**How far back.** `since=0` means "I have nothing" and gives the match being played, from its first ball. Any other `seq` gets everything after it: from memory for the last two matches, and before that from the database, which holds four.
+### When fifty people join at once
 
-**Proxies.** Render's strips WebSocket compression, so there a socket's replay travels at full size, about 1 KB a ball. The web app therefore fetches its history over HTTP, gzipped once and shared in the same way, and opens its socket from the last ball of that. The same proxy keeps a closing handshake to itself: a fan learns of it only when the connection itself ends. So a server that stops also says goodbye in a plain message, and the page need not wait for that. In a deploy of the live app an open page was back within a second, with every ball.
+Fifty fans who each need the last 400 balls are 20,000 messages. Compressing and sending them one by one kept the free server, with its 0.15 of a CPU core, busy for 8 seconds, and live balls had to wait.
 
-**The first visit.** The page asks for the match and its balls while its program is still loading (`app/page.tsx`), and what stands in for the scoreboard until then is exactly as tall, so nothing jumps.
+So a replay is now built once, as finished WebSocket frames compressed in one stream, and everybody who starts from the same ball gets the same bytes. Each connection then goes on with a copy of the compressor as it stood at the end. RFC 7692 allows this, because the stream only refers back to itself. A ball takes 140 bytes instead of 1,000, and a fan costs the server less than 1 ms instead of 6. The code is in `sockets.py`.
 
-**When the network is lost,** the page says so at once if the browser knows. A connection that merely goes silent, as when a phone changes networks, is given up after 8 to 10 seconds without a ball or an answer to a ping.
+Render's proxy removes WebSocket compression. That is why the web app loads its history over HTTP, gzipped once for everybody, and opens its socket from the last ball of that.
 
-**When a fan comes back,** to the tab or to the network, after two overs or more, a card says what happened in the meantime: "You missed 18 balls: 27 runs and 2 wickets". The page writes it itself (`lib/recap.ts`), because it has every ball. For that it must know when it has caught up. The server's greeting names the newest ball, and only with that one does the page call itself live: from a small server the missed balls trickle in, a few at a time.
+### When the server is busy
 
-**After a deploy,** a page that has been open since before runs old code. The first message on the socket names the build of the web app, and a page that sees a new one reloads itself the next time nobody is looking at it, unless there is unsent text on it.
+Fifty requests that arrive together keep 0.15 of a core busy for about a second, and a ball that is due would have to wait behind them. `door.py` lets requests in one after the other, and none while a ball is on its way out. In a container of that size, with 50 people signing up, logging in and predicting at once, the slowest ball took 0.4 to 1.1 seconds without the door and 0.2 to 0.4 with it. `scripts/rush_test.py` measures this, and GitHub runs it on every push.
 
-**When a free server is asleep,** its host answers page requests with a loading page and keeps everything else waiting. The service worker recognises pages that are not ours (`x-app`), shows the app it has kept instead, and never stores the other. The app says that the server is waking up and asks again every few seconds for a minute and a half.
+### What the browser does
 
-**When the server is down,** a browser retries its socket after 0.5, 1, 2, 4... up to 15 seconds and asks over HTTP every 3 to 30 seconds, always with some randomness, so a server that comes back is not trampled.
+| When | What the page does |
+|---|---|
+| It is opened for the first time | It asks for the match and its balls while its own code is still loading |
+| A ball is missing | It closes the socket and asks again from the last ball it has |
+| The network goes away | It says so at once if the browser knows. A connection that only goes quiet is given up after 8 to 10 seconds |
+| The socket breaks | It tries again after 0.5, 1, 2, 4 and up to 15 seconds, always a little at random, so that a server that restarts isn't hit by everybody at once. If that keeps failing, it asks over HTTP |
+| A fan comes back after two overs or more | A card says what happened: "You missed 18 balls: 27 runs and 2 wickets" |
+| A new version is deployed | It reloads itself the next time nobody is looking at it, unless there is unsent text on it |
+| The free server is asleep | It shows the app and the score it has saved, says that the server is waking up, and keeps asking |
 
-## Several servers
+## More than one server
 
-* **Who bowls:** a lease on the match row. It is renewed inside each ball's transaction, so a server that has lost it cannot write. If a server dies, another takes over when the lease runs out (6 s for `demo`); on a clean shutdown it is handed over at once.
-* **Fan-out:** Redis pub/sub. A lost message shows up as a gap in `seq`, and the server refills from the database. Without Redis a second server follows by reading the database twice a second.
-* **Rate limits** use Redis too, so they hold across servers.
+Only one server bowls a match. It holds a lease in the match's database row and renews it in the transaction that stores each ball, so a server that has lost the lease can't store one. If a server dies, another one takes over when the lease runs out, which is after 6 seconds for `demo`. A server that shuts down normally hands it over at once.
+
+The other servers get the balls through Redis pub/sub. A lost message shows up as a gap in `seq`, and the server then reads the missing balls from the database. Without Redis it reads the database twice a second instead. Rate limits are counted in Redis as well, so they hold across servers.
 
 ## Predictions
 
-The match row names the one over that is open. Placing a prediction reads that row under a lock; bowling a ball updates it. The ball that starts an over and a last-second prediction therefore cannot both win. A unique constraint on (fan, match, round, innings, over) stops doubles. Settlement is a single SQL `UPDATE` in the ball's own transaction, so points are given exactly once even if the server dies.
+The match row names the one over that is open. Placing a prediction reads that row under a lock, and bowling a ball updates it. So the ball that starts an over and a prediction in the last moment can't both get through. A unique constraint on fan, match, round, innings and over stops a second prediction.
 
-If an over never happens (all out, target reached, match restarted) its predictions are void. If it is cut short, it is scored on the runs that were made.
+Points are given by one SQL `UPDATE` in the same transaction as the last ball of the over, so they are given exactly once, even if the server dies at that moment.
+
+If an over never happens, because the side is all out, has won, or the match was restarted, its predictions are void. An over that is cut short is scored on the runs that were made.
 
 ## AI
 
-| Feature | What the model may do | What stops it inventing |
-|---|---|---|
-| Ask the match | Return ids of facts, and say which unknown words of the question are names | The server prints the facts. Unknown ids are dropped. No ids means a refusal. A name that is not in the two squads means a refusal, and a fact about one player is only shown if the question names him, so a true number can not come from the wrong player. |
-| Commentary | Write a line per ball from who bowled, who batted, what happened and a fact or two | Ten checks (`commentary_checks.py`): names, whole sentences, who did what, the shot, where the ball went, what it brought, what changed, where in the match, how the wicket fell, and what each number is said to be. A line that fails is asked for again, up to five times, while the ball keeps its template line. One that only reads out the score, or repeats a phrase from the last twelve balls, is sent back twice. |
-| Innings summary | Pick 3 of about 8 highlights, write a headline | Highlights are facts. The model is told the story: who batted first, who won, whether it was close. A headline with a number, an unknown name, the wrong winner, a chase by the side that batted first or a "narrow" win by 26 runs is dropped for a plain one. If the AI does not answer at once, the rules' card goes out and is replaced when it does. |
-| Moderation | Say allow or block | Rules run first and always. If the AI is down, chat continues on rules and the messages are looked at again later. |
+The AI has four jobs. In each of them the server decides what a fan gets to see.
 
-Every ball is saved together with a line from the templates ([docs/COMMENTARY.md](docs/COMMENTARY.md)), so none can lose it in a restart, and the AI's line replaces it when it arrives. Milestones such as a fifty or a hat-trick are counted by the server and stay beside the AI's words. A ball waits for its AI line until it has one: a failed or incomplete call leaves its balls for the next, up to five tries.
+### Ask the match
 
-**Two lanes for commentary.** While somebody is looking, a quick model takes the newest balls every 10 seconds, or after 5 for a wicket or a six, so most lines arrive while the ball is still on top of the screen. Quick calls are few a day. Everything else, also what the checks refused, goes to a slow model with a high free limit, 8 to 16 balls at a time: every 8 seconds with an audience, every 40 without. That model is sometimes overloaded and refuses three calls of four. When 24 balls are waiting, more of them go into one call, two calls may be on their way at once, and a plain true line is taken instead of being sent back for a livelier one. `test_commentary_slow_day.py` plays such an afternoon in virtual time: 28% of the balls got their AI line before, 98% now. Before, the slow one did it all, and half of the lines came more than 40 seconds after their ball. A tab in the background, or one on which nothing has moved for ten minutes, says so over its socket (`{"type":"look","on":false}`) and then counts as a viewer, but not as an audience.
+The server turns the stored balls into short true sentences, each with an id. There are about 115 after the first over and nearly 200 at the end of a match. The model gets the question and the sentences and returns ids, and the server prints the sentences that belong to them. If it returns none, and the rules described below don't know the answer either, the app says that it can't answer.
 
-**When no model has a free call left,** rules answer alone. They only speak if they understand every word of a question, so one about somebody else is refused and not guessed at. Hindi and Hinglish are turned into the English the rules are written in, word by word: "aakhri over mein kitne run aaye" is read as "last over in how many runs came". Of the more than 250 questions in the tests they answer or rightly refuse all but 3, and none wrongly.
+A true number can still come from the wrong player. A model that is asked for Kohli's runs may offer somebody else's. So the server also compares the names in the question with the two squads. A name that isn't in them means a refusal, and if the question names a player, only facts about that player are shown.
 
-**Free limits decide who does what.** Most of the commentary is many calls that nobody waits for, so it goes to Gemma 4, whose free limit is the highest. Chat needs a verdict and no words, so it goes to a decision model, which answers four yes/no questions with probabilities. Questions about the match get Flash-Lite. On a day that has used it up, the rules answer what they know, and Gemma takes the odd ones: a few a minute with a shortened list of facts, because its free limit counts words and commentary needs its share. Innings summaries are few, so they go to the bigger Flash models, whose 20 free requests a day would not last for anything else. Gemma is often overloaded, so a failed call is tried again after 5 seconds. What commentary may take from the quick models is an allowance kept in the database, so a server that wakes up ten times a day does not start it afresh.
+Many fans ask the same thing, so the model's choice of ids is kept for half an hour and shared. The sentences are made again each time, which keeps their numbers up to date.
 
-**A second company is a spare, not a first choice.** With a Groq key (one key, two writers with a limit each), the second model to be asked is always Groq's, because when one of Google's is down the others often are too. It takes over chat, questions, summaries and borrowed commentary, even if Google only hangs. It does not go first: in December 2026 its free plan allows 100 requests a day per model, where the decision model that judges chat allows 10,000. It also counts words by the minute, so it is sent the short list of facts. OpenRouter's free router, 50 requests a day, comes last.
+If no model has answered after 4 seconds, rules take over. They only answer if they understand every word of the question, and refuse otherwise. Hindi and Hinglish are first turned into the English that the rules know. The tests ask more than 250 questions. On their own, the rules get none of them wrong and leave at most 3 without an answer. Every figure in the sentences is also counted a second time, from the bare list of balls (`test_facts_recount.py`).
 
-| Job | First | Then |
+### Commentary
+
+Every ball is stored together with its template line, so there is always something to read. The AI's line replaces it later, if it passes the ten checks in `commentary_checks.py`. They look at the names, who did what, the shot, where the ball went and what each number is said to be, among other things. A line that fails is asked for again, up to five tries in all. Milestones such as a fifty or a hat-trick are counted by the server and stay beside the AI's words. [docs/COMMENTARY.md](docs/COMMENTARY.md) describes the checks and how they came about.
+
+Two models share the work. While somebody is looking, a quick one takes the newest balls every 10 seconds, so that most lines arrive while the ball is still at the top of the screen. It has few free calls a day. Everything else goes to a slower model with a much higher limit, 8 to 16 balls at a time. A tab in the background doesn't count as somebody looking, but it still gets every ball.
+
+Some afternoons the slower model is overloaded and refuses three calls out of four. When 24 balls are waiting, more of them go into one call, a second call runs beside the first, and a plain true line is good enough. `test_commentary_slow_day.py` plays such an afternoon in virtual time. Before this change 28% of its balls got an AI line, now it is 98%.
+
+### Innings summary
+
+The server prepares about eight highlights, all of them facts. The model picks three and writes a headline. The headline is replaced by a plain one if it contains a number, an unknown name or the wrong winner, or if it calls a win by 26 runs narrow. If the first try brings nothing, a card made by the rules goes out and is replaced later.
+
+### Chat moderation
+
+A word list comes first. It knows English, Hindi and Hinglish, also with letters that are spaced out or swapped for similar ones. What passes it goes to a model, which can judge what a list can't, such as a threat without a single bad word.
+
+If no model has a verdict within 3 seconds, the message goes out. It is then judged again, for about a quarter of an hour, and taken down if the verdict is no.
+
+### Which model does which job
+
+| Job | First choice | After that |
 |---|---|---|
 | Chat | `gemini-decision-2` | Groq, other Gemini models, OpenRouter, the word list |
-| Questions | `gemini-3.5-flash-lite` | Groq, other Gemini models, OpenRouter, rules |
-| Commentary, newest balls, somebody looking | `gemini-3.1-flash-lite` | Groq's `qwen3.8-27b` and `gpt-oss-120b`, `gemini-3.5-flash-lite`, OpenRouter |
-| Commentary, everything else | `gemma-4-26b-a4b-it` | The template line stands all along |
-| Innings summary | `gemini-3.8-flash` | Groq, other Gemini models, OpenRouter, rules |
+| Questions | `gemini-3.5-flash-lite` | Groq, other Gemini models, OpenRouter, the rules |
+| Commentary on the newest balls, while somebody is looking | `gemini-3.1-flash-lite` | Groq, `gemini-3.5-flash-lite`, OpenRouter |
+| The rest of the commentary | `gemma-4-26b-a4b-it` | The template line, which is there all along |
+| Innings summary | `gemini-3.8-flash` | Groq, other Gemini models, OpenRouter, the rules |
 
-**Questions are shared.** Fans ask the same things. The model's choice of facts is kept for half an hour and shared by everybody asking; the sentences, and every number in them, are made afresh each time. A choice that depends on the moment, such as over 7 for "the over they just finished", is good for one ball only.
+The free limits decide most of this. Commentary needs by far the most calls and nobody waits for them, so the bulk goes to Gemma 4, which has the highest limit. Chat needs a verdict and no text, which suits a decision model: it answers four yes/no questions with probabilities. Innings summaries are few, so the bigger Flash models can write them within their 20 free requests a day.
 
-**Moderation fails safely.** If the provider's own filter refuses even to show a message to the model, the message is blocked. If no model can judge it within 3 seconds, the message goes out, is judged again after 0, 20, 60, 180 and 600 seconds until there is a verdict, and is taken down should that be no.
+With a Groq key, the second model to be asked belongs to another company, because when one of Google's models is down, the others often are too. If the first one fails, or hasn't answered a question within a second, the next is asked as well and the first good answer wins. A model that is busy rests for a few seconds, and one that says "too many requests" rests for as long as it asks.
 
-Models are raced, not queued. If the first fails, or has not answered in a second, the next is asked too and the first good answer wins. After 4 seconds the rules answer instead. Each model has its own circuit breaker: a busy one rests for seconds, a 429 is obeyed for as long as it asks, a refused key is left alone, and one request that was too long or came out garbled counts for nothing.
+## Win chance and the model to beat
 
-## The forecasts (`cricket/forecast.py`)
-
-**The win chance** is made from runs, balls and wickets left, and nothing else: how many runs a side in this position is likely to add, how far such forecasts tend to miss, and what is needed. The ten numbers in it were fitted to 4,000 simulated matches and tested on 4,000 others:
+The win chance only uses the runs, balls and wickets that are left. It estimates how many more runs a side in this position will make and how far such estimates tend to miss. Its constants (in `cricket/forecast.py`) were fitted to 4,000 simulated matches and tested on 4,000 others:
 
 | In a chase, where it says | 4% | 15% | 25% | 35% | 45% | 55% | 65% | 75% | 85% | 95% |
 |---|---|---|---|---|---|---|---|---|---|---|
 | the side goes on to win | 4% | 15% | 26% | 36% | 45% | 56% | 67% | 76% | 87% | 96% |
 
-In the first innings it is within 6 points. Before, the numbers were guesses, and where it gave a chasing side 45%, that side won 54 of 100. More runs, balls or wickets in hand never lower the chance, which a test checks.
+In the first innings it is within 6 points. The first version used guessed constants, and a chasing side that it gave 45% won 54 of 100 matches.
 
-**The model to beat** predicts every over, like a fan: from the phase of the innings, the wickets lost and, in a chase, the rate that is needed. It makes its pick when the over opens, at the first ball of the over before; a fan may wait five balls longer and see more. In 3,000 matches it earns 6.17 points an over. Always saying 6–10 earns 5.93, guessing 4.77. Its pick is stored beside the fan's and shown only after the fan has picked, and the two are compared only on overs that both predicted, so nobody is ahead just for having played more. It is not on the leaderboard, which is for people. A first visitor, alone with the demo match, has somebody to play against, and nobody has to be made up.
+The model that fans play against looks at the phase of the innings, the wickets lost and, in a chase, the required rate. It makes its pick when the over opens for predictions, which is at the first ball of the over before. A fan can wait five balls longer and see more. Over 4,000 matches the model earns 6.15 points an over. Always picking 6-10 earns 5.92, and picking at random 4.74. Its pick is shown only after the fan has picked, and the two are compared only on overs that both predicted.
 
-`python scripts/forecast.py` repeats these measurements on new matches, and `--fit` the search for the numbers. They know this simulator, not real cricket: for real matches the same script would need real scorecards.
+`python scripts/forecast.py` repeats these measurements on new matches. The constants fit this simulator and not real cricket, which would need real scorecards.
 
 ## Real matches
 
-Real scores come from CricketData.org and are kept apart from the simulated matches: their own database row, endpoint and page. The tests, predictions, chat and Ask the match only ever see `demo` and `demo-2`.
+Real scores come from CricketData.org and have their own database row, endpoint and page. Predictions, chat and Ask the match only ever see the simulated matches, because scores that are minutes old can't drive predictions that lock when an over starts.
 
-* **One request for everyone.** A visit never becomes a request to the provider. Every server reads one copy in the database. Whichever server finds it out of date claims the row, asks once and saves the answer for the rest.
-* **A budget that survives restarts.** It is a bucket of 47 requests that refills by 48 a day, stored in the same row, so no 24 hours can use more than 95. Nothing is asked while nobody is looking.
-* **Honest about age.** The page says how old the scores are. After 45 minutes without an update it stops calling a match "on now". A match that should have started but has no score yet says exactly that. A failed provider is asked again after 10 minutes, a refused key after an hour, a changed key at once.
-* **The key stays on the server.** The provider takes it in the address and repeats it in error messages, so neither is ever logged or returned.
+A visit never turns into a request to the provider. All servers read one copy in the database. The first server that finds it out of date claims the row, asks once and saves the answer for the others. The budget is in the same row, so a restart doesn't reset it. Nothing is asked while nobody is looking.
 
-There is no ball-by-ball for real matches: scores that are minutes old cannot drive predictions that lock when an over starts.
+The page says how old the scores are, and after 45 minutes without an update it no longer calls a match live. The provider takes the key in the address and repeats it in error messages, so neither is ever logged or sent to a browser.
 
 ## Security
 
-* **Passwords** are hashed with Argon2id, one at a time on a low-priority thread, so a rush of sign-ups does not hold up the balls. `scripts/rush_test.py` has 50 people sign up at the same moment, and GitHub runs it against a container as weak as Render's free plan. Roles are read from the database on every request, never from the token, and nobody can sign up as admin.
-* **Signing in** gives a token that is good for 7 days. It carries a number that is also in the account. A new password, a recovery code or "sign out on all other devices" raises the number, and every older token stops working at the next request.
-* **A forgotten password** is replaced with a recovery code, since the app sends no e-mail. A fan makes one under their name, with their password; it has 79 random bits, is stored as a hash and works once. Changing or deleting an account asks for the password again, so a phone left on a table is not enough.
-* **Guessing** is limited per account and address, and per account from anywhere. Only wrong passwords count. The address is the one our own proxy saw: on Render `CF-Connecting-IP`, which Cloudflare always overwrites; elsewhere the last entry of `X-Forwarded-For`. Everything before it is written by the visitor.
-* **Input:** requests over 32 KB and socket messages over 16 KB are refused, sockets that flood are closed, and invisible or direction-changing characters are removed before anything is stored.
-* **Pages** allow exactly the scripts that were built, by hash. Push subscriptions are only accepted for real push services, so the server cannot be made to call other addresses.
+- Passwords are hashed with Argon2id, one at a time on a low-priority thread, so that a rush of sign-ups doesn't hold up the balls.
+- The role is read from the database on every request and never from the token. Nobody can sign up as admin.
+- A sign-in is a token that is good for 7 days and carries a number that is also in the account. A new password, a recovery code or "sign out on all other devices" raises the number, and every older token stops working.
+- The app sends no email, so a forgotten password is replaced with a recovery code that the fan made earlier. It is stored as a hash and works once.
+- Changing or deleting an account asks for the password again, in case a phone was left on a table.
+- Wrong passwords are limited per account and address, and per account from anywhere. The address is the one that our own proxy saw, because a visitor can write anything into the rest of `X-Forwarded-For`.
+- Requests over 32 KB and socket messages over 16 KB are refused, and sockets that send too much are closed.
+- Pages may only run the scripts that were built, which the content security policy lists by hash. Push subscriptions are accepted only for real push services, so nobody can make the server call other addresses.
 
-## What is kept (`services/accounts.py`)
+## Stored data
 
-The page `/privacy` tells fans what is stored, for how long, and that chat and questions go to an AI company. The code keeps those promises: once an hour, messages that are no longer shown (6 hours in public, 7 days in a room) and guests whose sign-in has run out are deleted. A fan who deletes an account takes everything along at once, also from open screens. A room goes on if somebody else is in it. A guest who signs up stays the same row, so points, predictions and rooms come along. The server's log, which the host keeps for days, has no visitor's address and no room code in it.
+The page `/privacy` tells fans what is stored and that chat and questions go to an AI company. `services/accounts.py` keeps those promises. About every ten minutes it deletes messages that are no longer shown (6 hours in public, 7 days in a room) and guests whose sign-in has run out. A fan who deletes an account takes everything along at once, also from screens that are open. The server's log contains no visitor's address and no room code.
 
-## Changing the database (`migrations.py`)
+When a server starts, `migrations.py` compares the database with the models and adds the tables and columns that are missing, in one transaction, before the first request is answered. Renaming, dropping or converting a column isn't covered. The first time that is needed is the time for a tool such as Alembic.
 
-At start-up the database is compared with the models. Tables that are missing are made, and columns that were added to a model later are added to the table, all in one transaction, before the server answers its first request. A lock lets one server do it while the others wait. So the models are the only place where the shape of the data is written down, and a test starts from the first live version's tables and must end with the same ones as a new database. Renaming, dropping or converting a column is not covered; the first time that is needed is the time for a tool such as Alembic.
+## Choices and what they cost
+
+| Choice | Why | What it costs |
+|---|---|---|
+| API, WebSocket, simulator and web app in one process | One address, one container, and nothing to configure between them | A busy API can hold up a ball, which is why `door.py` exists |
+| Only balls are stored, and every score is added up from them | The server, the browser and a reconnecting fan can't disagree | A server has to go through the last two matches before it is ready |
+| A template line first, the AI's line later | The feed never waits for a model and works without one | The text under a ball can change a few seconds after it appeared |
+| Made-up players | No real person gets a made-up score, and a model can't mix in career figures it once read | It feels a little less like real cricket |
+| Plain HTTPS calls to Gemini, Groq and OpenRouter, without their SDKs | One small client with the same timeouts and fallbacks for all three | New features of a provider have to be added by hand |
 
 ## Known limits
 
-* Balls are kept for the last 4 matches per fixture (30 to 40 minutes of `demo`). A fan away longer starts at the current match. Results, predictions and chat are kept.
-* `demo` loops, so `seq` keeps rising from one match to the next and each match has a `round` number.
-* The AI's commentary is free text, and the checks stop only what somebody has thought of. Of the last 225 live lines read by hand none was clearly false, 4 were debatable and about 14 clumsy; a few hours earlier it was 9 false ones in 300.
-* The free AI models are overloaded at times. Then an AI line comes later than the 10 seconds it takes otherwise, up to a minute, and a few balls keep the line from the templates.
-* No e-mail is ever sent, so nobody proves that an address is theirs, and a password is lost with it if no recovery code was made.
-* Guests can make new accounts to get around the per-fan chat limit. Account creation is itself limited per address.
+- Balls are kept for the last four matches, which is 30 to 40 minutes of `demo`. A fan who was away longer starts at the current match. Results and predictions stay.
+- On the free server a ball can be late when many people join from the first ball at the same moment. With 50 of them, one of 13 runs had a ball after 1.03 seconds.
+- The commentary checks only stop mistakes that somebody has thought of. In the last 225 live lines that were read through, none was clearly false, 4 were debatable and about 14 clumsy. A few hours earlier it was 9 false ones in 300.
+- When the free AI models are overloaded, an AI line can take up to a minute instead of about 10 seconds, and a few balls keep their template line.
+- No email is sent, so nobody proves that an address is theirs. Without a recovery code, a forgotten password can't be replaced.
+- Guests can make new accounts to get around the chat limit. Creating accounts is limited per address as well.

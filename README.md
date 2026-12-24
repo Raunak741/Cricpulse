@@ -1,44 +1,48 @@
 # CricPulse
 
-A live cricket match centre for **Krikbuzz Live**: every ball to every fan in well under a second, over predictions, fan chat, private watch rooms, and an AI that cannot make up a number.
+CricPulse is a live cricket match centre, made for the **Krikbuzz Live** assignment. There is always a match on. You can follow it ball by ball, predict how many runs the next over will bring, chat with other fans, open a private room for your friends, and ask the match questions such as "who is the top scorer?"
 
-The `demo` match is simulated with fictional players and never stops, as the brief asks, and the app labels it "Demo". A separate **Real matches** page shows real scores.
+**Live site: https://cricpulse-9md0.onrender.com**
 
-**Live: https://cricpulse-9md0.onrender.com** (Render's free plan sleeps after 15 quiet minutes, so the first visit can take about a minute)
+It runs on Render's free plan, which puts the server to sleep after 15 minutes without visitors. If it was asleep, the first page takes about a minute.
 
 [![Half a minute of CricPulse: commentary, a prediction against the model, a question the AI must refuse, abuse in the chat, and a lost network with every missed ball coming back](docs/screens/film.webp)](https://github.com/Raunak741/Cricpulse/raw/main/docs/demo.mp4)
 
-Half a minute from the live site. **[The whole film](https://github.com/Raunak741/Cricpulse/raw/main/docs/demo.mp4)** (a little over two minutes without sound, a 4 MB download) also shows joining with just a name, a private room and the page with real matches.
+Half a minute from the live site. The [full video](https://github.com/Raunak741/Cricpulse/raw/main/docs/demo.mp4) is a little over two minutes, without sound (4 MB).
 
 <p>
   <img src="docs/screens/match.png" width="42%" alt="On a laptop: scoreboard, commentary for every ball, the over prediction and questions to the match">
   <img src="docs/screens/phone.png" width="56%" alt="On a phone: scorecard, prediction, questions and chat">
 </p>
 
-## What is different here
+The `demo` match is simulated and its players are made up, because the assignment wants a match that never stops. The app marks it "Demo" wherever its score appears. Real scores have a page of their own.
 
-- **The AI cannot make up a number.** It never writes an answer. It chooses among some 150 true sentences that the server counts from the balls, and says so if none fits ([how](ARCHITECTURE.md#ai)). The tests count their figures a second time, in another way.
-- **Commentary is checked claim by claim.** Every ball has a line at once, from templates. The AI's line replaces it only after ten checks: who did what, how many runs came, where the ball went. Almost 500 real lines and 220 false ones, made up to fool the checks, are the tests ([how](docs/COMMENTARY.md)).
-- **You play against a model that was measured.** It picks the runs of the next over before you do, and shows its pick after yours. Its chances were fitted to thousands of simulated matches, and so was the win chance: where that says 45%, 42 to 45 of 100 matches are won. `python scripts/forecast.py` counts it again.
-- **Coming back is nothing special.** To the server every fan is only a position in the list of balls. Newcomers, live fans and fans who were in a tunnel for a minute are served by the same few lines of code ([how](ARCHITECTURE.md#realtime-hubpy-socketspy)).
+The server is Python with FastAPI and stores everything in Postgres, or in SQLite on a laptop. Redis connects the servers when there is more than one. The web app is Next.js with TypeScript and Tailwind. FastAPI serves the built files, so the page, the API and the WebSocket share one address.
 
 ## Try it
 
-Open the live link and press **Join**. "Just a name" is enough to predict and chat. "Sign up" takes any email address, to which nothing is sent, and a password of at least 6 characters. Press your name afterwards to change or delete the account; `/privacy` says what is kept. There is no shared test login, since a new account takes ten seconds. The admin login, which only `simulate` needs, goes to graders privately.
+Open the live site and press **Join**. A name is enough to predict and chat. If you would rather sign up, any email address will do, since nothing is ever sent to it, and the password needs at least 6 characters. There is no shared test login because a new account takes ten seconds. The admin login is only needed for `simulate`, and graders get it privately.
 
-**Grading this?** [Every point of the assignment](docs/SPEC.md#the-assignment-point-by-point), where to see it and which test proves it.
+A few things worth trying:
+
+- Turn your network off for half a minute while you watch, then on again. Every ball you missed arrives in order before the live ones.
+- Ask the match about somebody who isn't playing, Kohli for example. The AI can only choose from sentences that the server has worked out from the balls, so it has to refuse.
+- Predict an over. A model predicts it too, and shows its pick after yours. Its odds come from thousands of simulated matches.
+- Read the commentary. Lines with a star are the AI's. Each one had to pass ten checks against its ball first ([how that works](docs/COMMENTARY.md)).
+
+**Grading this?** [docs/SPEC.md](docs/SPEC.md#the-assignment-point-by-point) goes through the assignment point by point, with where to see each one and which test covers it.
 
 ## Run it
 
-Windows, with Python 3.11 or newer. Node is not needed; a copy comes with the Python packages.
+On Windows, with Python 3.11 or newer:
 
 ```powershell
 .\start.ps1
 ```
 
-Then open http://localhost:8000. The first run installs packages, builds the web app and writes `.env` with an admin account for this machine.
+Then open http://localhost:8000. The first run installs the packages, builds the web app and writes a `.env` file with an admin account for your machine. You don't need Node, because a copy comes with the Python packages.
 
-macOS or Linux:
+On macOS or Linux, with Python and Node:
 
 ```sh
 python3 -m venv backend/.venv && backend/.venv/bin/pip install -r backend/requirements-dev.txt
@@ -47,92 +51,101 @@ cp .env.example .env
 (cd backend && .venv/bin/python -m app)
 ```
 
-Two servers with Postgres and Redis: set `JWT_SECRET` in `.env`, run `docker compose up --build`, and open ports 8000 and 8001. `scripts/cluster_check.py` shows that a fan on either is equally well served, also when one is taken away.
+For two servers with Postgres and Redis, set `JWT_SECRET` in `.env`, run `docker compose up --build` and open ports 8000 and 8001.
 
-**Turn the AI on** by putting `GEMINI_API_KEY`, `GROQ_API_KEY` or `OPENROUTER_API_KEY` in `.env`. Without one, templates write the commentary and rules answer questions. A free Gemini key is enough: each job uses the models whose free limits suit it (Gemma 4 for a line on every ball, Flash-Lite for questions, a decision model for chat, Flash for summaries). A free Groq key beside it keeps chat, questions, summaries and commentary on AI when Google is overloaded ([who does what](ARCHITECTURE.md#ai)).
+The app works without any keys. Templates then write the commentary and rules answer the questions. Two kinds of key in `.env` add more:
 
-**Turn real scores on** by putting a free [CricketData.org](https://cricketdata.org/) key in `CRICKET_API_KEY`. Without one, the Real matches page is hidden. The free plan allows 100 requests a day for non-commercial use, so the server makes at most 95 and shares each answer with every fan: about every 5 minutes through a T20, less often when nothing is on.
+- `GEMINI_API_KEY` turns the AI on, and a free key is enough. `GROQ_API_KEY` and `OPENROUTER_API_KEY` stand in for the hours when Google's free models are overloaded.
+- `CRICKET_API_KEY`, free from [CricketData.org](https://cricketdata.org/), turns on the page with real scores. The free plan is for non-commercial use and allows 100 requests a day. The server makes at most 95 and shares each answer with all fans.
 
 ## Test it
 
+The tests use the Python environment from the first run, and the two for the web app need Node.
+
 ```sh
-sh backend/run_tests.sh                                   # rules, contract, security, sockets, predictions, commentary, AI guardrails, two servers, restart
-cd frontend && python tests/make_fixture.py && npm test   # browser scorecard against the server's, reconnect logic
-npm run e2e -- http://127.0.0.1:8000                      # a fan's whole visit in a real browser (BROWSER_CHANNEL=chrome uses yours)
-python scripts/load_test.py http://localhost:8000 --clients 50 --seconds 30            # add --from-start to join from the first ball, or more servers
-python scripts/rush_test.py http://localhost:8000         # 50 people sign up, predict, chat and ask at the same moment, while 50 watch
-python scripts/ai_check.py https://your-app               # more than 250 questions, chat and commentary, with the live AI
-python scripts/commentary_check.py https://your-app       # faults in the AI's lines, and 40 of them to read yourself
-python scripts/forecast.py                                # plays 4,000 matches: does a win chance of 45% mean 45 of 100?
-BASE_URL=https://your-app pytest backend/tests/test_contract.py                        # the contract, against a deployment
+. backend/.venv/bin/activate                                      # on Windows, in Git Bash: . backend/.venv/Scripts/activate
+sh backend/run_tests.sh                                           # the server
+(cd frontend && python tests/make_fixture.py && npm test)         # the browser's scorecard and its reconnect logic
+(cd frontend && npm run e2e -- http://127.0.0.1:8000)             # a whole visit in a real browser, with the server running
+BASE_URL=https://your-app pytest backend/tests/test_contract.py   # the assignment's contract, against a deployed app
 ```
 
-GitHub runs all of it on every push: on SQLite, on real Postgres and Redis, in Chromium, and as two servers in docker compose with 2,000 fans, and with one taken away. It also counts how much of the server the tests run, 95% at the last count, and fails if that drops below 90% ([latest runs](https://github.com/Raunak741/Cricpulse/actions)).
+GitHub runs all of these on every push ([latest runs](https://github.com/Raunak741/Cricpulse/actions)), the server tests once on SQLite and once on Postgres with Redis. They cover 95% of the server's code, and the run fails below 90%.
 
-Measured with `scripts/load_test.py` on 23 December 2026: milliseconds from bowling a ball to a client having it. In each run a fifth of the clients drop out for 6 seconds and must then get everything they missed. No client ever had a gap, a repeat or a ball out of order.
+`scripts/` has tools for a server that is already running. `load_test.py` times every ball to every client, `rush_test.py` lets 50 people do everything at the same moment, `cluster_check.py` stops one of two servers, and `ai_check.py` and `commentary_check.py` try the live AI. How to call each one is written at the top of the file.
+
+### How fast a ball arrives
+
+The assignment allows one second. These are the milliseconds from bowling a ball to a client having it, measured with `load_test.py` on 23 December 2026. A fifth of the clients drop out for 6 seconds in each run, and nobody ever had a gap, a repeat or a ball out of order.
 
 | Clients | Where | Median | 99% within | Slowest |
 |---|---|---|---|---|
-| 50 | Live link (Render free, 0.15 CPU) | 40 | 230 | 329 |
-| 50, all joining from the first ball at the same moment | Live link, 13 runs | 40 | 508 | 1,031 |
-| 200 | Live link | 87 | 335 | 402 |
+| 50 | Live site (Render free, 0.15 CPU) | 40 | 230 | 329 |
+| 50, all joining from the first ball at the same moment | Live site, 13 runs | 40 | 508 | 1,031 |
+| 200 | Live site | 87 | 335 | 402 |
 | 500 | A laptop | 35 | 58 | 59 |
 | 1,000 | A laptop | 73 | 211 | 212 |
-| 2,000 | Two servers sharing Postgres and Redis, [on GitHub](https://github.com/Raunak741/Cricpulse/actions), at every push | 75 | 275 | 284 |
+| 2,000 | Two servers with Postgres and Redis, on GitHub at every push | 75 | 275 | 284 |
 
-Each live figure is the worst of four runs or more. The last ones, in the evening: 35, 55 and 57 ms for 50 fans, 58, 291 and 297 ms for 200. Fifty who join from the first ball at the same moment need several megabytes at once, and a ball that is bowled in that second waits behind them: the slowest took less than 0.33 s in 10 of the 13 runs, up to 0.65 s in two, and 1.03 s in one. Eight more runs from GitHub's machines gave 0.15 s in six, 0.51 and 0.91 s. With 50 people who sign up, log in, predict, chat and ask all at the same moment, in a container as weak as the free server, the slowest ball takes 0.2 to 0.4 seconds; GitHub repeats this at every push too. On the live link, 30 more people opening the page at the same moment made the slowest ball for the 50 watching 239 ms late.
+The rows for the live site show the worst of at least four runs. The second one is the weak spot: 50 people who join from the first ball at the same moment need several megabytes at once, and a ball bowled in that second waits behind them. The slowest ball took less than 0.33 s in ten of the 13 runs, up to 0.65 s in two, and 1.03 s in one.
 
 ## API
 
-Errors are `{ "error": "..." }`. Send `Authorization: Bearer <token>`. Interactive docs, with every field of every answer and the messages on the socket: `/api/docs`. A test compares each real answer with what that page says.
+Requests that need a login send `Authorization: Bearer <token>`. Errors look like `{ "error": "..." }`. The interactive docs at `/api/docs` list every field and every message on the socket.
 
 | Endpoint | Notes |
 |---|---|
 | `GET /api/health` | `{ "status": "ok" }` |
 | `POST /api/auth/signup`, `/login` | `{ token, user }` |
-| `POST /api/auth/guest` | `{ name }`, a fan account without email. Signing up later with the guest's token keeps the points |
-| `POST /api/auth/password`, `/sign-out-everywhere`, `/recovery-code`, `/recover`, `/delete-account` | Looking after an account. The first four end or replace sign-ins, the last deletes everything |
-| `GET /api/matches`, `/api/matches/:id` | |
-| `GET /api/matches/:id/balls?since=<seq>` | Every ball after `seq`. `since=0` is the whole match being played |
-| `GET /api/matches/:id/scorecard` | |
-| `WS /ws?matchId=<id>&since=<seq>` | Missed balls in order, then live. `since=0` is the whole match being played, without `since` it is live only |
-| `POST /api/matches/:id/predictions` | `{ innings, over, bucket }`. 409 if locked, not open yet or already made. The answer includes what [the model](ARCHITECTURE.md#the-forecasts-cricketforecastpy) picked |
-| `GET /api/matches/:id/leaderboard` | `?scope=round` for this match only, `?room=CODE`, `?game=balls`. A guest who has not played for 12 hours is left out until the next go, and so is an account with an address at example.com, which only a test can have |
+| `POST /api/auth/guest` | `{ name }` makes a fan account without email. Signing up later with the guest's token keeps the points |
+| `POST /api/auth/password`, `/sign-out-everywhere`, `/recovery-code`, `/recover`, `/delete-account` | Looking after an account |
+| `GET /api/matches`, `/api/matches/:id`, `/api/matches/:id/scorecard` | |
+| `GET /api/matches/:id/balls?since=<seq>` | Every ball after `seq`. `since=0` gives the whole match being played |
+| `WS /ws?matchId=<id>&since=<seq>` | Missed balls in order, then live ones. `since=0` as above, and without `since` it starts with the next ball |
+| `POST /api/matches/:id/predictions` | `{ innings, over, bucket }`. 409 if the over is locked, not open yet or already predicted |
+| `GET /api/matches/:id/leaderboard` | `?scope=round` for this match only, `?room=CODE`, `?game=balls`. Guests who haven't played for 12 hours are left out until they play again, and so are accounts at example.com, which only tests can have |
 | `POST /api/matches/:id/chat` | `{ text, room? }`. 429 over the limit, 422 if blocked |
 | `POST /api/matches/:id/ask` | `{ question }` gives `{ answer, answered, facts, source }` |
-| `POST /api/matches/:id/simulate` | Admin. Empty body bowls a ball; or `{ action, outcome?, speed? }` |
-| `GET /api/real-matches` | Real scores: `{ on, matches, ageSeconds, stale, source }`. Never mixed into `/api/matches` |
+| `POST /api/matches/:id/simulate` | Admin only. An empty body bowls a ball. Otherwise `{ action, outcome?, speed? }` |
 | `POST /api/rooms`, `/api/rooms/join` | Private rooms with a 6-character code |
+| `GET /api/real-matches` | Real scores, which never appear in `/api/matches` |
 
-The web app also uses `GET /api/auth/me`, `GET /api/rooms`, `DELETE /api/rooms/:code/membership` and, under a match, `GET /chat`, `/predictions/me`, `/results`, `/push-key` and `POST /ball-calls`, `/push`. Admins can `DELETE /chat/:id`.
+Overs are counted from 1, so ball `17.2` has `over: 18, ball: 2, label: "17.2"`. The over you can predict is `openPrediction` in `GET /api/matches/:id`. It is always the next one that hasn't started.
 
-**Over numbers start at 1.** Ball `17.2` has `over: 18, ball: 2, label: "17.2"`. The over open for predictions is `openPrediction` in `GET /api/matches/:id`: always the next over that has not started.
+## The three walkthrough questions
 
-## Walkthrough
+### How does a reconnecting fan get missed balls?
 
-**How does a reconnecting fan get missed balls?** Balls have consecutive `seq` numbers and are stored before they are sent. The app reconnects with the last `seq` it has. On the server each connection is just a position in the match's ball log, and one loop sends whatever is past that position, whether it happened a minute ago or now. The last two matches are in memory; a fan who was away longer gets the rest from the database first. The app also refuses any ball that is not exactly the next one and asks again. See `backend/app/hub.py` and `frontend/src/lib/feed.ts`.
+Every ball has a number, `seq`, that is one higher than the last, and it is stored before it is sent. The browser remembers the last `seq` it has and reconnects with it. The server starts the new connection at that position in the match's list of balls, and a single loop sends everything after it, whether the ball is a minute old or brand new. The browser checks as well: if a ball isn't exactly the next one, it closes the connection and asks again from the last ball it has.
 
-**How do you stop the AI inventing stats?** In Ask the match, the model never writes the answer. Code turns the stored balls into short true sentences. The model gets the question and those sentences and returns only the ids that answer it, or none. The server prints the sentences. So it has no way to print a number. A true number can still be the wrong man's, so the server also checks every name in the question against the two squads: ask for Kohli's runs and it refuses, whatever the model picked. Commentary is free text, so each line has to pass ten checks: who did what, where the ball went, what it brought, what each number means and so on. They are tested on more than 400 real lines, sorted by hand, and on 220 false ones made up to fool them. Until a line passes, the ball keeps the one it was sent with, from 814 templates that only say what the data shows ([how](docs/COMMENTARY.md)). See `services/ask.py`, `facts.py`, `commentary.py`, `commentary_checks.py` and `commentary_engine.py`.
+See `backend/app/hub.py`, `frontend/src/lib/feed.ts` and [Realtime](ARCHITECTURE.md#realtime).
 
-**What breaks first at 100,000 fans?** Fan-out on one Python process: 2,000 clients take it 0.4 s a ball on a laptop, so by that measure one server is out of its 1 second at about 5,000. In the order I would fix things:
+### How do you stop the AI from inventing stats?
 
-1. *Socket fan-out.* Run many servers behind a load balancer. They already share balls through Redis, and only one bowls.
-2. *Everyone reconnecting at once* after a deploy. Clients back off with jitter, and a replay is compressed once and shared by everybody who starts from the same ball, but servers should also drain slowly.
-3. *Predictions in the last seconds of an over.* Thousands of inserts a second: put them on a queue stamped with their arrival time.
-4. *The leaderboard,* recounted after each over. Move it to a Redis sorted set.
-5. *Chat.* Nobody can read 1,000 messages a second. Split it into rooms or sample it.
+In Ask the match the AI never writes the answer. The server turns the stored balls into short true sentences, each with an id. The model gets the question and the sentences and returns the ids that answer it, or none, and the server prints those sentences. The model can't put a number of its own on the screen.
 
-## Deploy
+A true number can still belong to the wrong player. So the server compares every name in the question with the two squads, and refuses if one of them isn't playing.
 
-`render.yaml` sets up the app and Postgres on Render from this repository. `ADMIN_EMAIL` and the generated `ADMIN_PASSWORD`, which `simulate` needs, are on the service's Environment page. WebSockets need a long-running server, so serverless hosts such as Vercel are not suitable for the API.
+Commentary is free text, so there every line has to pass ten checks: who did what, where the ball went, what each number stands for and so on. Until one passes, the ball keeps the template line it was sent with.
 
-### On the free plan
+See [AI](ARCHITECTURE.md#ai) for the details.
 
-* **It sleeps** after 15 minutes without a visitor, and the next one waits about a minute. An open tab keeps it awake. A returning visitor sees the last score at once, with a note that the server is waking up, and it goes live by itself.
-* **Awake while it matters.** Let a free monitor open `/api/health` every 10 minutes. That address answers from memory: no database, no AI, no log line. On [cron-job.org](https://cron-job.org): *Create cronjob*, URL `https://<your-app>.onrender.com/api/health`, every 10 minutes, only the hours 8 to 22 in your time zone, and turn on the e-mail for failures, which makes it an alarm as well. The first call of the day may fail, because it is the one that wakes the server. Turn the job off when the site no longer has to be ready.
-* **Mind the hours.** Render gives 750 free hours a month to *all* free services of a workspace together, and suspends every one of them when they are used up. Day and night is up to 744 hours, so that only works with a single service. 15 hours a day is 465.
-* **Not with GitHub Actions.** Its timer is often hours late, which is no use against a limit of 15 minutes, and 100 runs a day would bury the test results.
-* **The database ends after 30 days,** with everything in it. A backup is one file: `python scripts/copy_database.py "<external address>" backup.db`, and with the two swapped it goes into a new database, on any host. (On Render, first add your own network address under the database's *Access Control*, and take it out again afterwards.) Then set `DATABASE_URL` to the new address, just as the host shows it. Nobody has to log in again. [Supabase](https://supabase.com) (use the *session pooler* address) fits better than Neon, whose free 100 compute hours a month last about 17 days for a match that never stops.
-* **The clean way** is Render's smallest paid plan for the weeks that count: no sleep, more processor, no tricks.
+### What breaks first at 100,000 fans?
 
-More: [ARCHITECTURE.md](ARCHITECTURE.md), [docs/SPEC.md](docs/SPEC.md).
+Sending every ball from one Python process. On a laptop it takes 0.4 s to send a ball to 2,000 clients, so one server would need more than the one second from about 5,000 clients on. I would fix things in this order:
+
+1. The sockets. Run many servers behind a load balancer. They already share balls through Redis, and only one of them bowls.
+2. Everybody reconnecting at once after a deploy. Clients already wait a random time before they retry, and a replay is compressed once for everyone who starts from the same ball. Servers should also let go of their fans a few at a time.
+3. Predictions in the last seconds of an over, which would mean thousands of inserts a second. They could go into a queue, stamped with the time they arrived.
+4. The leaderboard, which is counted again after every over. A Redis sorted set would replace that.
+5. The chat. Nobody can read 1,000 messages a second, so it would have to be split into rooms or sampled.
+
+## Deploy it
+
+`render.yaml` sets up the app and a Postgres database on Render from this repository. The simulator and the WebSockets need a server that keeps running, so serverless hosting won't work. The free plan sleeps, counts its hours and deletes the database after 30 days. [docs/DEPLOY.md](docs/DEPLOY.md) says how to live with that.
+
+## More to read
+
+- [ARCHITECTURE.md](ARCHITECTURE.md): how it works inside, what each choice costs, and the known limits
+- [docs/COMMENTARY.md](docs/COMMENTARY.md): how the commentary is written and checked
+- [docs/SPEC.md](docs/SPEC.md): the assignment point by point, and what changed along the way

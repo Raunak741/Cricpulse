@@ -4,7 +4,7 @@ The AI writes freely, so its words are shown only if no check here finds fault w
 know the ball and the score after it, and nothing else. What they cannot confirm, such as "his third
 four today", is refused as well. `fault` says what is wrong, for the log and for the tests.
 
-tests/commentary_lines.jsonl has real lines from the live site, sorted by hand into good, false and broken.
+tests/commentary_lines.jsonl has real lines from the live site, each marked good, false or broken.
 """
 
 from __future__ import annotations

@@ -42,7 +42,7 @@ When the AI's line arrives it replaces what happened and **keeps the milestone**
 
 ## What the AI is told, and what is checked
 
-On 23 December 2026 a second model joined, and for a few hours about a quarter of the AI's lines were wrong or unreadable. Of 260 random lines read by hand, 27 were false and about 40 were notes instead of sentences. Two causes:
+On 23 December 2026 a second model joined, and for a few hours about a quarter of the AI's lines were wrong or unreadable. Of 260 random lines, all of them read, 27 were false and about 40 were notes instead of sentences. Two causes:
 
 * **What it was told.** "Gill to Nash, 1 run" and a score without a name. The new model took Gill, the bowler, for the batter: "Gill nudges a single". Now `told` names the bowler and the batter as such. It also gives each ball only a fact or two, in turn, because a model that hears the score every time does little more than read it out.
 * **What was checked.** Whether a name belongs to the ball, but not whether that player could have done it. Now `commentary_checks.py` asks ten questions of every line, and says in plain words what is wrong:
@@ -60,7 +60,7 @@ On 23 December 2026 a second model joined, and for a few hours about a quarter o
 | `wickets` | a wicket that did not fall, or fell in another way |
 | `numbers` | "9 needed" when 9 is what the over went for |
 
-After that went live, 70 new lines read by hand had 2 false ones ("the debutant", "a dead ball") and 5 that only read out the score. The checks had also refused good lines, such as "Reddy's yorker is dug out", for the word "out". Both are fixed.
+After that went live, 70 new lines had 2 false ones ("the debutant", "a dead ball") and 5 that only read out the score. The checks had also refused good lines, such as "Reddy's yorker is dug out", for the word "out". Both are fixed.
 
 The next 70 again had 2 false ones: a ball to midwicket was said to have gone to fine leg. Nobody had thought of asking where the ball went, so `places` does now. And they were true but all alike: every eighth line said "finds the gap". A model does not remember what it wrote ten seconds ago. So it is told the words of the last twelve lines, and a line that uses one of their phrases again is sent back (`phrases`, and `_worn` in `commentary.py`). Facts are no phrases: "35 needed from 20" may be said as often as it is true.
 
@@ -68,9 +68,9 @@ Then 300 lines, all of them read: about 9 false ones, 3 in 100, and again of kin
 
 The 79 lines after that: 1 false ("stuck on 0", he had 7), 2 debatable, 1 with broken grammar. And the 120 after those: none clearly false, 2 debatable, about 7 clumsy, on a free server with free models. All of them are tests now. Some will still be wrong, because a table only knows the claims somebody has thought of.
 
-The lines in `backend/tests/commentary_lines.jsonl` are real, more than 400 of them, sorted by hand into good, false and broken, and every one is a test. All 814 templates pass the same checks. `python scripts/commentary_check.py https://your-app` does the same for a running app and prints lines to read, because checks only find the mistakes that somebody has thought of.
+The lines in `backend/tests/commentary_lines.jsonl` are real, 486 of them, each marked good, false or broken, and every one is a test. All 814 templates pass the same checks. `python scripts/commentary_check.py https://your-app` does the same for a running app and prints lines to read, because checks only find the mistakes that somebody has thought of.
 
-## Plugging it in (`services/live.py`, `Runner.bowl`)
+## Plugging it in (`services/live.py`, `Runner._bowl`)
 
 ```python
 nxt, ball = state.play(next_delivery(state, self.rng, force), at=now_ms())
@@ -90,7 +90,7 @@ ball["commentary"], ball["commentarySource"] = engine.generate(ball, nxt.balls).
 
 * Whole simulated matches, where **every template that fits a ball**, not only the one picked, goes through the same checks as the AI's lines.
 * Fifties, stands, spells and maidens are compared with the scorecard, which counts them separately.
-* Hat-tricks, ducks, last overs, ties and every kind of extra and dismissal, by hand.
+* Hat-tricks, ducks, last overs, ties and every kind of extra and dismissal, each with balls made up for it.
 * No sentence comes back within three, a dot-ball line rests for at least eight dots, and no line is longer than 180 characters.
 
 A line takes about 0.1 ms on a laptop.
