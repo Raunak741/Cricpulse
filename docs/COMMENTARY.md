@@ -3,7 +3,7 @@
 Every ball gets a line written on the server from a bank of templates, before the ball is saved and sent. It needs no network, costs nothing and cannot fail because Google is busy. The AI then replaces that line in the background.
 
 ```mermaid
-flowchart LR
+flowchart TD
   ball[Ball and the innings so far] --> engine[CommentaryEngine<br/>what happened, what it means]
   bank[(commentary_templates.json)] --> engine
   engine -->|saved and sent with the ball| fan[Every fan]

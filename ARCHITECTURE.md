@@ -3,13 +3,13 @@
 One Python process bowls the match, stores it, sends it to the fans and serves the API and the web app. Several of them can run side by side if they share a database and Redis. Most of the design follows from one wish: a ball should never wait for something slow, and the slowest thing here is the AI.
 
 ```mermaid
-flowchart LR
-  sim[Simulator<br/>picks what happens] --> eng[Engine<br/>works out the score]
-  eng -->|one transaction:<br/>ball, lock, points| db[(Postgres or SQLite)]
+flowchart TD
+  sim[Simulator picks what happens] --> eng[Engine works out the score]
+  eng -->|one transaction: ball, lock, points| db[(Postgres or SQLite)]
   db --> log[List of balls in memory]
-  log -->|each fan from<br/>their own position| ws[WebSocket clients]
+  db -.->|once the ball is out| ai[Commentary, summary, alerts]
   log <-->|Redis pub/sub| other[Other servers]
-  db -.once the ball is out.-> ai[Commentary, summary, alerts]
+  log -->|each fan from their own position| ws[WebSocket clients]
   ai -.-> ws
 ```
 
