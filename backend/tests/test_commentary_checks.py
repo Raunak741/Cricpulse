@@ -293,6 +293,10 @@ def test_odd_hyphens_and_quotes_hide_nothing():
         ("1 run, tucked to fine leg", "Nash works it away nicely.", True),
         ("1 run, tucked to fine leg", "Rotating the strike with ease.", True),
         ("2 runs, placed past cover", "Great placement to find the gap.", True),
+        # eight times in 123 lines on 25 December
+        ("1 run, tucked to fine leg", "Sensible batting keeps the scoreboard moving along nicely.", True),
+        ("1 run, nudged to square leg", "Neat placement ensures the scorecard keeps ticking along quietly.", True),
+        ("1 run, dabbed to third man", "Patience pays, and it keeps the total ticking over.", True),
         # something else
         ("four, cut behind point", "Cracking cut. Point never had a hope.", False),
         ("no run, cut straight to point", "Good shot, wrong address.", False),

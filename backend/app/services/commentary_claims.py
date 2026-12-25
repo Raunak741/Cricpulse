@@ -204,6 +204,7 @@ CLAIMS: tuple[tuple[re.Pattern[str], Test, str], ...] = (
         _never,
         "nobody said anything of the kind",
     ),
+    (_any("(?:this|that|the) (?:set|sequence)(?! of)"), _never, "that is called an over"),
     (_any("chaos", "disarray"), lambda b: b["isWicket"], "nobody said anything of the kind"),
     # what the freer voice of 25 December made up
     (
@@ -236,6 +237,7 @@ CLAIMS: tuple[tuple[re.Pattern[str], Test, str], ...] = (
     (
         _any(
             "new bowler",
+            "welcomed? to the attack",
             "change of (?:bowling|bowler)",
             "bowling change",
             "(?:back )?into the attack",

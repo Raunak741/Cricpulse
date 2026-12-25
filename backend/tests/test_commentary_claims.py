@@ -76,6 +76,10 @@ FALSE = {
         A lovely drive from Nash, and the over cost 9 runs in total.
         Safe hands, quick turn, and a run added.
         Too straight from Gill, and Nash says thank you.
+        A noisy sequence for Gill, with 9 runs off this set.
+        Pure joy for Nash after 9 runs from the over.
+        A steady head from Nash after 9 off the over.
+        Gill is welcomed to the attack with a solid drive.
         Australia are smiling after India won.
     """,
     "dot": """

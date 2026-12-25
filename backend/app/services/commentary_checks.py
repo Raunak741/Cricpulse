@@ -681,7 +681,9 @@ def sentence(line: str, b: Ball) -> str:
         return "it only reads out the score"
     if m := _ODD.search(line):
         return f"nobody says {m[0]!r}"
-    if re.search(rf"\bafter (?:just |only )?{_NUM} runs?\b(?! (?:in|off|from|came)\b)", t, re.I):
+    if re.search(
+        rf"\bafter (?:just |only )?{_NUM} (?:runs?\b(?! (?:in|came)\b)|(?:off|from) (?:the|this|that) over)", t, re.I
+    ):
         return "notes"
     if m := re.search(rf"\b(?:singles?|runs?|shot|stroke) (?:{_PLAYS}) (?:it|that|this|the ball|one)\b", t):
         return f"a shot does not play itself: {m[0]!r}"
@@ -755,6 +757,8 @@ left need require target sit sat settle make made lovely fine beautiful beautifu
 cleanly gentle gently massive huge big shot hit drive play safe safely defence defense defensive have has had been being chase work ease deep great
 one two three four six""")
 _SHOT = re.compile(r"(?:no run|\d runs?|four|six), (\w+)(.*)")
+# Eight of 123 lines had this in one form or another.
+_WORN_OUT = re.compile(r"\b(?:score(?:board|card)?|board|total) (?:\w+ ){0,2}(?:tick|mov|turn|flow)\w*")
 _NO_PLACE = frozenset("the and out over past through straight wide back off his".split())
 
 
@@ -763,7 +767,7 @@ def bland(line: str, b: Ball) -> bool:
     A line needs two words that are neither in it nor said of every other ball."""
     told = f"{b['text']} {b['batter']} {b['bowler']} {TEAMS[b['battingTeam']].name} {TEAMS[b['bowlingTeam']].name}"
     own = _stems(line) - _stems(told) - _FILLER
-    if len(own) < 2:
+    if len(own) < 2 or _WORN_OUT.search(line.lower()):
         return True
     if len(own) > 2 or not (m := _SHOT.match(b["text"].partition(", ")[2])):
         return False
