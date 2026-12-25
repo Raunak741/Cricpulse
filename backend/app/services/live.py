@@ -57,6 +57,12 @@ class Runner:
         return self.fixture.interval / (self.speed * settings.ball_speed)
 
     @property
+    def patience(self) -> float:
+        """How long a ball may wait for a crowd that is still loading the match: it would arrive behind all the old ones.
+        A ball at least every 3 seconds is promised, and they come every 2.5."""
+        return 0.18 * self.interval
+
+    @property
     def lease_seconds(self) -> float:
         return self.fixture.interval * 2 + 1
 
@@ -185,6 +191,7 @@ class Runner:
                     due = time.monotonic() + 0.5
                     continue
                 else:
+                    await asyncio.sleep(min(self.log.loading(), self.patience))
                     await self.bowl()
                 due = max(due + self.interval, time.monotonic()) if not command else time.monotonic() + self.interval
             except asyncio.CancelledError:

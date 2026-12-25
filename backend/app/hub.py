@@ -17,6 +17,7 @@ import contextlib
 import gzip
 import json
 import logging
+import time
 from collections import defaultdict, deque
 from typing import Any
 
@@ -30,6 +31,7 @@ BATCH = 64
 WORTH_PACKING = (
     12  # fewer balls than this are sent one by one to a fan with compression, whose own compressor does better
 )
+HOME_LINE = 5_000_000  # bytes a second: what an ordinary connection at home takes in
 
 
 class MatchLog:
@@ -40,6 +42,7 @@ class MatchLog:
         self.items: list[str] = []
         self._packs: dict[int, Pack] = {}
         self._pages: dict[int, bytes] = {}
+        self._loaded_at = 0.0
 
     @property
     def last(self) -> int:
@@ -75,6 +78,14 @@ class MatchLog:
                 self._pages.clear()
             self._pages[first] = gzip.compress(self.json(items).encode(), 5)
         return self._pages[first]
+
+    def sending(self, size: int) -> None:
+        """So many bytes of old balls are on their way to a fan."""
+        self._loaded_at = max(self._loaded_at, time.monotonic()) + size / HOME_LINE
+
+    def loading(self) -> float:
+        """How many seconds it takes until everybody has loaded the old balls, if they all share one connection."""
+        return max(0.0, self._loaded_at - time.monotonic())
 
     @staticmethod
     def json(items: list[str]) -> str:
@@ -122,6 +133,8 @@ class Client:
                     pack = self.log.pack(self.cursor)
                     if await replay(pack):
                         self.cursor = pack.last
+                        if len(pack.messages) >= WORTH_PACKING:
+                            self.log.sending(len(pack.plain if plain else pack.deflated[0]))
                     else:
                         replay = None
                 first, batch = self.log.after(self.cursor, BATCH)

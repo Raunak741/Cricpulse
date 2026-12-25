@@ -10,10 +10,14 @@ import httpx
 import pytest
 import websockets
 from conftest import Server
+from test_commentary_slow_day import Jump
 from websockets.extensions.permessage_deflate import ClientPerMessageDeflateFactory
 from websockets.frames import Opcode
 
+from app import hub as hub_module
+from app.cricket.squads import FIXTURES
 from app.hub import MatchLog
+from app.services import live
 from app.sockets import Pack
 
 CLIENTS = {
@@ -154,6 +158,38 @@ def test_a_crowd_from_the_first_ball_is_quick_and_complete(busy):
     assert took < 5
 
 
+@pytest.mark.parametrize("crowd,wait", [(0, 0), (1, 0.04), (50, 0.45)])
+def test_a_ball_waits_a_moment_for_a_crowd_that_is_still_loading_the_match(monkeypatch, crowd, wait):
+    """50 fans behind one home connection need 10 MB, and a ball bowled meanwhile arrives behind all of it. A ball at
+    least every 3 seconds is promised, and they come every 2.5."""
+    loop, bowled = Jump(), []
+    clock = type("T", (), {"monotonic": staticmethod(loop.time), "time": staticmethod(loop.time)})
+    monkeypatch.setattr(live, "time", clock)
+    monkeypatch.setattr(hub_module, "time", clock)
+    runner = live.Runner(FIXTURES[0])
+    runner.log, runner.leader = MatchLog(), True
+
+    async def bowl():
+        bowled.append(loop.time())
+
+    def they_join():
+        for _ in range(crowd):
+            runner.log.sending(200_000)
+
+    async def play():
+        job = asyncio.create_task(runner.run())
+        loop.call_at(loop.time() + 9.9, they_join)  # a moment before the fifth ball
+        await asyncio.sleep(24.9)
+        job.cancel()
+
+    monkeypatch.setattr(runner, "bowl", bowl)
+    loop.run_until_complete(play())
+    loop.close()
+    late = [at - bowled[0] - 2.5 * i for i, at in enumerate(bowled)]
+    assert len(bowled) == 10 and late[4] == pytest.approx(wait, abs=0.05)
+    assert max(late[:4] + late[5:]) < 0.05, "and the balls after it come on time"
+
+
 def test_silly_clients_are_ignored_or_dropped(busy):
     url = busy.url.replace("http", "ws") + "/ws?matchId=demo"
 
@@ -264,3 +300,18 @@ def test_live_balls_and_events_reach_every_kind_of_client_alike(busy, compressio
     )
     common = {x["seq"]: x["text"] for x in got[0][0]}
     assert all(common.get(x["seq"], x["text"]) == x["text"] for x in got[2][0])
+
+
+def test_a_fan_who_leaves_is_not_counted_any_more(busy):
+    url, viewers = busy.url.replace("http", "ws") + "/ws?matchId=demo-2", []
+    count = lambda: httpx.get(busy.url + "/api/matches/demo-2").json()["match"]["viewers"]
+
+    async def go():
+        async with websockets.connect(url), websockets.connect(url) as second:
+            await second.recv()
+            viewers.append(count())
+        await asyncio.sleep(0.3)
+        viewers.append(count())
+
+    asyncio.run(go())
+    assert viewers == [2, 0]
