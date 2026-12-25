@@ -326,3 +326,67 @@ def test_being_looked_after_does_not_fill_the_log(tmp_path):
         ), "the privacy page says that addresses are not kept"
     finally:
         s.stop()
+
+
+# ---- found by planting mistakes: nothing noticed when these were gone ------------------------
+def test_a_sign_in_lasts_for_seven_days():
+    import jwt
+
+    from app import security
+    from app.db import User
+
+    seen = jwt.decode(security.make_token(User(id="x", sign_in=1)), options={"verify_signature": False})
+    assert seen["exp"] - seen["iat"] == 7 * 86_400
+
+
+def test_whoever_makes_accounts_or_guesses_is_counted(monkeypatch):
+    """Without the count, a script could fill the database with guests."""
+    from app import limits
+    from app.main import app
+
+    counted = []
+
+    async def hit(key, limit, window):
+        counted.append(key.split(":")[0])
+        return 5.0, ("", 0.0)  # always too many
+
+    monkeypatch.setattr(limits, "_hit", hit)
+    who = {
+        "email": "a@example.com",
+        "password": "password123",
+        "name": "Ann",
+        "code": "x",
+        "newPassword": "password123",
+    }
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as fan:
+            return [await fan.post(f"/api/auth/{path}", json=who) for path in ("signup", "guest", "login", "recover")]
+
+    answers = asyncio.run(go())
+    assert [(r.status_code, r.headers["retry-after"]) for r in answers] == [(429, "5")] * 4
+    assert counted == ["signup", "signup", "login", "login"]
+
+
+@pytest.mark.parametrize("length,status", [("10", 200), ("-1", 413), ("ten", 413), ("40000", 413)])
+def test_a_request_with_an_odd_length_is_turned_away(length, status):
+    from app.edge import Edge
+
+    said = []
+
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    async def send(m):
+        said.append(m)
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/x",
+        "headers": [(b"content-length", length.encode())],
+    }
+    asyncio.run(Edge(app, lambda _: [])(scope, None, send))
+    assert said[0]["status"] == status
