@@ -30,6 +30,8 @@ BALLS = {
     "legbye": ball("Gill to Nash, 1 leg bye"),
     "noball": ball("Gill to Nash, no-ball. Free hit next"),
     "costly": ball("Gill to Nash, six, launched over long-on", overRuns=15),
+    "cheap": ball("Gill to Nash, 1 run, dabbed to third man", overRuns=6),
+    "pads": ball("Gill to Nash, 4 leg byes"),
     "early": ball("Gill to Nash, 1 run, driven to long-off", bat=(4, 6), score=(12, 1, 10, None)),
     "easy": ball("Gill to Nash, 1 run, driven to long-off", score=(190, 2, 90, 196)) | {"win": {"AUS": 98, "IND": 2}},
     "runout": out("Gill to Nash, out! Luke Denham run out (Iyer), 31 (22)", "Luke Denham", "run out", "run out (Iyer)", "Kabir Iyer", "aus4", 31, 22),
@@ -80,6 +82,8 @@ FALSE = {
         Poor work in the deep, and Nash says thank you.
         Nash dances past long-off for his run.
         Pure joy for Nash after 9 runs from the over.
+        A little bit of luck for Nash there.
+        Two runs off the over, and Gill is pleased.
         A steady head from Nash after 9 off the over.
         Gill is welcomed to the attack with a solid drive.
         Australia are smiling after India won.
@@ -119,11 +123,17 @@ FALSE = {
         The fans can breathe out.
         A tricky one from Gill that nipped away late.
         A lovely shape from Gill, and Nash can only watch.
+        That went flying straight into the hands of the fielder.
+        A textbook block, right into the palms.
+        Nash turns the strike over with a push.
         Good commitment from Gill to hit the pitch hard.
         Nash gets some power on it, but there is no run to his name.
     """,
     "two": """
         Excellent timing to find the fence through midwicket.
+        A busy pair turns the strike over well.
+        Nash shifts the strike with a firm clip.
+        Four runs for Nash through midwicket.
         Nash gets a single for that clip.
         Nash finds the boundary.
         Nash clips it for one.
@@ -145,6 +155,9 @@ FALSE = {
     "four": """
         Nash clears the ropes with that cut.
         That goes into the stands.
+        Gill will be searching for that ball in the stands.
+        That one is still rattling around in the rafters.
+        A little bit of luck for Nash there.
         Nash lofts it over point.
         Nash cuts it for two.
         Nash cuts for a single.
@@ -217,6 +230,15 @@ FALSE = {
         Nash cannot score off a fair ball.
         Nash hits the free hit for six.
         A legal delivery at last.
+    """,
+    "cheap": """
+        Four runs from the over, and Gill is happy.
+        Six runs for Nash with that dab.
+        A six for Nash to end the over.
+    """,
+    "pads": """
+        Six runs slip away off the pads.
+        A four for Nash off the pads.
     """,
     "early": """
         Nash scores at the death.
@@ -294,6 +316,10 @@ TRUE = [
     ("caught", "Safe hands from Iyer, and Nash has to go."),
     ("four", "That one flies past point before anybody can move."),
     ("bye", "Sloppy work behind the stumps, and they steal a bye."),
+    ("one", "Nash turns the strike over without any fuss."),
+    ("edge", "A slice of luck for Nash, and Gill can only smile."),
+    ("caught", "Nash hits it straight into the hands of Iyer."),
+    ("six", "Gill will be searching for that ball in the stands."),
     ("legbye", "A leg bye, and nobody complains."),
     # refused on the live site on 25 December, and seen there by everybody
     ("four", "Nash found the perfect angle to beat the fielders."),
@@ -301,6 +327,8 @@ TRUE = [
     ("dot", "That one found the fielder rather than the boundary rope."),
     ("dot", "Gill aimed for the pads and got the job done."),
     ("costly", "Huge! Gill is in trouble."),
+    ("cheap", "Six runs from the over is a decent return for Nash."),
+    ("pads", "The pads do the damage, and four runs slip away."),
 ]
 
 

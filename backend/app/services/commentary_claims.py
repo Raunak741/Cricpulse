@@ -89,6 +89,8 @@ CLAIMS: tuple[tuple[re.Pattern[str], Test, str], ...] = (
         _brings(3),
         "it was not three runs",
     ),
+    (_any(rf"four{QUICK} runs{OF_THIS_BALL}"), _brings(4), "it was not four runs"),
+    (_any(rf"six{QUICK} runs{OF_THIS_BALL}"), _brings(6), "it was not six runs"),
     (
         _any(
             "(?<!waiting )for one(?! (?:more|side|ball|moment|day|last))",
@@ -138,6 +140,9 @@ CLAIMS: tuple[tuple[re.Pattern[str], Test, str], ...] = (
             r"clear\w* (?:the |those )?(?:ropes?|fence|boundary)",
             "over the (?:ropes?|fence)",
             r"into (?:the )?(?:stands|crowd|orbit|(?:night )?sky|\w+ tier)",
+            "in the stands",
+            "rafters",
+            "(?:parking lot|car park)",
             "out of the (?:ground|park|stadium)",
             "maximum",
         ),
@@ -254,7 +259,21 @@ CLAIMS: tuple[tuple[re.Pattern[str], Test, str], ...] = (
         _says("fine leg|square leg|midwicket|leg bye|long-on|cow corner"),
         "that ball was not on the leg side",
     ),
-    (_any("safe (?:pair of )?hands"), _says(r"\bc (?:&|\w)"), "nobody took a catch"),
+    (
+        _any("safe (?:pair of )?hands", r"(?:into|straight to|right to) (?:[\w']+ ){0,3}(?:hands|palms)"),
+        _says(r"\bc (?:&|\w)"),
+        "nobody took a catch",
+    ),
+    (
+        _any(
+            "(?:bit|touch|slice|stroke|piece|dose) of (?:good |real )?(?:luck|fortune)",
+            "(?:gets?|got) lucky",
+            "lucky (?:break|escape|runs?|boundary|four)",
+            "fortune favou?rs",
+        ),
+        _says("edged|beaten|bye|wide|no-ball|run out"),
+        "nobody said it was luck",
+    ),
     (
         _any(
             "new bowler",

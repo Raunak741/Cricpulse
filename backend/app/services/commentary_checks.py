@@ -21,6 +21,7 @@ from .commentary_claims import false_claim
 
 LONGEST = 180
 WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
+_RUNS_IN_WORDS = re.compile(rf"\b(?:{'|'.join(WORDS)})\b(?= runs?\b)")
 ORDINALS = {w: n for n, w in enumerate("first second third fourth fifth sixth seventh eighth ninth tenth".split(), 1)}
 
 # Claims about more than this ball. Nobody told the AI about them.
@@ -168,7 +169,7 @@ def numbers(line: str, b: Ball) -> str:
         r"\b(thir|four|fif|six|seven|eigh|nine)teen\b|\b(twen|thir|for|fif|six|seven|eigh|nine)ty\b|\bthousand\b", low
     ):
         return "a big number in words"
-    return _misused(low, b)
+    return _misused(_RUNS_IN_WORDS.sub(lambda m: str(WORDS[m[0]]), low), b)
 
 
 def _misused(low: str, b: Ball) -> str:
@@ -341,9 +342,9 @@ def shots(line: str, b: Ball) -> str:
     for s in re.findall(rf"\b({'|'.join(_SHOTS)})", low):
         if not re.search(_SHOTS[s], what):
             return f"another shot was played than {s!r}"
-    # "four down" and "six wickets" count wickets; any other four or six is a claim about the shot.
+    # "four down" and "six wickets" count wickets, "six runs" may be the over's. Any other four or six is a claim about the shot.
     hits = re.sub(
-        r"\b(four|six) (down|wickets|(leg.)?byes)\b|\b(rather than|instead of|short of|(and |but )?not) ((a|the|his) )?(boundary|four)\b",
+        r"\b(four|six) (down|wickets|runs|(leg.)?byes)\b|\b(rather than|instead of|short of|(and |but )?not) ((a|the|his) )?(boundary|four)\b",
         "",
         low,
     )
@@ -419,7 +420,9 @@ _PROGRESS = re.compile(
     r"\bkeep\w* (?:things|the (?:score|scoreboard|board|total|runs)) (?:moving|flowing|climbing|going)\b|(?<!required )(?<!asking )\brun rate (?:climbs|rises|goes up|improves|jumps)\b",
     re.I,
 )
-_ROTATED = re.compile(r"\brotat(?:es|ed|ing)(?: the)? strike|\boff strike\b|\bhands? (?:over )?the strike\b")
+_ROTATED = re.compile(
+    r"\b(?:rotat|turn|shift|mov|swap|switch)(?:s|es|ed|ing|ping|ped)(?: over)?(?: the)? strike\b|\boff strike\b|\bhands? (?:over )?the strike\b"
+)
 _KEPT_STRIKE = re.compile(
     r"\b(keep\w*|retain\w*|hold\w*) (on to )?(the )?strike\b(?! (moving|rotating|ticking|turning))"
 )
@@ -759,7 +762,7 @@ one two three four six""")
 _SHOT = re.compile(r"(?:no run|\d runs?|four|six), (\w+)(.*)")
 # Eight of 123 lines had this in one form or another.
 _WORN_OUT = re.compile(
-    r"\b(?:score(?:board|card)?|board|total|tally) (?:\w+ ){0,2}(?:tick|mov|turn|flow|ris)\w*|\btick\w* (?:the |his |their )?(?:score\w*|total|tally|board)\b"
+    r"\b(?:score(?:board|card)?|board|total|tally) (?:\w+ ){0,2}(?:tick|mov|turn|flow|ris|roll|danc)\w*|\btick\w* (?:the |his |their )?(?:score\w*|total|tally|board)\b"
 )
 _NO_PLACE = frozenset("the and out over past through straight wide back off his".split())
 

@@ -81,16 +81,16 @@ The assignment allows one second. These are the milliseconds from bowling a ball
 
 | Clients | Where | Median | 99% within | Slowest |
 |---|---|---|---|---|
-| 50 | Live site (Render free, 0.15 CPU), from a home connection | 38 | 56 | 362 |
+| 50 | Live site (Render free, 0.15 CPU), from a home connection | 41 | 155 | 322 |
 | 50 | Live site, from a data centre on another continent | 97 | 123 | 124 |
-| 200 | Live site, from a home connection | 64 | 329 | 458 |
+| 200 | Live site, from a home connection | 57 | 294 | 300 |
 | 500 | A laptop | 35 | 58 | 59 |
 | 1,000 | A laptop | 73 | 211 | 212 |
 | 2,000 | Two servers with Postgres and Redis, on GitHub at every push | 75 | 275 | 284 |
 
 The rows for the live site show the worst of several runs.
 
-**The hard case** is 50 clients that all start from the first ball at the same moment. At the end of a match that is about 11 MB of old balls, and a ball that is bowled meanwhile arrives behind them. From a data centre, all of 13 such runs stayed under a second (slowest 816 ms). From one home connection of about 50 Mbit/s, 5 of 13 did not: the slowest ball took 1.0 to 2.2 seconds. The connection is full then, whatever the server does. A load test can leave the old balls out: `since=<the last seq>`, or no `since` at all, starts with the live ones.
+**The hard case** is 50 clients that all start from the first ball at the same moment. At the end of a match that is about 11 MB of old balls, and a ball that is bowled meanwhile arrives behind them. From a data centre, all of 13 such runs stayed under a second (slowest 816 ms). From one home connection of about 50 Mbit/s, 9 of 25 did not: the slowest ball took 1.0 to 2.2 seconds. The connection is full then, whatever the server does. A load test can leave the old balls out: `since=<the last seq>`, or no `since` at all, starts with the live ones.
 
 ## API
 

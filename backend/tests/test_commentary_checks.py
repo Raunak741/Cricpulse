@@ -299,6 +299,8 @@ def test_odd_hyphens_and_quotes_hide_nothing():
         ("1 run, dabbed to third man", "Patience pays, and it keeps the total ticking over.", True),
         ("1 run, nudged to square leg", "Nash keeps his composure and ticks the total along nicely.", True),
         ("1 run, tucked to fine leg", "Nash keeps the tally moving with that subtle tickle.", True),
+        ("1 run, dabbed to third man", "That was a neat little poke to keep the scoreboard rolling.", True),
+        ("1 run, tucked to fine leg", "Nash is making sure the scoreboard keeps dancing.", True),
         # something else
         ("four, cut behind point", "Cracking cut. Point never had a hope.", False),
         ("no run, cut straight to point", "Good shot, wrong address.", False),

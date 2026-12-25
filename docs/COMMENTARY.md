@@ -77,9 +77,9 @@ The last lines that were refused are at the bottom of [/proof](https://cricpulse
 
 * **23 December 2026.** A second model joined, and for a few hours a quarter of the AI's lines were wrong or unreadable. It read "Gill to Nash, 1 run" and took Gill, the bowler, for the batter. Since then the model is told who is who, and the ten checks exist. Reading live lines found the mistakes that had been made already. Writing 157 false ones to get past the checks found more: 87 got through at first.
 * **25 December, morning.** Hardly any line was false by the checks, but the feed was dull. 65% of the AI's lines read out a figure and 75% said nothing that the ball itself didn't, by the measure used now. They replaced better lines of ours, on purpose: "a dull AI line is still an AI line". And of 230 lines read with fresh eyes, about 1 in 12 was false or garbled in a way no check knew.
-* **25 December, afternoon.** The model hears two of our lines for every ball, and has to beat them. Nearly every ball still gets an AI line at the first or second try. Of 343 lines that were read since then, 4 were false and about 14 clumsy. The four, such as "a tricky one that nipped away late", became rules.
+* **25 December, afternoon.** The model hears two of our lines for every ball, and has to beat them. Nearly every ball still gets an AI line at the first or second try. Of 558 lines that were read since then, 6 were false and about 30 clumsy. The six, such as "a tricky one that nipped away late", became rules.
 
-The real lines among the tests, 506 of them, are in `backend/tests/commentary_lines.jsonl`, each marked good, false or broken. Another 253 false ones are made up. All 814 templates pass the same checks. `python scripts/commentary_check.py https://your-app` runs the checks on a running app and prints lines to read, because checks only find the mistakes that somebody has thought of.
+The real lines among the tests, 506 of them, are in `backend/tests/commentary_lines.jsonl`, each marked good, false or broken. Another 269 false ones are made up. All 814 templates pass the same checks. `python scripts/commentary_check.py https://your-app` runs the checks on a running app and prints lines to read, because checks only find the mistakes that somebody has thought of.
 
 ## Plugging it in (`services/live.py`, `Runner._bowl`)
 

@@ -186,8 +186,8 @@ When a server starts, `migrations.py` compares the database with the models and 
 ## Known limits
 
 - Balls are kept for the last four matches, which is 30 to 40 minutes of `demo`. A fan who was away longer starts at the current match. Results and predictions stay.
-- A ball can be late when many clients behind one connection load a whole match at the same moment. With 50 of them on a home line, 5 of 13 runs had a ball after 1.0 to 2.2 seconds. From a data centre none had.
-- The commentary checks only stop mistakes that somebody has thought of, and the second model doesn't see all the others. In the last 343 live lines that were read through, 4 were false and about 14 clumsy.
+- A ball can be late when many clients behind one connection load a whole match at the same moment. With 50 of them on a home line, 9 of 25 runs had a ball after 1.0 to 2.2 seconds. From a data centre none had.
+- The commentary checks only stop mistakes that somebody has thought of, and the second model doesn't see all the others. In the last 558 live lines that were read through, 6 were false and about 30 clumsy.
 - When the free AI models are overloaded, an AI line can take up to a minute instead of about 10 seconds, and a few balls keep their template line.
 - No email is sent, so nobody proves that an address is theirs. Without a recovery code, a forgotten password can't be replaced.
 - Guests can make new accounts to get around the chat limit. Creating accounts is limited per address as well.
