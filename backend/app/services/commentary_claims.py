@@ -205,6 +205,27 @@ CLAIMS: tuple[tuple[re.Pattern[str], Test, str], ...] = (
         "nobody said anything of the kind",
     ),
     (_any("(?:this|that|the) (?:set|sequence)(?! of)"), _never, "that is called an over"),
+    (
+        _any(
+            "nip(?:s|ped)? (?:away|back|in)",
+            r"(?:lovely|nice|good|great|late|beautiful) shape",
+            r"shap(?:es|ed|ing) (?:away|in|back)",
+            "jag(?:s|ged)",
+            r"deviat\w+",
+        ),
+        _never,
+        "nobody said how the ball moved",
+    ),
+    (
+        _any("(?:poor|sloppy|lazy|slow|careless) (?:work|fielding|effort|throw)"),
+        _says("bye|wide"),
+        "nobody said anything about the fielding",
+    ),
+    (
+        _any("BATTER (?:dances|glides|flies|sails|soars|rockets) (?:past|over|through)"),
+        _never,
+        "that was the ball, not the batter",
+    ),
     (_any("chaos", "disarray"), lambda b: b["isWicket"], "nobody said anything of the kind"),
     # what the freer voice of 25 December made up
     (

@@ -77,6 +77,8 @@ FALSE = {
         Safe hands, quick turn, and a run added.
         Too straight from Gill, and Nash says thank you.
         A noisy sequence for Gill, with 9 runs off this set.
+        Poor work in the deep, and Nash says thank you.
+        Nash dances past long-off for his run.
         Pure joy for Nash after 9 runs from the over.
         A steady head from Nash after 9 off the over.
         Gill is welcomed to the attack with a solid drive.
@@ -115,6 +117,8 @@ FALSE = {
         Raw power from Nash, and no run.
         Solid from Nash to greet the new bowler.
         The fans can breathe out.
+        A tricky one from Gill that nipped away late.
+        A lovely shape from Gill, and Nash can only watch.
         Good commitment from Gill to hit the pitch hard.
         Nash gets some power on it, but there is no run to his name.
     """,
@@ -288,6 +292,8 @@ TRUE = [
     ("four", "Real power from Nash, and point can only wave."),
     ("two", "Too straight, and Nash helps himself to two."),
     ("caught", "Safe hands from Iyer, and Nash has to go."),
+    ("four", "That one flies past point before anybody can move."),
+    ("bye", "Sloppy work behind the stumps, and they steal a bye."),
     ("legbye", "A leg bye, and nobody complains."),
     # refused on the live site on 25 December, and seen there by everybody
     ("four", "Nash found the perfect angle to beat the fielders."),

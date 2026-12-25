@@ -758,7 +758,9 @@ cleanly gentle gently massive huge big shot hit drive play safe safely defence d
 one two three four six""")
 _SHOT = re.compile(r"(?:no run|\d runs?|four|six), (\w+)(.*)")
 # Eight of 123 lines had this in one form or another.
-_WORN_OUT = re.compile(r"\b(?:score(?:board|card)?|board|total) (?:\w+ ){0,2}(?:tick|mov|turn|flow)\w*")
+_WORN_OUT = re.compile(
+    r"\b(?:score(?:board|card)?|board|total|tally) (?:\w+ ){0,2}(?:tick|mov|turn|flow|ris)\w*|\btick\w* (?:the |his |their )?(?:score\w*|total|tally|board)\b"
+)
 _NO_PLACE = frozenset("the and out over past through straight wide back off his".split())
 
 
