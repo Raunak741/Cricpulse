@@ -26,6 +26,7 @@ from .commentary_engine import engine
 log = logging.getLogger("cricpulse.live")
 AfterBall = Callable[["Runner", Ball], Awaitable[None]]
 PAUSE_LIMIT = 60  # a paused match resumes by itself: the demo has to stay live
+SLOW = 0.5  # seconds. A ball that takes longer than this gets a line in the log
 
 
 class LostLease(Exception):
@@ -230,11 +231,23 @@ class Runner:
             await s.commit()
 
     async def bowl(self, force: str | None = None) -> Ball:
+        began, busy = time.monotonic(), time.process_time()
         with door.ball():
             ball = await self._bowl(force)
+            saved = time.monotonic() - began
             hub.ball_added(self.id)
             for _ in range(2):
                 await asyncio.sleep(0)  # now it goes out to every fan
+        if (sent := time.monotonic() - began) > SLOW:
+            # Hardly any work means that it waited for the database. Much of it, that others had the processor.
+            log.warning(
+                "%s: ball %d was slow: saved after %.2f s, sent after %.2f s, %.2f s of them at work",
+                self.id,
+                ball["seq"],
+                saved,
+                sent,
+                time.process_time() - busy,
+            )
         await bus.publish({"matchId": self.id, "data": {"type": "ball", "ball": ball}})
         for hook in (self._announce_settlement, *self.after_ball):
             self.spawn(hook(self, ball))

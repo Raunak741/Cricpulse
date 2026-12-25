@@ -1,6 +1,7 @@
 """What has to be in the database after the fact, and what has to be gone."""
 
 import asyncio
+import re
 
 import httpx
 import pytest
@@ -113,3 +114,32 @@ def test_a_fan_who_wants_alerts_is_written_down(play, monkeypatch):
             return [(x.match_id, x.round, x.auth) for x in (await s.execute(select(PushSub))).scalars()]
 
     assert play(work) == [("demo", 1, "second")]
+
+
+def test_the_log_says_where_a_slow_ball_lost_its_time(play, monkeypatch, caplog):
+    """Waiting for the database and waiting for the processor have different cures."""
+
+    async def work():
+        runner = await on_the_field()
+        runner.after_ball = []
+        await runner.bowl()
+        monkeypatch.setattr(live, "SLOW", 0.05)
+        settle = live.predictions.settle
+
+        async def slowly(s, ball):
+            await asyncio.sleep(0.1)
+            await settle(s, ball)
+
+        monkeypatch.setattr(live.predictions, "settle", slowly)
+        await runner.bowl()
+        await asyncio.gather(*runner._tasks)
+
+    async def nothing(_):
+        return None
+
+    monkeypatch.setattr(live.bus, "handler", nothing)
+    play(work)
+    (told,) = [r.getMessage() for r in caplog.records if "slow" in r.getMessage()]
+    assert re.fullmatch(
+        r"demo: ball 2 was slow: saved after 0\.1\d s, sent after 0\.1\d s, \d\.\d\d s of them at work", told
+    ), told
