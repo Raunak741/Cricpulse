@@ -472,6 +472,15 @@ def _overs(i: Innings, running: bool) -> Facts:
     f[f"biggest_over:{c}"] = (
         f"{team}'s most productive over was over {big['over']}, {plural(big['runs'])} off {i.bowl[big['bowler']].name}."
     )
+    most = max(o["wickets"] for o in i.overs)
+    where = " and ".join(
+        f"over {o['over']}, bowled by {i.bowl[o['bowler']].name}" for o in i.overs if o["wickets"] == most
+    )
+    f[f"wicket_over:{c}"] = (
+        f"The most wickets in one over of {team}'s innings: {most} wickets in {where}."
+        if most > 1
+        else f"No over of {team}'s innings has brought more than one wicket."
+    )
     f[f"cheapest_over:{c}"] = f"Not one over of {team}'s innings is finished yet."
     if finished := _finished(i):
         small = min(finished, key=lambda o: o["runs"])

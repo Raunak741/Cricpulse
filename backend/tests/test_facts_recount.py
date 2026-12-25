@@ -163,6 +163,15 @@ def test_the_innings(seed):
             assert f" put on {many(runs[0], 'run')} from " in f[f"opening_stand:{s.bat}"]
             best = f[f"best_partnership:{s.bat}"]
             assert f" highest partnership is {many(max(runs), 'run')} between " in best or not max(runs)
+            fell = {n: sum(b["isWicket"] for b in s.balls if b["over"] == n) for n in {b["over"] for b in s.balls}}
+            told = f[f"wicket_over:{s.bat}"]
+            if max(fell.values()) < 2:
+                assert told.startswith("No over ")
+            else:
+                assert {int(n) for n in re.findall(r"over (\d+)", told)} == {
+                    n for n, w in fell.items() if w == max(fell.values())
+                }
+                assert f" {max(fell.values())} wickets" in told
             recent = [s.full[n] for n in sorted(s.full)[-5:]]
             if s is sides[-1] and recent:
                 scored, lost = (sum(b[k] for o in recent for b in o) for k in ("runs", "isWicket"))
