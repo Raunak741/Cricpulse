@@ -26,10 +26,14 @@ export function Proof() {
 /** Runs one trial at a time, and ends it when the page is left. */
 function useTrial<T>(run: (tell: (state: T) => void, signal: AbortSignal) => Promise<T>) {
   const [state, setState] = useState<T | null>(null);
-  const [busy, setBusy] = useState(false);
+  // The page can be seen before its scripts are there. Until then a click would be lost, so the button has to wait.
+  const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const ending = useRef<AbortController | null>(null);
-  useEffect(() => () => ending.current?.abort(), []);
+  useEffect(() => {
+    setBusy(false);
+    return () => ending.current?.abort();
+  }, []);
   const start = async () => {
     const { signal } = (ending.current = new AbortController());
     const tell = (s: T) => {

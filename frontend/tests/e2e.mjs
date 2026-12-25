@@ -262,6 +262,17 @@ async function proof() {
   await p.setViewportSize({ width: 320, height: 700 });
   const why = await tooWide(p);
   note(!why, `the test page fits a screen of 320 pixels ${why ?? ""}`);
+
+  // On a slow phone the page can be seen long before its scripts have arrived.
+  const early = await (await context({ ...phone, serviceWorkers: "block" })).newPage();
+  await early.route("**/_next/static/**/*.js", async (r) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    await r.continue();
+  });
+  await early.goto(U + "/proof", { waitUntil: "commit" });
+  await early.getByRole("button", { name: /Try to cheat/ }).click();
+  await early.getByText(/for the over that is being bowled: refused/).waitFor({ timeout: 20_000 });
+  note(true, "whoever is quicker than the page's scripts loses no click");
 }
 
 async function questions() {
