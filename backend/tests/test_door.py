@@ -64,3 +64,35 @@ def test_a_ball_that_hangs_does_not_lock_everybody_out():
         return waited
 
     assert 0.09 < asyncio.run(go()) < 0.5
+
+
+def test_no_password_is_hashed_while_a_ball_is_on_its_way(monkeypatch):
+    """50 people sign up at once. Each hash is pure work for the processor, and a weak server has none to spare for a ball."""
+    from app import security
+
+    order = []
+
+    def hash_it(password):
+        time.sleep(0.01)
+        order.append(password)
+        return password
+
+    async def go():
+        door = Door()
+        monkeypatch.setattr(security, "door", door)
+        monkeypatch.setattr(security, "_turn", asyncio.Lock())
+        monkeypatch.setattr(security, "_hasher", type("H", (), {"hash": staticmethod(hash_it)})())
+        people = [asyncio.create_task(security.hash_password(str(n))) for n in range(6)]
+        await asyncio.sleep(0.025)
+        with door.ball():
+            began = len(order)
+            await asyncio.sleep(0.1)
+            order.append("ball")
+        await asyncio.gather(*people)
+        return began
+
+    began = asyncio.run(go())
+    assert order.index("ball") <= began + 1, "at most the one that was at it already"
+    assert [x for x in order if x != "ball"] == [str(n) for n in range(6)], (
+        "and all of them in the end, first come first served"
+    )

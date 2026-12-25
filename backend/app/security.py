@@ -7,8 +7,9 @@ import re
 import sys
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Annotated
+from typing import Annotated, Any
 
 import jwt
 from argon2 import PasswordHasher
@@ -17,6 +18,7 @@ from fastapi import Depends, HTTPException, Request
 
 from .config import settings
 from .db import Session, User
+from .door import door
 
 EMAIL = re.compile(r"[^@\s\x00-\x20\x7f]{1,64}@[^@\s.\x00-\x20\x7f]+(\.[^@\s.\x00-\x20\x7f]+)+")
 # Of the settings for Argon2id that OWASP calls equally strong, the one with the least memory. It is also the fastest, by
@@ -26,9 +28,7 @@ _DUMMY = _hasher.hash("no such account")
 
 
 def _step_back() -> None:
-    """Hashing is pure CPU, by design. On a small server a rush of sign-ups would hold up the balls, so it is done
-    one at a time (two at once are no faster on one processor) and at low priority. (Linux sets that per thread;
-    elsewhere this does nothing.)"""
+    """Linux sets the priority per thread. Elsewhere this does nothing."""
     if sys.platform == "linux":
         with contextlib.suppress(OSError):
             os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 15)
@@ -37,8 +37,19 @@ def _step_back() -> None:
 _hashing = ThreadPoolExecutor(1, thread_name_prefix="hash", initializer=_step_back)
 
 
+_turn = asyncio.Lock()
+
+
+async def _slowly(work: Callable[..., Any], *args: Any) -> Any:
+    """Hashing is pure CPU, by design. On a small server a rush of sign-ups would hold up the balls, so it is done one at
+    a time (two at once are no faster on one processor), at low priority, and none begins while a ball is on its way."""
+    async with _turn:
+        await door.after_the_ball()
+        return await asyncio.get_running_loop().run_in_executor(_hashing, work, *args)
+
+
 async def hash_password(password: str) -> str:
-    return await asyncio.get_running_loop().run_in_executor(_hashing, _hasher.hash, password)
+    return await _slowly(_hasher.hash, password)
 
 
 async def check_password(hashed: str | None, password: str) -> bool:
@@ -50,7 +61,7 @@ async def check_password(hashed: str | None, password: str) -> bool:
         except (VerifyMismatchError, InvalidHashError):
             return False
 
-    return await asyncio.get_running_loop().run_in_executor(_hashing, check)
+    return await _slowly(check)
 
 
 def make_token(user: User) -> str:

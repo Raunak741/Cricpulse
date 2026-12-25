@@ -31,13 +31,17 @@ class Door:
             if not self.balls:
                 self.clear.set()
 
+    async def after_the_ball(self) -> None:
+        """Returns when no ball is on its way."""
+        if not self.clear.is_set():
+            try:
+                await asyncio.wait_for(self.clear.wait(), self.PATIENCE)
+            except TimeoutError:
+                self.clear.set()  # once for everybody in line, not half a second for each
+
     async def enter(self) -> None:
         async with self.turn:
-            if not self.clear.is_set():
-                try:
-                    await asyncio.wait_for(self.clear.wait(), self.PATIENCE)
-                except TimeoutError:
-                    self.clear.set()  # once for everybody in line, not half a second for each
+            await self.after_the_ball()
             await asyncio.sleep(0)  # whatever is ready, such as a ball whose time has come, has its turn now
 
 
