@@ -47,9 +47,13 @@ So a replay is now built once, as finished WebSocket frames compressed in one st
 
 Render's proxy removes WebSocket compression. That is why the web app loads its history over HTTP, gzipped once for everybody, and opens its socket from the last ball of that.
 
+What the server can't change is the line at the other end. Fifty clients behind one home connection need about 11 MB if they all start from the first ball, and a ball that is bowled meanwhile arrives after all of it. So the next ball waits a moment for them, 0.45 seconds at most. There is still one at least every 3 seconds, as promised.
+
 ### When the server is busy
 
-Fifty requests that arrive together keep 0.15 of a core busy for about a second, and a ball that is due would have to wait behind them. `door.py` lets requests in one after the other, and none while a ball is on its way out. In a container of that size, with 50 people signing up, logging in and predicting at once, the slowest ball took 0.4 to 1.1 seconds without the door and 0.2 to 0.4 with it. `scripts/rush_test.py` measures this, and GitHub runs it on every push.
+Fifty requests that arrive together keep 0.15 of a core busy for about a second, and a ball that is due would have to wait behind them. So the ball goes first, in three places. `door.py` lets requests in one after the other, and none while a ball is on its way out. A request that is already inside doesn't open the database during that time (`Patient` in `db.py`), because the ball needs it five times. And no password is hashed.
+
+In a container of that size, with 50 people signing up and logging in at the same moment, the slowest ball took 0.4 to 1.1 seconds without any of this, 0.1 to 0.4 with the door, and 0.01 to 0.2 with all three, in ten runs each. `scripts/rush_test.py` measures it, and GitHub runs it on every push.
 
 ### What the browser does
 
@@ -93,11 +97,15 @@ If no model has answered after 4 seconds, rules take over. They only answer if t
 
 ### Commentary
 
-Every ball is stored together with its template line, so there is always something to read. The AI's line replaces it later, if it passes the ten checks in `commentary_checks.py`. They look at the names, who did what, the shot, where the ball went and what each number is said to be, among other things. A line that fails is asked for again, up to five tries in all. Milestones such as a fifty or a hat-trick are counted by the server and stay beside the AI's words. [docs/COMMENTARY.md](docs/COMMENTARY.md) describes the checks and how they came about.
+Every ball is stored together with its template line, so there is always something to read. The AI has to beat that line to replace it.
+
+For each ball the model gets two of our own lines that would fit, as the voice to write in, and it writes two new ones. Ten checks in `commentary_checks.py` compare them with the ball: the names, who did what, the shot, where the ball went, what each number is said to be. A line that only repeats the ball is refused as well. Then a second model has a vote. It writes nothing and only says how likely it is that a line is made up or clumsy. A ball without a good line is asked about again, up to five times in all, and if that brings nothing, our line stays. Milestones such as a fifty or a hat-trick are counted by the server and stay beside the AI's words. [docs/COMMENTARY.md](docs/COMMENTARY.md) has the details and how it came to this.
+
+Anybody can see the last lines that were refused, with the reason, at the bottom of [/proof](https://cricpulse-9md0.onrender.com/proof).
 
 Two models share the work. While somebody is looking, a quick one takes the newest balls every 10 seconds, so that most lines arrive while the ball is still at the top of the screen. It has few free calls a day. Everything else goes to a slower model with a much higher limit, 8 to 16 balls at a time. A tab in the background doesn't count as somebody looking, but it still gets every ball.
 
-Some afternoons the slower model is overloaded and refuses three calls out of four. When 24 balls are waiting, more of them go into one call, a second call runs beside the first, and a plain true line is good enough. `test_commentary_slow_day.py` plays such an afternoon in virtual time. Before this change 28% of its balls got an AI line, now it is 98%.
+Some afternoons the slower model is overloaded and refuses three calls out of four. When 24 balls are waiting, a second call runs beside the first. `test_commentary_slow_day.py` plays such an afternoon in virtual time, and more than 88% of the balls of the watched match still get an AI line.
 
 ### Innings summary
 
@@ -117,6 +125,7 @@ If no model has a verdict within 3 seconds, the message goes out. It is then jud
 | Questions | `gemini-3.5-flash-lite` | Groq, other Gemini models, OpenRouter, the rules |
 | Commentary on the newest balls, while somebody is looking | `gemini-3.1-flash-lite` | Groq, `gemini-3.5-flash-lite`, OpenRouter |
 | The rest of the commentary | `gemma-4-26b-a4b-it` | The template line, which is there all along |
+| A vote on every line of commentary | `gemini-decision-2` | `gemini-decision-1`, or the checks alone |
 | Innings summary | `gemini-3.8-flash` | Groq, other Gemini models, OpenRouter, the rules |
 
 The free limits decide most of this. Commentary needs by far the most calls and nobody waits for them, so the bulk goes to Gemma 4, which has the highest limit. Chat needs a verdict and no text, which suits a decision model: it answers four yes/no questions with probabilities. Innings summaries are few, so the bigger Flash models can write them within their 20 free requests a day.
@@ -153,7 +162,7 @@ The page says how old the scores are, and after 45 minutes without an update it 
 - The app sends no email, so a forgotten password is replaced with a recovery code that the fan made earlier. It is stored as a hash and works once.
 - Changing or deleting an account asks for the password again, in case a phone was left on a table.
 - Wrong passwords are limited per account and address, and per account from anywhere. The address is the one that our own proxy saw, because a visitor can write anything into the rest of `X-Forwarded-For`.
-- Requests over 32 KB and socket messages over 16 KB are refused, and sockets that send too much are closed.
+- Requests over 32 KB and socket messages over 16 KB are refused, and sockets that send too much are closed. One address can hold 1,500 sockets at most.
 - Pages may only run the scripts that were built, which the content security policy lists by hash. Push subscriptions are accepted only for real push services, so nobody can make the server call other addresses.
 
 ## Stored data
@@ -175,8 +184,8 @@ When a server starts, `migrations.py` compares the database with the models and 
 ## Known limits
 
 - Balls are kept for the last four matches, which is 30 to 40 minutes of `demo`. A fan who was away longer starts at the current match. Results and predictions stay.
-- On the free server a ball can be late when many people join from the first ball at the same moment. With 50 of them, one of 13 runs had a ball after 1.03 seconds.
-- The commentary checks only stop mistakes that somebody has thought of. In the last 225 live lines that were read through, none was clearly false, 4 were debatable and about 14 clumsy. A few hours earlier it was 9 false ones in 300.
+- A ball can be late when many clients behind one connection load a whole match at the same moment. With 50 of them on a home line, 5 of 13 runs had a ball after 1.0 to 2.2 seconds. From a data centre none had.
+- The commentary checks only stop mistakes that somebody has thought of, and the second model doesn't see all the others. In the last 343 live lines that were read through, 4 were false and about 14 clumsy.
 - When the free AI models are overloaded, an AI line can take up to a minute instead of about 10 seconds, and a few balls keep their template line.
 - No email is sent, so nobody proves that an address is theirs. Without a recovery code, a forgotten password can't be replaced.
 - Guests can make new accounts to get around the chat limit. Creating accounts is limited per address as well.

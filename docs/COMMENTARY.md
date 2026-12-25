@@ -1,14 +1,15 @@
 # The commentary engine
 
-Every ball gets a line written on the server from a bank of templates, before the ball is saved and sent. It needs no network, costs nothing and cannot fail because Google is busy. The AI then replaces that line in the background.
+Every ball gets a line written on the server from a bank of templates, before the ball is saved and sent. It needs no network, costs nothing and cannot fail because Google is busy. In the background the AI then tries to write a better one, and replaces ours only if it does.
 
 ```mermaid
 flowchart TD
   ball[Ball and the innings so far] --> engine[CommentaryEngine<br/>what happened, what it means]
   bank[(commentary_templates.json)] --> engine
   engine -->|saved and sent with the ball| fan[Every fan]
-  engine -->|in the background| ai[AI writes a livelier line]
-  ai -->|checked, milestone kept| fan
+  engine -->|in the background, with two of our lines as the voice| ai[AI writes two]
+  ai --> checks[Ten checks, and a second AI]
+  checks -->|the first good one, milestone kept| fan
 ```
 
 ## What changed from the first brief
@@ -40,35 +41,45 @@ The brief asked for a template engine that replaces the AI. Where it disagreed w
 
 When the AI's line arrives it replaces what happened and **keeps the milestone**. The AI is not allowed to claim fifties or hat-tricks itself, because it only sees one ball; the engine counts them.
 
-## What the AI is told, and what is checked
+## How the AI's line is made (`services/commentary.py`)
 
-On 23 December 2026 a second model joined, and for a few hours about a quarter of the AI's lines were wrong or unreadable. Of 260 random lines, all of them read, 27 were false and about 40 were notes instead of sentences. Two causes:
+A ball keeps our own line until the AI writes a better one.
 
-* **What it was told.** "Gill to Nash, 1 run" and a score without a name. The new model took Gill, the bowler, for the batter: "Gill nudges a single". Now `told` names the bowler and the batter as such. It also gives each ball only a fact or two, in turn, because a model that hears the score every time does little more than read it out.
-* **What was checked.** Whether a name belongs to the ball, but not whether that player could have done it. Now `commentary_checks.py` asks ten questions of every line, and says in plain words what is wrong:
+**What the AI gets.** For each ball: who bowled, who batted, what happened, and two of our own lines that would fit this ball, as the voice to write in. A figure comes along only at a turning point, such as a wicket, an expensive over or the last 30 balls of a chase, because a model that always hears the score does little more than read it out. It also hears the words of the last twelve lines, so that it finds others. It writes two lines for each ball.
 
-| Check | Refuses, for example |
+**What happens to them.** They are taken in turn, and the first one that gets through all of this is shown:
+
+1. It has no word that would be rude about a player.
+2. The ten checks below find nothing false in it.
+3. It says something: at least two words that are neither in the description of the ball nor said about every other ball, no figure that nobody gave it, and no scoreboard that keeps ticking (`bland`).
+4. It is not one of our two lines with a word changed (`copied`).
+5. None of its phrases was used in the last twelve balls (`_worn`). Facts are no phrases: "35 needed from 20" may be said as often as it is true.
+6. A second model doesn't object (`commentary_judge.py`). It writes nothing. It only says how likely it is that a line is made up or clumsy, and from 70% or 60% on the line is not shown. If it doesn't answer within 3 seconds, the checks have the last word.
+
+If neither line gets through, the ball is asked about again, up to five times in all, each time with two other lines as the voice. If that brings nothing, ours stays for good.
+
+| Check (`commentary_checks.py`) | Refuses, for example |
 |---|---|
 | `strangers` | names from outside the ball, records, crowds, other days |
-| `sentence` | "Nash still 15 from 14; 86/5", and "No run, India need 56 from 29 balls", which the fan has just read |
+| `sentence` | "Nash still 15 from 14; 86/5", and "A quick single dabs it to third man" |
 | `players` | "Gill's single brings Nash to 20" when Gill bowled |
 | `shots` | a drive that was a cut, "lovely shot" for an edge, a four that was none |
 | `places` | "works it to fine leg" for a ball that went to midwicket |
-| `claims` | "comes back for two" after a single, "finds the fence" for two runs, "a free hit" after a dot, "the required rate drops" when it rose, "cruising" at a win chance of 40% |
-| `standing` | "stays on 20" after a run, "keeps the scoreboard ticking" after a dot |
+| `claims` | "comes back for two" after a single, "hits it hard" for a ball that was defended, "gives him width" for a flick, "the required rate drops" when it rose, "cruising" at a win chance of 40%. A table in `commentary_claims.py`: the words, the test of the ball, the reason |
+| `standing` | "stays on 20" after a run, "keeps the strike" after a single |
 | `moment` | a chase in the first innings, the end of an over or innings that goes on, a side that is "reeling" at 177/5 |
 | `wickets` | a wicket that did not fall, or fell in another way |
-| `numbers` | "9 needed" when 9 is what the over went for |
+| `numbers` | "9 needed" when 9 is what the over went for, and "the target is 39" when 39 is what is left |
 
-After that went live, 70 new lines had 2 false ones ("the debutant", "a dead ball") and 5 that only read out the score. The checks had also refused good lines, such as "Reddy's yorker is dug out", for the word "out". Both are fixed.
+The last lines that were refused are at the bottom of [/proof](https://cricpulse-9md0.onrender.com/proof), with the reasons.
 
-The next 70 again had 2 false ones: a ball to midwicket was said to have gone to fine leg. Nobody had thought of asking where the ball went, so `places` does now. And they were true but all alike: every eighth line said "finds the gap". A model does not remember what it wrote ten seconds ago. So it is told the words of the last twelve lines, and a line that uses one of their phrases again is sent back (`phrases`, and `_worn` in `commentary.py`). Facts are no phrases: "35 needed from 20" may be said as often as it is true.
+### How it came to this
 
-Then 300 lines, all of them read: about 9 false ones, 3 in 100, and again of kinds nobody had thought of, such as "a brace of runs" for a single. Reading only finds the mistakes that were made already. So the next step went the other way: 157 false lines, written to get past the checks, for fifteen kinds of ball. 87 got through. Now `commentary_claims.py` holds a table with one row for each kind of claim: the words, the test of the ball, and the reason for the log. None of the 157, and of the 7 added since, gets through any more, and of the 300 real lines it refuses the 20 that are wrong or garbled, and no good one. The same was done for the headline of an innings: 60 false ones, 10 of which got through before.
+* **23 December 2026.** A second model joined, and for a few hours a quarter of the AI's lines were wrong or unreadable. It read "Gill to Nash, 1 run" and took Gill, the bowler, for the batter. Since then the model is told who is who, and the ten checks exist. Reading live lines found the mistakes that had been made already. Writing 157 false ones to get past the checks found more: 87 got through at first.
+* **25 December, morning.** Hardly any line was false by the checks, but the feed was dull. 65% of the AI's lines read out a figure and 75% said nothing that the ball itself didn't, by the measure used now. They replaced better lines of ours, on purpose: "a dull AI line is still an AI line". And of 230 lines read with fresh eyes, about 1 in 12 was false or garbled in a way no check knew.
+* **25 December, afternoon.** The model hears two of our lines for every ball, and has to beat them. Nearly every ball still gets an AI line at the first or second try. Of 343 lines that were read since then, 4 were false and about 14 clumsy. The four, such as "a tricky one that nipped away late", became rules.
 
-The 79 lines after that: 1 false ("stuck on 0", he had 7), 2 debatable, 1 with broken grammar. And the 120 after those: none clearly false, 2 debatable, about 7 clumsy, on a free server with free models. All of them are tests now. Some will still be wrong, because a table only knows the claims somebody has thought of.
-
-The lines in `backend/tests/commentary_lines.jsonl` are real, 486 of them, each marked good, false or broken, and every one is a test. All 814 templates pass the same checks. `python scripts/commentary_check.py https://your-app` does the same for a running app and prints lines to read, because checks only find the mistakes that somebody has thought of.
+The real lines among the tests, 506 of them, are in `backend/tests/commentary_lines.jsonl`, each marked good, false or broken. Another 253 false ones are made up. All 814 templates pass the same checks. `python scripts/commentary_check.py https://your-app` runs the checks on a running app and prints lines to read, because checks only find the mistakes that somebody has thought of.
 
 ## Plugging it in (`services/live.py`, `Runner._bowl`)
 

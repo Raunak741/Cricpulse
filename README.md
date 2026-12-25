@@ -25,10 +25,11 @@ Open the live site and press **Join**. A name is enough to predict and chat. If 
 
 A few things worth trying:
 
-- Turn your network off for half a minute while you watch, then on again. Every ball you missed arrives in order before the live ones.
+- **[Put the site to the test](https://cricpulse-9md0.onrender.com/proof).** One button cuts your connection for 15 seconds, one sends in 50 fans at once, one tries to cheat with a prediction. The page measures what happens and shows it. It also lists what the AI wanted to say and was not allowed to.
+- Or do it by hand: turn your network off for half a minute while you watch, then on again. Every ball you missed arrives in order before the live ones.
 - Ask the match about somebody who isn't playing, Kohli for example. The AI can only choose from sentences that the server has worked out from the balls, so it has to refuse.
 - Predict an over. A model predicts it too, and shows its pick after yours. Its odds come from thousands of simulated matches.
-- Read the commentary. Lines with a star are the AI's. Each one had to pass ten checks against its ball first ([how that works](docs/COMMENTARY.md)).
+- Read the commentary. Lines with a star are the AI's. Each one had to pass ten checks against its ball, and a second AI had no objection ([how that works](docs/COMMENTARY.md)).
 
 **Grading this?** [docs/SPEC.md](docs/SPEC.md#the-assignment-point-by-point) goes through the assignment point by point, with where to see each one and which test covers it.
 
@@ -70,24 +71,26 @@ sh backend/run_tests.sh                                           # the server
 BASE_URL=https://your-app pytest backend/tests/test_contract.py   # the assignment's contract, against a deployed app
 ```
 
-GitHub runs all of these on every push ([latest runs](https://github.com/Raunak741/Cricpulse/actions)), the server tests once on SQLite and once on Postgres with Redis. They cover 95% of the server's code, and the run fails below 90%.
+GitHub runs all of these on every push ([latest runs](https://github.com/Raunak741/Cricpulse/actions)), after a type check and a linter for both languages. The server tests run once on SQLite and once on Postgres with Redis. They cover 96% of the server's code, and the run fails below 90%.
 
 `scripts/` has tools for a server that is already running. `load_test.py` times every ball to every client, `rush_test.py` lets 50 people do everything at the same moment, `cluster_check.py` stops one of two servers, and `ai_check.py` and `commentary_check.py` try the live AI. How to call each one is written at the top of the file.
 
 ### How fast a ball arrives
 
-The assignment allows one second. These are the milliseconds from bowling a ball to a client having it, measured with `load_test.py` on 23 December 2026. A fifth of the clients drop out for 6 seconds in each run, and nobody ever had a gap, a repeat or a ball out of order.
+The assignment allows one second. These are the milliseconds from bowling a ball to a client having it, measured with `load_test.py`, the live site on 25 December 2026. A fifth of the clients drop out for 6 seconds in each run, and nobody ever had a gap, a repeat or a ball out of order.
 
 | Clients | Where | Median | 99% within | Slowest |
 |---|---|---|---|---|
-| 50 | Live site (Render free, 0.15 CPU) | 40 | 230 | 329 |
-| 50, all joining from the first ball at the same moment | Live site, 13 runs | 40 | 508 | 1,031 |
-| 200 | Live site | 87 | 335 | 402 |
+| 50 | Live site (Render free, 0.15 CPU), from a home connection | 38 | 56 | 362 |
+| 50 | Live site, from a data centre on another continent | 97 | 123 | 124 |
+| 200 | Live site, from a home connection | 64 | 329 | 458 |
 | 500 | A laptop | 35 | 58 | 59 |
 | 1,000 | A laptop | 73 | 211 | 212 |
 | 2,000 | Two servers with Postgres and Redis, on GitHub at every push | 75 | 275 | 284 |
 
-The rows for the live site show the worst of at least four runs. The second one is the weak spot: 50 people who join from the first ball at the same moment need several megabytes at once, and a ball bowled in that second waits behind them. The slowest ball took less than 0.33 s in ten of the 13 runs, up to 0.65 s in two, and 1.03 s in one.
+The rows for the live site show the worst of several runs.
+
+**The hard case** is 50 clients that all start from the first ball at the same moment. At the end of a match that is about 11 MB of old balls, and a ball that is bowled meanwhile arrives behind them. From a data centre, all of 13 such runs stayed under a second (slowest 816 ms). From one home connection of about 50 Mbit/s, 5 of 13 did not: the slowest ball took 1.0 to 2.2 seconds. The connection is full then, whatever the server does. A load test can leave the old balls out: `since=<the last seq>`, or no `since` at all, starts with the live ones.
 
 ## API
 
@@ -96,6 +99,7 @@ Requests that need a login send `Authorization: Bearer <token>`. Errors look lik
 | Endpoint | Notes |
 |---|---|
 | `GET /api/health` | `{ "status": "ok" }` |
+| `GET /api/status` | What the server says about itself: fans, which AI models answered or failed, and the last lines that the checks refused |
 | `POST /api/auth/signup`, `/login` | `{ token, user }` |
 | `POST /api/auth/guest` | `{ name }` makes a fan account without email. Signing up later with the guest's token keeps the points |
 | `POST /api/auth/password`, `/sign-out-everywhere`, `/recovery-code`, `/recover`, `/delete-account` | Looking after an account |
@@ -126,7 +130,7 @@ In Ask the match the AI never writes the answer. The server turns the stored bal
 
 A true number can still belong to the wrong player. So the server compares every name in the question with the two squads, and refuses if one of them isn't playing.
 
-Commentary is free text, so there every line has to pass ten checks: who did what, where the ball went, what each number stands for and so on. Until one passes, the ball keeps the template line it was sent with.
+Commentary is free text, so there every line has to pass ten checks: who did what, where the ball went, what each number stands for and so on. After that a second AI, which writes nothing itself, says how likely it is that the line is made up. Until one gets through, the ball keeps the template line it was sent with. The lines that were refused are on [the page for testing](https://cricpulse-9md0.onrender.com/proof), with the reasons.
 
 See [AI](ARCHITECTURE.md#ai) for the details.
 
