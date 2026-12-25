@@ -28,6 +28,7 @@ from ..text import clean
 from . import facts as F
 from .commentary_checks import bland, copied, fault, headline_fault, how_close, phrases, plain, without_memory, wording
 from .commentary_engine import engine
+from .commentary_judge import doubts
 from .llm import Endpoint, llm
 from .presence import watched
 
@@ -285,6 +286,7 @@ class Commentator:
     ) -> dict[int, dict[str, Any]]:
         """The lines that may be shown, by seq, and a word in the log about the others."""
         rows: dict[int, dict[str, Any]] = {}
+        shown: dict[str, tuple[Ball, str]] = {}
         verdicts: Counter[str] = Counter()
         heard = {x["seq"]: x for x in asked}
         for row in lines:
@@ -298,6 +300,7 @@ class Commentator:
                 verdict = self._verdict(line, balls[seq], heard[seq])
                 verdicts[verdict] += 1
                 if verdict == "kept":
+                    shown[f"b{seq}"] = balls[seq], line
                     line = engine.with_milestone(line, balls[seq], self.runner.state.balls)
                     rows[seq] = {"seq": seq, "text": line, "source": "ai"}
                     break
@@ -307,6 +310,9 @@ class Commentator:
             writer,
             ", ".join(f"{n} {what}" for what, n in sorted(verdicts.items())) or "none usable",
         )
+        for key, p in (await doubts(shown)).items():  # for now only to see how good it is
+            ball, line = shown[key]
+            log.info("judge %.2f %.2f: %s | %s", p["invented"], p["broken"], ball["text"].partition(", ")[2], line)
         return rows
 
     def _verdict(self, line: str, ball: Ball, heard: dict[str, Any]) -> str:

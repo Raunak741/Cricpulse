@@ -205,6 +205,51 @@ CLAIMS: tuple[tuple[re.Pattern[str], Test, str], ...] = (
         "nobody said anything of the kind",
     ),
     (_any("chaos", "disarray"), lambda b: b["isWicket"], "nobody said anything of the kind"),
+    # what the freer voice of 25 December made up
+    (
+        _any(
+            "(?:hits?|hitting|goes|strikes?|struck) (?:(?:it|that|this|one) )?(?:very |really |so |too )?hard",
+            r"(?:raw|sheer|brute|pure|real|full) power",
+            "powerful(?:ly)?",
+            "(?:brute|full) force",
+        ),
+        lambda b: not _says("defended|blocked|pushed|dabbed|tucked|nudged|glanced|guided|worked|dug|beaten|edged")(b),
+        "a soft shot was played",
+    ),
+    (
+        _any(
+            "(?:the|some|any|more|enough|that) (?:width|room)", "width", "outside off", "wide of off", "off.stump line"
+        ),
+        _says("cut|cover|point|third man|off stump|wide"),
+        "that ball was not on the off side",
+    ),
+    (
+        _any(
+            "(?:too|a bit|a little|slightly) straight",
+            "(?:on|at|into|onto) (?:the|his) (?:pads|legs|hip)",
+            "leg.stump line",
+        ),
+        _says("fine leg|square leg|midwicket|leg bye|long-on|cow corner"),
+        "that ball was not on the leg side",
+    ),
+    (_any("safe (?:pair of )?hands"), _says(r"\bc (?:&|\w)"), "nobody took a catch"),
+    (
+        _any(
+            "new bowler",
+            "change of (?:bowling|bowler)",
+            "bowling change",
+            "(?:back )?into the attack",
+            "fans",
+            "supporters",
+            "the dug.?out",
+            "dressing room",
+            "coach(?:es)?",
+            "hit(?:s|ting)? the (?:pitch|deck)",
+            r"(?:walks|walking|moves|moving|shuffles|shuffling|steps|stepping) (?:across|around|outside|away)",
+        ),
+        _never,
+        "nobody said anything of the kind",
+    ),
     # how the bowler did
     (
         _any(

@@ -644,6 +644,10 @@ def sentence(line: str, b: Ball) -> str:
         return "it does not end"
     if re.search(r"\b(?:while|as|and|but) who\b", line, re.I):  # "continues to toil while who remains on 0"
         return "that is no sentence"
+    if re.search(
+        rf"\bafter (?:{'|'.join(t.name for t in TEAMS.values())}) (?:won|win)\b", line
+    ):  # "keeps the board moving after India won"
+        return "that is the wrong way round"
     if re.search(r"\bno-run\b|\bball beaten\b|\b(?:cutt|driv|push|defend|block|pull)ing no runs?\b", line, re.I):
         return "notes"
     t = in_roles(line, b)

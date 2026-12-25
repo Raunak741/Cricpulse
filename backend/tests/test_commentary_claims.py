@@ -73,6 +73,9 @@ FALSE = {
         Nash slashes hard and gets one.
         Nash strikes early to leave Australia on course.
         A lovely drive from Nash, and the over cost 9 runs in total.
+        Safe hands, quick turn, and a run added.
+        Too straight from Gill, and Nash says thank you.
+        Australia are smiling after India won.
     """,
     "dot": """
         Nash defends well to bring Australia to 143/7.
@@ -100,6 +103,12 @@ FALSE = {
         A boundary would have been nice, and Nash got one.
         Gill leaks another run.
         A single to cover.
+        Nash hits it hard, but straight to cover.
+        Raw power from Nash, and no run.
+        Solid from Nash to greet the new bowler.
+        The fans can breathe out.
+        Good commitment from Gill to hit the pitch hard.
+        Nash gets some power on it, but there is no run to his name.
     """,
     "two": """
         Excellent timing to find the fence through midwicket.
@@ -111,6 +120,8 @@ FALSE = {
         Nash clips it into the stands.
         Only one run there for Nash.
         Nash gets a run for that clip.
+        Gill provides the width, and Nash cashes in.
+        Room outside off, and Nash uses it.
     """,
     "three": """
         Nash gets a couple past point.
@@ -132,6 +143,8 @@ FALSE = {
         Good over so far from Gill, and a good ball too.
         Nash blocks it past point.
         No run there.
+        Too straight, and Nash punishes it.
+        Onto the pads, and away it goes.
     """,
     "edge": """
         Nash cracks it away through the point region for a boundary.
@@ -166,6 +179,8 @@ FALSE = {
         Nash adds one.
         Gill finds his line.
         A wide from Gill to keep the pressure on.
+        Nash is walking around the crease now.
+        Gill gives away a leg bye.
     """,
     "bye": """
         Nash nudges it for one.
@@ -175,6 +190,7 @@ FALSE = {
         A single for Nash.
         Nash works it away.
         Nash gets a run.
+        A leg bye, and the score moves.
     """,
     "legbye": """
         Nash flicks it for one.
@@ -228,6 +244,7 @@ FALSE = {
         Nash falls for 31.
         Stumped by Iyer.
         Nash is trapped in front.
+        The coach will not like that.
     """,
 }
 TRUE = [
@@ -258,6 +275,11 @@ TRUE = [
     ("one", "53 needed from 26, and singles will not do."),
     ("two", "Two more for Nash, and Gill needs a plan."),
     ("one", "The pressure is still on, with 53 needed from 26."),
+    ("four", "Gill gives him width, and Nash cashes in."),
+    ("four", "Real power from Nash, and point can only wave."),
+    ("two", "Too straight, and Nash helps himself to two."),
+    ("caught", "Safe hands from Iyer, and Nash has to go."),
+    ("legbye", "A leg bye, and nobody complains."),
 ]
 
 

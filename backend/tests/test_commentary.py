@@ -453,3 +453,30 @@ def test_the_innings_card_goes_out_at_once_and_the_ai_version_replaces_it(databa
         "headline"
     ] == "A chase to remember for both sides"
     assert asked == ["gemma"] * 3, "the best writers are used up, so the one for commentary is asked"
+
+
+@pytest.mark.parametrize("answers", ["all", "one is missing", "none"])
+def test_the_judge_is_asked_about_every_line_and_may_be_silent(monkeypatch, answers):
+    from app.services import commentary_judge
+
+    llm, seen = LLM(), {}
+    llm.fast = [Endpoint("gemini", "k", "gemini-decision-2"), Endpoint("gemini", "k", "small-lite")]
+
+    async def handler(req):
+        body = json.loads(req.content)
+        seen.update(body["questions"])
+        got = {k: {"noul": 0.9 if k == "b2-invented" else 0.1} for k in body["questions"]}
+        if answers == "one is missing":
+            del got["b1-broken"]
+        return httpx.Response(200, json={"answers": got}) if answers != "none" else httpx.Response(503)
+
+    llm.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(commentary_judge, "llm", llm)
+    st = MatchState(FIXTURES[0])
+    _, b = st.play(next_delivery(st, random.Random(1)), at=0)
+    out = asyncio.run(commentary_judge.doubts({"b1": (b, "Here we go."), "b2": (b, "Gill hits it over the moon.")}))
+    assert len(seen) == 4 and all(b["batter"] in q["instructions"] for q in seen.values())
+    second = {"b2": {"invented": 0.9, "broken": 0.1}}
+    assert (
+        out == {"all": {"b1": {"invented": 0.1, "broken": 0.1}} | second, "one is missing": second, "none": {}}[answers]
+    )
