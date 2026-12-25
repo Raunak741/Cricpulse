@@ -53,7 +53,9 @@ What the server can't change is the line at the other end. Fifty clients behind 
 
 Fifty requests that arrive together keep 0.15 of a core busy for about a second, and a ball that is due would have to wait behind them. So the ball goes first, in three places. `door.py` lets requests in one after the other, and none while a ball is on its way out. A request that is already inside doesn't open the database during that time (`Patient` in `db.py`), because the ball needs it five times. And no password is hashed.
 
-In a container of that size, with 50 people signing up and logging in at the same moment, the slowest ball took 0.4 to 1.1 seconds without any of this, 0.1 to 0.4 with the door, and 0.01 to 0.2 with all three, in ten runs each. `scripts/rush_test.py` measures it, and GitHub runs it on every push.
+In a container of that size, with 50 people signing up and logging in at the same moment, the slowest ball took 0.4 to 1.1 seconds without any of this, 0.1 to 0.4 with the door, and 0.1 to 0.2 with all three.
+
+One rare pause was left. About once a minute in such a rush, Python's garbage collector looked through all 143,000 objects of the server and stopped everything for 0.3 to 0.7 seconds. A ball that was on its way just then took up to a second. These objects are there from the start and stay for good, so `gc.freeze()` leaves them out. In 24 runs since then the slowest ball took 0.21 seconds. `scripts/rush_test.py` measures it, and GitHub runs it on every push.
 
 ### What the browser does
 

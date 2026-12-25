@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import gc
 import gzip
 import hashlib
 import logging
@@ -77,9 +78,15 @@ async def lifespan(_: FastAPI):
     await ensure_admin()
     await push.setup()
     await bus.start(handle_event)
-    tasks = []
     for r in runners.values():
         await r.load()
+    # A full garbage collection looks at every object, and nothing else moves meanwhile. The 140,000 that exist by now stay
+    # for good, so they are left out. On 0.15 of a processor they alone stopped the match for 0.5 to 0.7 seconds, about once
+    # a minute in a rush.
+    gc.collect()
+    gc.freeze()
+    tasks = []
+    for r in runners.values():
         writer = commentary.Commentator(r)
         r.after_ball = [writer.add, commentary.summarise, push.on_ball]
         tasks += [asyncio.create_task(r.run()), asyncio.create_task(writer.run())]
@@ -98,6 +105,7 @@ async def lifespan(_: FastAPI):
         real_scores.state,
     )
     yield
+    gc.unfreeze()
     for t in tasks:
         t.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
