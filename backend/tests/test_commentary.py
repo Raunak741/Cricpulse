@@ -92,11 +92,16 @@ def desk(monkeypatch):
     return type("Desk", (), {"run": staticmethod(run), "stored": stored, "asked": asked, "llm": llm})
 
 
+FINE = "{bowler} likes the look of that, and {batter} has some thinking to do."
+
+
 def fine(_, __, balls):
-    return [
-        {"seq": b["seq"], "text": f"{b['bowler']} likes the look of that, and {b['batter']} has some thinking to do."}
-        for b in balls
-    ]
+    return [{"seq": b["seq"], "a": FINE.format(**b), "b": "The plan is clear to everybody now."} for b in balls]
+
+
+def both(line, second="Kohli would be proud."):
+    """A model that writes these two lines for every ball."""
+    return lambda n, model, balls: [{"seq": b["seq"], "a": line.format(**b), "b": second.format(**b)} for b in balls]
 
 
 def test_an_audience_gets_its_lines_while_the_balls_are_fresh(desk):
@@ -113,7 +118,9 @@ def test_an_audience_gets_its_lines_while_the_balls_are_fresh(desk):
 def test_the_slow_model_does_what_the_checks_refused_from_the_quick_one(desk):
     seqs = desk.run(
         lambda n, model, balls: [
-            r if model == "gemma" or r["seq"] % 3 else r | {"text": "Kohli would be proud."}
+            r
+            if model == "gemma" or r["seq"] % 3
+            else r | {"a": "Kohli would be proud.", "b": "Kohli smashes it 110 metres!"}
             for r in fine(n, model, balls)
         ]
     )
@@ -150,37 +157,70 @@ def test_half_the_calls_fail_and_still_no_ball_goes_without(desk):
     assert covered > 0.97, f"{covered:.0%}"
 
 
-def test_on_a_bad_afternoon_a_plain_ai_line_is_better_than_none(desk):
-    """23 December, 3 pm: Google's big free model answered 17 of 68 calls, and of 16 lines 3 were false and 5 dull.
-    Lines were still sent back for being dull, so 4 of 10 balls never got one."""
+def test_on_a_bad_afternoon_most_balls_still_get_a_good_ai_line(desk):
+    """23 December, 3 pm: Google's big free model answered 17 of 68 calls, and of 16 lines 3 were false and 5 dull."""
     rng = random.Random(4)
     desk.llm.loan = []
+
+    def line(b):
+        luck = rng.random()
+        return (
+            "Kohli smashes it 110 metres!"
+            if luck < 0.2
+            else f"That ball goes from {b['bowler']} to {b['batter']}."
+            if luck < 0.5
+            else FINE.format(**b)
+        )
 
     def reply(n, _, balls):
         if rng.random() < 0.75:
             return httpx.Response(503)
-        lines = {r["seq"]: r["text"] for r in fine(n, _, balls)}
-        for b in balls:
-            luck = rng.random()
-            if luck < 0.2:
-                lines[b["seq"]] = "Kohli smashes it 110 metres!"
-            elif luck < 0.5:
-                lines[b["seq"]] = f"That ball goes from {b['bowler']} to {b['batter']}."
-        return [{"seq": s, "text": x} for s, x in lines.items()]
+        return [{"seq": b["seq"], "a": line(b), "b": line(b)} for b in balls]
 
     seqs = desk.run(reply)
     covered = sum(s in desk.stored for s in seqs[:-20]) / len(seqs[:-20])
     print(f"covered {covered:.0%} with {len(desk.asked)} calls")
-    assert covered > 0.9, f"{covered:.0%}"
+    assert covered > 0.85, f"{covered:.0%}"
 
 
-def test_made_up_lines_are_tried_again_and_then_left_plain(desk):
-    def liar(n, _, balls):
-        return [{"seq": b["seq"], "text": "Kohli smashes it 110 metres!"} for b in balls]
-
-    desk.run(liar)
-    assert desk.stored == {}
+@pytest.mark.parametrize(
+    "what,line",
+    [
+        ("false", "Kohli smashes it 110 metres!"),
+        ("says nothing", "That ball goes from {bowler} to {batter}."),
+        ("reads out a figure that nobody gave", "{batter} is the one to watch, and 0 is not his favourite number."),
+    ],
+)
+def test_the_ai_has_to_beat_our_own_line(desk, what, line):
+    """Before, a dull line of the AI replaced a good one of ours in the end, "because it is the AI's"."""
+    seqs = desk.run(both(line, second=line))
+    kept = [text for text in desk.stored.values() if "0 is not" not in text]
+    assert not kept and len(desk.stored) < len(seqs) / 5, "a figure may come with a ball at a turning point"
     assert sum(n for *_, n in desk.asked) < 1300, "five tries a ball, not for ever"
+
+
+def test_the_better_of_two_lines_is_taken(desk):
+    seqs = desk.run(both("Kohli would be proud.", second=FINE))
+    assert set(seqs[:-6]) <= set(desk.stored) and all("likes the look" in x for x in desk.stored.values())
+
+
+def test_the_model_hears_two_of_our_lines_for_every_ball_and_may_not_copy_them(desk):
+    """They set the tone: true for this ball, without a figure, and not the line that the fan is reading."""
+    heard = {}
+
+    def parrot(n, _, balls):
+        for b in balls:
+            heard.setdefault(b["seq"], []).append(b["like"])
+        return [{"seq": b["seq"], "a": b["like"][0], "b": b["like"][1].replace(" the ", " a ")} for b in balls]
+
+    seqs = desk.run(parrot)
+    assert desk.stored == {}, "our own words with the AI's star on them"
+    assert all(
+        len(set(pair)) == 2 and not re.search(r"\d", " ".join(pair)) for pairs in heard.values() for pair in pairs
+    )
+    assert len(heard) == len(seqs) and sum(
+        len({*pairs[0]} & {*pairs[1]}) == 0 for pairs in heard.values() if pairs[1:]
+    ) > 0.5 * len(seqs), "others at the next try"
 
 
 def test_the_log_says_who_wrote_what_and_why_a_line_was_refused(desk, caplog):
@@ -190,7 +230,7 @@ def test_the_log_says_who_wrote_what_and_why_a_line_was_refused(desk, caplog):
         lambda n, model, balls: [
             {
                 "seq": b["seq"],
-                "text": f"{b['bowler']} smashes that one away, and the crowd can relax."
+                "a": f"{b['bowler']} smashes that one away, and the crowd can relax."
                 if b["seq"] % 2
                 else f"{b['bowler']} nudges it away.",
             }
@@ -201,23 +241,10 @@ def test_the_log_says_who_wrote_what_and_why_a_line_was_refused(desk, caplog):
     assert (
         "refused, the bowler did not bat" in said
         and "refused, nobody said anything about 'crowd'" in said
-        and "refused" in said.split("lines by small-lite: ")[1].split("\n")[0]
-        and "lines by gemma: " in said
+        and "refused" in said.split("balls by small-lite: ")[1].split("\n")[0]
+        and "balls by gemma: " in said
     )
     assert desk.stored == {}
-
-
-def test_a_line_that_only_repeats_the_ball_gets_two_more_chances(desk):
-    simple = []
-
-    def dull(n, _, balls):
-        simple.extend(b["seq"] for b in balls if b.get("tone") == "simple")
-        return [{"seq": b["seq"], "text": f"That ball goes from {b['bowler']} to {b['batter']}."} for b in balls]
-
-    seqs = desk.run(dull)
-    assert sum(n for *_, n in desk.asked) > 2 * len(seqs), "a better line is asked for, twice"
-    assert len(simple) == len(set(simple)) > 200, "then a plain one, and that is taken"
-    assert sum(s in desk.stored for s in seqs[:-20]) / len(seqs[:-20]) > 0.95, "but a dull AI line is still an AI line"
 
 
 @pytest.mark.parametrize("fresh,repeated", [(0, "most"), (12, "hardly any")])
@@ -236,7 +263,7 @@ def test_the_same_words_do_not_come_back_for_a_dozen_balls(desk, monkeypatch, fr
 
     def reply(n, _, balls):
         free = [w for w in ways if not any(w.lower() in words for words in said)]
-        return [{"seq": b["seq"], "text": f"{free[i]} for {b['bowler']}."} for i, b in enumerate(balls)]
+        return [{"seq": b["seq"], "a": f"{free[i]} for {b['bowler']}."} for i, b in enumerate(balls)]
 
     monkeypatch.setattr(commentary.llm, "ask_json", listen)
     lines = [re.match(r"What a \w+ \w+", desk.stored.get(s, "") or "-") for s in desk.run(reply)]

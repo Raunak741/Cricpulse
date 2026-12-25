@@ -588,6 +588,14 @@ class CommentaryEngine:
         """The line this ball went out with, or a new one if that was before a restart."""
         return self.said.get(ball["matchId"], {}).get(ball["seq"]) or self.generate(ball, history)
 
+    def examples(self, ball: Ball, history: list[Ball], turn: int) -> list[str]:
+        """Two other lines of ours that are true for this ball, without figures: the tone of voice for the AI. `turn` brings others."""
+        reading, own = read(ball, history), self.line_for(ball, history).text
+        fits = [t for t in self.bank[reading.event] if t.tag in reading.tags and not t.fields & NUMBERS]
+        texts = [x for x in dict.fromkeys(_render(t, reading.values) for t in fits) if x not in own]
+        random.Random(f"{ball['matchId']}:{ball['seq']}").shuffle(texts)
+        return [texts[(2 * turn + i) % len(texts)] for i in range(min(2, len(texts)))]
+
     def with_milestone(self, text: str, ball: Ball, history: list[Ball]) -> str:
         """Somebody else's words for the ball, with our milestone behind them. The same number is not said twice."""
         line = self.line_for(ball, history)

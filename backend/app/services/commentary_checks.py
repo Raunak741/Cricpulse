@@ -187,15 +187,17 @@ def _misused(low: str, b: Ball) -> str:
     ]
     if target := s["target"] or (b.get("inningsEnd") and s["runs"] + 1):
         meanings.append((r"\bchas(?:e|es|ing) (?:down )?(\d+)\b(?! (?:more|from|off|in)\b)", {(target,)}))
-        # What is left to get is not the target. "18 from 8 is the target now" explains itself.
+        # It is set when the innings begins. What is left to get is not the target.
         for p in (
-            r"(?<!from )(?<!off )\b(\d+) is the target\b(?! (?:from|off))",
-            r"\btarget (?:is|now|stands at) (?:now )?(\d+)\b(?! (?:from|off))",
+            r"\b(\d+) (?:\w+ )?(?:is|are|as|remains?|stays?|becomes?) (?:now |still )?(?:the|a|their) (?:\w+ )?target\b",
+            r"\btarget (?:(?:now|still|down|up|is|remains|stays|stands|sits|drops|falls|comes|goes|moves|reduced|cut|at|to) )*(\d+)\b",
         ):
             meanings.append((p, {(target,)}))
     if b.get("inningsEnd") and need is None:  # "India need 221 to win"
         meanings[2] = (meanings[2][0], {(s["runs"] + 1,)})
         meanings[3] = (meanings[3][0], {(s["runs"] + 1,)})
+    if m := re.search(r"\b(?:new|revised|remaining|latest) target\b", low):
+        return f"a target does not change: {m[0]!r}"
     for pattern, right in meanings:
         allowed = {tuple(map(str, r)) for r in right}
         for m in re.findall(pattern, low):
@@ -228,6 +230,7 @@ _BATS = (
     r"play(?:s|ed|ing)?|reach\w*|climb\w*|rocket\w*|muscl\w+|power\w*|push\w* (?:a|an|the|one|it|that|to|for|\d+)|works? (?:a|the|one|it|that|\d+)|punish\w*|"
     r"(?:takes?|gets?|picks? up|collects?|steals?) (?:a|an|the|one|two|three|\d+)(?: \w+)? ?(?:runs?|single|two|three|four|six|boundary)|gets? (?:off|going|moving)|"
     r"finds? (?:a|the) (?:gap|rope|boundary|fence)|sends? (?:a|an|it|that|this|one)|hits? (?:a|an|it|that|this|one|out|for|back)|makes? \d+|adds? (?:a|an|one|two|\d+)|"
+    r"(?:dug|digs?) (?:out|(?:it|that|this|one|a|the)(?: \w+)? out)|"
     r"misses?(?! (?:his|the|a) (?:line|length|mark|target|yorker))|departs?|falls?|walks? (?:back|off)|moves? (?:to|on)|has \d+|(?:(?:is|now|on|at|still) )*\d+ (?:from|off)"
 )
 _SHOT_VERBS = (
@@ -369,6 +372,7 @@ _PLACES = tuple(
         (r"\bleg.side\b|\bon-side\b|\bthe on side\b", "fine leg|square leg|midwicket|cow corner|long-on"),
         (r"\boff.?side\b", "cover|point|third man|mid-off|long-off|slip|off stump"),
         (r"\bdown the ground\b|\bback (?:over|past) (?:BOWLER|his head)", "bowler|long-on|long-off|mid-off"),
+        (r"\bback (?:to|at|towards?) (?:BOWLER|him)\b", r"to the bowler|c & b"),
         (
             r"\b(?:works?|nudg\w+|tucks?|glanc\w+|turns?|helps?|picks?|clips?|flicks?|guid\w+|plays?|steers?|dabs?|push\w*) (?:it|that|this|the ball|one)(?: (?:away|very|nice and))? fine\b",
             "fine leg|third man",
@@ -629,6 +633,11 @@ _ODD = re.compile(
 )
 
 
+_PLAYS = (
+    "dabs|nudges|drives|cuts|pulls|tucks|works|clips|flicks|glances|places|pushes|guides|sweeps|blocks|defends|lofts"
+)
+
+
 def sentence(line: str, b: Ball) -> str:
     """Spoken English, not notes such as "Nash still 15 from 14; 86/5"."""
     if not re.search(r"[.!?]['\")]?$", line):
@@ -646,6 +655,10 @@ def sentence(line: str, b: Ball) -> str:
         return f"nobody says {m[0]!r}"
     if re.search(rf"\bafter (?:just |only )?{_NUM} runs?\b(?! (?:in|off|from|came)\b)", t, re.I):
         return "notes"
+    if m := re.search(rf"\b(?:singles?|runs?|shot|stroke) (?:{_PLAYS}) (?:it|that|this|the ball|one)\b", t):
+        return f"a shot does not play itself: {m[0]!r}"
+    if any(len(_name(b[who]).findall(s)) > 1 for who in ("batter", "bowler") for s in re.split(r"[.!?]", line)):
+        return "the same name twice in a sentence"
     for s in re.split(r"(?<=[.!?]) ", t):
         parts = [p.strip(" .!?") for p in re.split(r",(?!\d)|;| - ", s)]
         if (
@@ -691,21 +704,42 @@ def grounded(line: str, b: Ball) -> bool:
 
 
 # ---- true, but is it worth reading? ----------------------------------------------
-# Words that add nothing to the description and the score, which the fan sees anyway.
-_DULL = """a an the to for of off on in at by from with and as is are was be it its that this his he him they no not so but run runs ball balls over single dot delivery
-bowler batter pick picks up take takes collect collects get gets now still stay stays remain remains move moves reach reaches climb climbs go goes score total tally 0 1 2 3 4 5 6 one two four six"""
+def _stems(text: str) -> set[str]:
+    return {w[:4] for w in re.findall(r"[a-z]{2,}", text.lower())}  # nudged and nudges are the same word
 
 
-def echoes(line: str, b: Ball) -> bool:
-    """True if the line says hardly more than the description above it and the score."""
+# Grammar, the score, and what can be said of any ball at all.
+_FILLER = _stems("""a an the to for of off on in at by from with and as is are was be it its that this these his he him they them no not so but
+if while who which what when where there here just only more extra because though after into through past towards up out down away back way run runs ball
+balls over single dot delivery bowler batter batters pick take takes collect get gets getting now still stay remain move moving go goes score scoreboard
+total tally rate reach climb keep kept tick strike rotate gap find found quick easy solid firm nice well good simple tidy bring brought add side field
+fielder luck unable cost concede came come leave left need require target sit settle make made making lovely fine beautiful control purposeful useful
+comfortable clean gentle massive huge big shot hit drive play safe defence defense have has had been being chase one two three four six""")
+_SHOT = re.compile(r"(?:no run|\d runs?|four|six), (\w+)(.*)")
+_NO_PLACE = frozenset("the and out over past through straight wide back off his".split())
+
+
+def bland(line: str, b: Ball) -> bool:
+    """True if a fan who has just read the description learns and feels nothing new: "Nash clips it to midwicket for two."."""
+    told = f"{b['text']} {b['batter']} {b['bowler']} {TEAMS[b['battingTeam']].name} {TEAMS[b['bowlingTeam']].name}"
+    own = _stems(line) - _stems(told) - _FILLER
+    if not own:
+        return True
+    if len(own) > 2 or not (m := _SHOT.match(b["text"].partition(", ")[2])):
+        return False
+    places = [w for w in re.findall(r"[a-z]{3,}", m[2]) if w not in _NO_PLACE]
+    low = line.lower()
+    return bool(re.search(rf"\b{m[1][:3]}", low)) and any(w in low for w in places)
+
+
+def copied(line: str, models: list[str]) -> bool:
+    """True if this is one of these lines, give or take a word."""
 
     def words(text: str) -> set[str]:
-        return {w[:4] for w in re.findall(r"[a-z]{2,}|\d+", text.lower())}  # nudged and nudges are the same word
+        return set(re.findall(r"[a-z']+", text.lower())) - _LITTLE
 
-    figures = " ".join(
-        re.findall(r"\d+", " ".join(str(v) for k, v in ball_facts(b).items() if k in ("batter_now", "score", "over")))
-    )
-    return len(words(line) - words(f"{b['text']} {b['batter']} {b['bowler']} {figures} {_DULL}")) < 3
+    mine = words(line)
+    return any(len(mine & words(m)) > 0.6 * len(mine | words(m)) for m in models)
 
 
 _LITTLE = frozenset(

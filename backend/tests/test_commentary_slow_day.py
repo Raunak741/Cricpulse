@@ -38,8 +38,21 @@ class Jump(asyncio.SelectorEventLoop):
         super()._run_once()
 
 
+def line_from(rng):
+    """As in the log: of 16 lines 3 are false, and 3 say nothing new."""
+
+    def line(b):
+        luck = rng.random()
+        false, dull = "Kohli smashes it 110 metres!", f"That ball goes from {b['bowler']} to {b['batter']}."
+        good = f"What a {rng.choice(HOW)} {rng.choice(WHAT)} that is for {b['bowler']}."
+        return false if luck < 0.18 else dull if luck < 0.36 else good
+
+    return line
+
+
 def overloaded(rng, fails, loop):
     """A model that refuses some calls at once, and takes 4 seconds and half a second a ball for the others."""
+    line = line_from(rng)
 
     async def handler(req):
         balls = json.loads(json.loads(req.content)["contents"][0]["parts"][0]["text"])["balls"]
@@ -47,12 +60,7 @@ def overloaded(rng, fails, loop):
             await asyncio.sleep(1.5)
             return httpx.Response(503)
         await asyncio.sleep(4 + 0.55 * len(balls))
-        lines = []
-        for b in balls:
-            luck = rng.random()  # as in the log: of 16 lines 3 false and 3 that say nothing new
-            false, dull = "Kohli smashes it 110 metres!", f"That ball goes from {b['bowler']} to {b['batter']}."
-            good = f"What a {rng.choice(HOW)} {rng.choice(WHAT)} that is for {b['bowler']}."
-            lines.append({"seq": b["seq"], "text": false if luck < 0.18 else dull if luck < 0.36 else good})
+        lines = [{"seq": b["seq"], "a": line(b), "b": line(b)} for b in balls]
         reply = {"candidates": [{"content": {"parts": [{"text": json.dumps({"lines": lines})}]}}]}
         return httpx.Response(200, json=reply)
 
@@ -88,6 +96,7 @@ def afternoon(monkeypatch):
             return None
 
         monkeypatch.setattr(commentary.Commentator, "_store", store)
+        monkeypatch.setattr(commentary.Commentator, "FRESH", 0)  # this model knows few words, and may repeat them
         monkeypatch.setattr(commentary.Commentator, "_resume", nothing)
 
         async def match(fixture, name):

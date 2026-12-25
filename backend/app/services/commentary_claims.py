@@ -40,6 +40,10 @@ def _fair(b: Ball) -> bool:
     return not _says("wide|no-ball")(b)
 
 
+def _never(_: Ball) -> bool:
+    return False
+
+
 def _overs(first: int, last: int) -> Test:
     return lambda b: first <= b["over"] <= last
 
@@ -90,7 +94,7 @@ CLAIMS: tuple[tuple[re.Pattern[str], Test, str], ...] = (
             "(?<!waiting )for one(?! (?:more|side|ball|moment|day|last))",
             "(?:takes?|steals?|gets?|earns?) one(?! (?:of|more|on|back|to))",
             rf"(?<!than )one{QUICK} run{OF_THIS_BALL}",
-            r"(?:takes?|gets?|finds?|steals?|picks? up|collects?|scampers?|earns?) (?:a|another)(?: (?!home)\w+)? run(?! out)",
+            r"(?:takes?|gets?|finds?|steals?|picks? up|collects?|scampers?|earns?|adds?|costs?|gifts?|gives? away) (?:a|another)(?: (?!home)\w+)? run(?! out)",
             "cross(?:es)? for one",
         ),
         _brings(1),
@@ -184,6 +188,23 @@ CLAIMS: tuple[tuple[re.Pattern[str], Test, str], ...] = (
         "an edge is no fine shot",
     ),
     (_any("free.hit"), _says("free hit"), "there is no free hit"),
+    (_any("leg.?byes?"), _says("leg bye"), "it was no leg bye"),
+    (
+        _any("no runs? to (?:his|their) name", "yet to (?:score|get off the mark)"),
+        lambda b: b["batterScore"]["runs"] == 0,
+        "that batter has runs",
+    ),
+    (
+        _any(
+            r"(?:fielders?|fielding side|field) (?:\w+ )?(?:scrambl|div|struggl|panick?|dizz)\w*",
+            "misses nothing",
+            r"miss(?:es|ed)? (?:from|by) BOWLER",
+            r"tackl\w+",
+        ),
+        _never,
+        "nobody said anything of the kind",
+    ),
+    (_any("chaos", "disarray"), lambda b: b["isWicket"], "nobody said anything of the kind"),
     # how the bowler did
     (
         _any(

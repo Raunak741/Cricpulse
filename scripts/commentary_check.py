@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
-from app.services.commentary_checks import echoes, fault  # noqa: E402
+from app.services.commentary_checks import bland, fault  # noqa: E402
 from app.services.commentary_engine import MILESTONES, engine  # noqa: E402
 
 OURS = [
@@ -46,7 +46,7 @@ balls = [
 lines = [b | {"own": own_words(b["commentary"])} for b in balls if b["commentarySource"] == "ai"]
 faults = [w for b in lines if (w := fault(b["own"], b))]
 print(
-    f"{len(lines)} of {len(balls)} balls have an AI line; {sum(echoes(b['own'], b) for b in lines)} of those do little more than read out the score"
+    f"{len(lines)} of {len(balls)} balls have an AI line; {sum(bland(b['own'], b) for b in lines)} of those say hardly more than the ball itself"
 )
 print(
     f"the checks find fault with {len(faults)}:",

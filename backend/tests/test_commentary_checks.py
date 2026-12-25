@@ -12,6 +12,7 @@ from app.cricket.simulator import SHOTS, next_delivery
 from app.cricket.squads import FIXTURES, TEAMS
 from app.services import commentary
 from app.services import commentary_checks as checks
+from app.services.commentary_engine import engine
 
 LINES = [
     json.loads(x) for x in (Path(__file__).parent / "commentary_lines.jsonl").read_text(encoding="utf-8").splitlines()
@@ -278,50 +279,83 @@ def test_odd_hyphens_and_quotes_hide_nothing():
 
 
 @pytest.mark.parametrize(
-    "line,dull",
+    "what,line,bland",
     [
-        ("Nash moves to 20 from 13 balls.", True),
-        ("Nash is now on 20.", True),
-        ("Australia are 143/7 now.", True),
-        ("Nash refuses to panic, and Gill has to think again.", False),
-        ("Singles alone won't do it. 53 still needed from 26.", False),
+        # what the fan has just read, and the score
+        ("no run, defended to cover", "Nash defends it to cover.", True),
+        ("1 run, dabbed to third man", "Nash dabs it away to third man to keep moving.", True),
+        ("1 run, dabbed to third man", "Nash dabs it to third man to keep the scoreboard ticking.", True),
+        ("2 runs, clipped through midwicket", "Nash clips it well through midwicket for two.", True),
+        ("four, driven through the covers", "Beautifully driven through the covers by Nash for four.", True),
+        ("no run, pushed to mid-off", "No run here.", True),
+        ("1 run, driven to long-off", "A quick single for Australia.", True),
+        ("1 run, driven to long-off", "Australia are moving nicely now.", True),
+        # something else
+        ("four, cut behind point", "Cracking cut. Point never had a hope.", False),
+        ("no run, cut straight to point", "Good shot, wrong address.", False),
+        ("no run, defended to cover", "Nash refuses to panic, and Gill has to think again.", False),
+        ("1 run, nudged to square leg", "Singles alone won't do it.", False),
+        ("1 run, dabbed to third man", "Late and soft from Nash.", False),
+        ("wide", "A gift from Gill, who owes one more ball.", False),
+        ("six, launched over long-on", "Straight into orbit from Nash.", False),
     ],
 )
-def test_reading_out_the_score_is_dull(line, dull):
-    assert checks.echoes(line, ball()) is dull
+def test_a_line_has_to_say_more_than_the_ball_itself(what, line, bland):
+    assert checks.bland(line, ball(f"Gill to Nash, {what}")) is bland
+
+
+def test_the_measure_likes_our_own_lines_and_not_the_ais_of_25_december():
+    """The one before counted new words. It called 38% of our own lines dull, and 31% of the AI's."""
+    st, rng, ours, n = MatchState(FIXTURES[0], 3), random.Random(8), 0, 0
+    while not st.finished:
+        st, b = st.play(next_delivery(st, rng), at=0)
+        for line in engine.examples(b, st.balls, turn=0):
+            ours, n = ours + checks.bland(line, b), n + 1
+    theirs = [checks.bland(x["line"], whole(x["ball"])) for x in LINES if x["is"] == "good"]
+    assert ours / n < 0.15 and sum(theirs) / len(theirs) > 0.25, f"{ours / n:.0%} and {sum(theirs) / len(theirs):.0%}"
+
+
+@pytest.mark.parametrize(
+    "line,copied",
+    [
+        ("Cracking cut. Point never had a hope.", True),
+        ("A cracking cut! Point never had any hope.", True),
+        ("Cut with real venom, and Gill can only shake his head.", False),
+        ("Point never even moved.", False),
+    ],
+)
+def test_our_own_words_are_known_again(line, copied):
+    models = ["Cracking cut. Point never had a hope.", "Room to cut, and Nash does not need asking twice."]
+    assert checks.copied(line, models) is copied
 
 
 # ---- what the model is told -------------------------------------------------------
-def test_the_model_is_told_who_bowled_and_who_batted_and_not_the_score_every_time():
-    st, rng, with_score, n = MatchState(FIXTURES[0], 3), random.Random(8), 0, 0
+def test_the_model_is_told_who_bowled_and_who_batted_and_hardly_ever_a_figure():
+    st, rng, with_figure, n = MatchState(FIXTURES[0], 3), random.Random(8), 0, 0
     while not st.finished:
         st, b = st.play(next_delivery(st, rng), at=0)
         for turn in range(3):
-            t = commentary.told(b, turn)
-            facts = {k: v for k, v in t.items() if k not in ("seq", "bowler", "batter", "what")}
+            t = commentary.told(b, ["x", "y"], turn)
+            fact = t.get("fact", "")
             assert (
                 t["batter"] == b["batter"].split()[-1]
                 and t["bowler"] == b["bowler"].split()[-1]
                 and " to " + t["batter"] not in t["what"]
                 and t["what"]
+                and t["like"] == ["x", "y"]
             )
-            assert (
-                len(facts) <= 2
-                and ("chase" not in facts or b["innings"] == 2)
-                and all(isinstance(v, str) for v in facts.values())
-            )
-            told_numbers = set(re.findall(r"\d+", " ".join(facts.values())))
-            assert told_numbers <= set(re.findall(r"\d+", " ".join(map(str, checks.ball_facts(b).values())))), (
-                "a number it is told is a number it may use"
-            )
-            with_score, n = with_score + ("batter_now" in facts), n + 1
-        assert not b["result"] or "result" in commentary.told(b)
-    assert with_score / n < 0.25, "a model that always hears the batter's score reads it out"
+            assert set(re.findall(r"\d+", fact)) <= set(
+                re.findall(r"\d+", " ".join(map(str, checks.ball_facts(b).values())))
+            ), "a number it is told is a number it may use"
+            assert "need" not in fact or b["innings"] == 2 or b["inningsEnd"]
+            assert fact or not (b["isWicket"] or b["result"] or b["inningsEnd"]), "a turning point"
+            with_figure, n = with_figure + bool(fact), n + 1
+    assert with_figure / n < 0.35, "a model that always hears the score reads it out"
 
 
-def test_a_ball_that_got_a_dull_line_comes_back_with_something_else():
-    b = ball(score=(100, 3, 70, 196)) | {"seq": 40}
-    assert len({json.dumps(commentary.told(b, turn)) for turn in range(5)}) >= 4
+def test_a_ball_that_got_no_good_line_comes_back_with_something_else():
+    over = ball(score=(100, 3, 70, 196), overEnd=True) | {"seq": 40}
+    assert len({json.dumps(commentary.told(over, [], turn)) for turn in range(4)}) >= 2
 
 
 # ---- where the ball went, for everything the simulator can say -----------------------------

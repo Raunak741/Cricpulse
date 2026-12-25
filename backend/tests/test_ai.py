@@ -651,7 +651,7 @@ def test_commentary_does_not_make_up_what_happened(line, over, true):
 )
 def test_a_line_that_only_repeats_the_ball_is_recognised(what, line, echo):
     names = what.split(",")[0].split(" to ")
-    assert checks.echoes(line, chase_ball(text=what, bowler=f"Imran {names[0]}", batter=f"Ben {names[1]}")) is echo
+    assert checks.bland(line, chase_ball(text=what, bowler=f"Imran {names[0]}", batter=f"Ben {names[1]}")) is echo
 
 
 @pytest.mark.parametrize(
