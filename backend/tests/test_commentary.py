@@ -509,3 +509,50 @@ def test_a_foul_line_is_neither_shown_nor_quoted(desk, monkeypatch):
     monkeypatch.setattr(commentary, "overruled", commentary.deque(maxlen=12))
     desk.run(both("{batter} is a bloody idiot.", second="{batter} is a bastard."))
     assert not commentary.overruled and not desk.stored
+
+
+def test_a_line_that_the_second_model_doubts_is_not_shown(desk, monkeypatch):
+    """It has passed every check, and still nobody would say that. The ball gets another try, and until then ours stays."""
+    asked = []
+
+    async def doubts(lines):
+        asked.extend(line for _, line in lines.values())
+        odd = {key: 0.9 if "hangs off the bat" in line else 0.1 for key, (_, line) in lines.items()}
+        return {key: {"invented": 0.2, "broken": p} for key, p in odd.items()}
+
+    monkeypatch.setattr(commentary, "doubts", doubts)
+    monkeypatch.setattr(commentary, "tally", commentary.Counter())
+    monkeypatch.setattr(commentary, "overruled", commentary.deque(maxlen=12))
+    first = set()
+
+    def reply(n, _, balls):
+        odd = {b["seq"] for b in balls if b["seq"] % 3 == 0} - first
+        first.update(odd)
+        return [
+            {
+                "seq": b["seq"],
+                "a": f"{b['batter']} hangs off the bat for a quiet word." if b["seq"] in odd else FINE.format(**b),
+            }
+            for b in balls
+        ]
+
+    seqs = desk.run(reply)
+    assert set(seqs[:-12]) <= set(desk.stored) and all("hangs off" not in x for x in desk.stored.values())
+    assert commentary.tally == {"kept": len(desk.stored), "refused": len(first)} and len(first) > 70
+    assert commentary.overruled[0]["why"] == "a second AI stumbles over the English" and len(asked) == len(
+        desk.stored
+    ) + len(first)
+
+
+@pytest.mark.parametrize(
+    "invented,broken,why",
+    [
+        (0.69, 0.59, ""),
+        (0.7, 0.1, "a second AI thinks that this is made up"),
+        (0.1, 0.6, "a second AI stumbles over the English"),
+    ],
+)
+def test_how_sure_the_second_model_has_to_be(invented, broken, why):
+    from app.services.commentary_judge import objection
+
+    assert objection({"invented": invented, "broken": broken}) == why

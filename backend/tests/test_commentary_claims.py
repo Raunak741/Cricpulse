@@ -29,6 +29,7 @@ BALLS = {
     "bye": ball("Gill to Nash, 1 bye"),
     "legbye": ball("Gill to Nash, 1 leg bye"),
     "noball": ball("Gill to Nash, no-ball. Free hit next"),
+    "costly": ball("Gill to Nash, six, launched over long-on", overRuns=15),
     "early": ball("Gill to Nash, 1 run, driven to long-off", bat=(4, 6), score=(12, 1, 10, None)),
     "easy": ball("Gill to Nash, 1 run, driven to long-off", score=(190, 2, 90, 196)) | {"win": {"AUS": 98, "IND": 2}},
     "runout": out("Gill to Nash, out! Luke Denham run out (Iyer), 31 (22)", "Luke Denham", "run out", "run out (Iyer)", "Kabir Iyer", "aus4", 31, 22),
@@ -80,6 +81,9 @@ FALSE = {
     "dot": """
         Nash defends well to bring Australia to 143/7.
         That push to cover takes Australia to 143/7.
+        Nash beats the fielders with that.
+        The job is done for Australia.
+        Nash finds a way to the boundary edge.
         Nash moves to 20 from 13 balls.
         Nash blocks it and goes to 20.
         Nash finds the fence with that push.
@@ -180,6 +184,7 @@ FALSE = {
         Gill finds his line.
         A wide from Gill to keep the pressure on.
         Nash is walking around the crease now.
+        Gill is in trouble.
         Gill gives away a leg bye.
     """,
     "bye": """
@@ -280,6 +285,12 @@ TRUE = [
     ("two", "Too straight, and Nash helps himself to two."),
     ("caught", "Safe hands from Iyer, and Nash has to go."),
     ("legbye", "A leg bye, and nobody complains."),
+    # refused on the live site on 25 December, and seen there by everybody
+    ("four", "Nash found the perfect angle to beat the fielders."),
+    ("one", "Nash beats the ring and strolls a single."),
+    ("dot", "That one found the fielder rather than the boundary rope."),
+    ("dot", "Gill aimed for the pads and got the job done."),
+    ("costly", "Huge! Gill is in trouble."),
 ]
 
 

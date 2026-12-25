@@ -304,7 +304,7 @@ function Overruled() {
   return (
     <Trial
       title="What the AI was not allowed to say"
-      about="The lines with a star are written by an AI. Before a fan sees one, ten checks compare it with the ball, and a line that claims something else is thrown away. The AI has to try again, and until it does better, a line of our own stays."
+      about="The lines with a star are written by an AI. Before a fan sees one, ten checks compare it with the ball, and a second AI looks for anything made up. A refused line is thrown away and the first AI tries again. Until it does better, a line of our own stays."
       error={status ? null : error}
     >
       {!status && !error && <p className="mt-5 text-muted">Asking the server.</p>}

@@ -1,7 +1,8 @@
 """A second opinion on the AI's lines, from a model that writes nothing and only says how likely something is.
 
-The checks in commentary_checks.py find the mistakes that somebody has thought of. A line such as "Gill gives him width",
-about a ball that was flicked to midwicket, is a new mistake every time. If no answer comes in time, the checks alone decide.
+The checks in commentary_checks.py find the mistakes that somebody has thought of, and a model makes new ones: "Callahan
+hangs off the bat for a quiet single". On 25 December this one was right about the two worst of 50 lines that had passed
+all checks, and doubted no other as much. If no answer comes in time, the checks alone decide.
 """
 
 from __future__ import annotations
@@ -43,6 +44,17 @@ def _facts(b: Ball) -> str:
     )
 
 
+# From this probability a line is not shown, and what the log and the page for testing say about it.
+LIMITS = {
+    "invented": (0.7, "a second AI thinks that this is made up"),
+    "broken": (0.6, "a second AI stumbles over the English"),
+}
+
+
+def objection(doubt: dict[str, float]) -> str:
+    return next((why for name, (limit, why) in LIMITS.items() if doubt[name] >= limit), "")
+
+
 async def doubts(lines: dict[str, tuple[Ball, str]]) -> dict[str, dict[str, float]]:
     """How likely it is, from 0 to 1, that each line is "invented" or "broken". Empty if nobody could say in time."""
     judges = [e for e in llm.fast if e.decides]
@@ -57,7 +69,7 @@ async def doubts(lines: dict[str, tuple[Ball, str]]) -> dict[str, dict[str, floa
         for key, (b, line) in lines.items()
         for name, (question, yes, no) in ASKED.items()
     }
-    out = await llm.ask_json("", None, use=judges, timeout=4, hedge=1.5, questions=(ABOUT, questions))
+    out = await llm.ask_json("", None, use=judges, timeout=3, hedge=1, questions=(ABOUT, questions))
     scores = (out or {}).get("scores") or {}
     return {
         key: {name: scores[f"{key}-{name}"] for name in ASKED}

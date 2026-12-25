@@ -117,7 +117,7 @@ CLAIMS: tuple[tuple[re.Pattern[str], Test, str], ...] = (
     # where it went, and how
     (
         _any(
-            "(?<!on the )(?<!against the )(?<!before the )(?<!short of the )(?<!inside the )(?<!deserved the )(?:fence|ropes?|hoardings)",
+            "(?<!on the )(?<!against the )(?<!before the )(?<!short of the )(?<!inside the )(?<!deserved the )(?<!rather than the )(?<!rather than the boundary )(?<!instead of the )(?:fence|ropes?|hoardings)",
             "(?:rac(?:es|ed|ing)|speeds?|screams?|rockets?) (?:away|off)",
             "all the way to",
         ),

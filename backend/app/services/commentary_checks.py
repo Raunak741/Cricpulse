@@ -323,6 +323,10 @@ _PRAISE = re.compile(
 )
 
 
+_PAST_A_FIELDER = r"\bbeat(?:s|ing|en)? (?:the )?(?:fielders?|field|infield|ring|man|mid-o(?:n|ff)|cover|point|square leg|midwicket|third man|long-o(?:n|ff))\b"
+_ROPE_EDGE = r"\b(?:boundary|rope) edge\b|\bedge of the (?:boundary|rope|circle|ring)\b"
+
+
 def shots(line: str, b: Ball) -> str:
     """Only what the description says: the shot that was played, and what came of it."""
     low, what = line.lower(), b["text"].lower().replace("beaten", "beaten missed")
@@ -330,14 +334,19 @@ def shots(line: str, b: Ball) -> str:
     true = r"\bmiss\w* (?:his|the) (?:line|mark|target)\b" if "wide" in what else r"(?!)"
     if "beaten" in what:
         true = r"\b(?:beat\w*|past|miss\w*) (?:the |his )?(?:outside |inside )?edge\b"
-    for e in _EVENTS.findall(re.sub(true, "", low)):
+    told = re.sub("|".join((true, _ROPE_EDGE, *([_PAST_A_FIELDER] if b["runs"] else ()))), "", low)
+    for e in _EVENTS.findall(told):
         if e[:4] not in what:
-            return f"there was no {e!r}"
+            return f"nobody said anything about {e!r}"
     for s in re.findall(rf"\b({'|'.join(_SHOTS)})", low):
         if not re.search(_SHOTS[s], what):
             return f"another shot was played than {s!r}"
     # "four down" and "six wickets" count wickets; any other four or six is a claim about the shot.
-    hits = re.sub(r"\b(four|six) (down|wickets|(leg.)?byes)\b", "", low)
+    hits = re.sub(
+        r"\b(four|six) (down|wickets|(leg.)?byes)\b|\b(rather than|instead of|short of|(and |but )?not) ((a|the|his) )?(boundary|four)\b",
+        "",
+        low,
+    )
     if re.search(r"\bsix(es)?\b", hits) and not b["isSix"]:
         return "it was no six"
     if re.search(r"\b(fours?|boundar(y|ies))\b", hits) and not (b["isFour"] or b["isSix"]):
@@ -518,8 +527,12 @@ def moment(line: str, b: Ball) -> str:
         r"\bBOWLER \w+ (?:(?:a|some) (?:bit|little|touch|stroke) of |some |a little )?luck\b", t
     ):
         return "there was no luck in it"
-    if _TROUBLE.search(low) and b["win"][b["battingTeam"]] >= 45 and b["score"]["runs"] > 22 * b["score"]["wickets"]:
-        return "that side is not in trouble"
+    for s in filter(_TROUBLE.search, re.split(r"(?<=[.!?]) ", t)):
+        if "BOWLER" in s and "BATTER" not in s:
+            if b["overRuns"] < 10:
+                return "that bowler is not in trouble"
+        elif b["win"][b["battingTeam"]] >= 45 and b["score"]["runs"] > 22 * b["score"]["wickets"]:
+            return "that side is not in trouble"
     if _NEW_BATTER.search(low) and bat["balls"] > 2 and not b["isWicket"]:
         return "the batter is not new"
     if _OVER_ENDS.search(low) and not b["overEnd"]:
@@ -533,7 +546,10 @@ def moment(line: str, b: Ball) -> str:
 
 _TEAMS = "|".join(t.name.lower() for t in TEAMS.values())
 _WINNERS = re.compile(rf"\b({_TEAMS}) (?:win|wins|won|have won|clinch\w*|seal\w*|get home|have done it|cruise home)\b")
-_WON = re.compile(_WINNERS.pattern + r"|\bvictory\b|\bgame over\b|\bmatch (?:is )?over\b|\bjob (?:is )?done\b")
+_WON = re.compile(
+    _WINNERS.pattern
+    + r"|\bvictory\b|\bgame over\b|\bmatch (?:is )?over\b|(?<!got the )(?<!gets the )\bjob (?:is )?done\b"
+)
 
 
 def _match_over(low: str, b: Ball) -> str:

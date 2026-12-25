@@ -39,7 +39,7 @@ from .commentary_checks import (
     wording,
 )
 from .commentary_engine import engine
-from .commentary_judge import doubts
+from .commentary_judge import doubts, objection
 from .llm import Endpoint, llm
 from .moderation import blocked_by_rules
 from .presence import watched
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("cricpulse.commentary")
 tally: Counter[str] = Counter()  # what became of the AI's lines since this server started
-overruled: deque[dict[str, Any]] = deque(maxlen=12)  # the last that were refused, newest first
+overruled: deque[dict[str, Any]] = deque(maxlen=8)  # the last that were refused, newest first
 
 SYSTEM = """You are a cricket commentator whom fans in India love: warm, quick and a little cheeky. You get JSON: {"balls": [{"seq": n, "bowler": "...", "batter": "...", "what": "...", "like": ["...", "..."]}], "said": ["..."]}.
 The fan has just read "what" on a phone. Under it goes your line: a reaction of 4 to 16 words, the way people talk.
@@ -300,13 +300,12 @@ class Commentator:
     ) -> dict[int, dict[str, Any]]:
         """The lines that may be shown, by seq, and a word in the log about the others."""
         rows: dict[int, dict[str, Any]] = {}
-        shown: dict[str, tuple[Ball, str]] = {}
+        kept: dict[str, tuple[Ball, str]] = {}
         verdicts: Counter[str] = Counter()
         heard = {x["seq"]: x for x in asked}
         for row in lines:
-            await asyncio.sleep(
-                0
-            )  # checking 16 balls takes the free server 60 ms, and a live ball must not wait for that
+            # Checking 16 balls takes the free server 60 ms, and a live ball must not wait for that.
+            await asyncio.sleep(0)
             if not isinstance(row, dict) or (seq := row.get("seq")) not in balls or seq in rows:
                 continue
             for text in (row[k] for k in ("a", "b", "text") if isinstance(row.get(k), str)):
@@ -314,30 +313,36 @@ class Commentator:
                 verdict = self._verdict(line, balls[seq], heard[seq])
                 verdicts[verdict] += 1
                 if verdict == "kept":
-                    shown[f"b{seq}"] = balls[seq], line
+                    kept[str(seq)] = balls[seq], line
                     line = engine.with_milestone(line, balls[seq], self.runner.state.balls)
                     rows[seq] = {"seq": seq, "text": line, "source": "ai"}
                     break
+        for key, doubt in (await doubts(kept)).items():
+            if why := objection(doubt):
+                self._refuse(*kept[key], why)
+                del rows[int(key)]
+                verdicts.update(kept=-1, refused=1)
         log.info(
             "%d balls by %s: %s",
             len(balls),
             writer,
-            ", ".join(f"{n} {what}" for what, n in sorted(verdicts.items())) or "none usable",
+            ", ".join(f"{n} {what}" for what, n in sorted(verdicts.items()) if n) or "none usable",
         )
         tally.update(verdicts)
-        for key, p in (await doubts(shown)).items():  # for now only to see how good it is
-            ball, line = shown[key]
-            log.info("judge %.2f %.2f: %s | %s", p["invented"], p["broken"], ball["text"].partition(", ")[2], line)
         return rows
 
+    @staticmethod
+    def _refuse(ball: Ball, line: str, why: str) -> None:
+        log.info("refused, %s: %s | %s", why, ball["text"], line[:200])
+        overruled.appendleft({"ball": ball["text"], "line": line[:200], "why": why, "at": now_ms()})
+
     def _verdict(self, line: str, ball: Ball, heard: dict[str, Any]) -> str:
-        """ "kept", or what is wrong with a line. Ours is good, so one that is merely true does not replace it."""
+        """What is wrong with a line, or "kept". Ours is good, so one that is merely true does not replace it."""
         if RUDE.search(line) or blocked_by_rules(line):
             log.warning("refused, rude")
             return "refused"
         if why := fault(line, ball):
-            log.info("refused, %s: %s | %s", why, ball["text"], line[:200])
-            overruled.appendleft({"ball": ball["text"], "line": line[:200], "why": why, "at": now_ms()})
+            self._refuse(ball, line, why)
             return "refused"
         if bland(line, ball) or ("fact" not in heard and re.search(r"\d", line)):  # a figure that nobody asked for
             return "dull"
