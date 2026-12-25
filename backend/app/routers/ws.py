@@ -3,19 +3,22 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from collections import Counter
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 
-from ..config import WEB_BUILD
+from ..config import WEB_BUILD, settings
 from ..db import RoomMember, Session, now_ms
 from ..hub import Client, hub
+from ..limits import client_ip
 from ..security import user_from_token
 from ..services import presence
 from ..services.live import runners
 
 router = APIRouter()
 MAX_MESSAGES, PER_SECONDS = 40, 10  # far more than the app sends; past it the connection is closed
+_open: Counter[str] = Counter()  # address -> sockets
 
 
 @router.websocket("/ws")
@@ -39,7 +42,13 @@ async def live(ws: WebSocket) -> None:
         since = runner.log.last
     # A cursor beyond the end belongs to an older database. Start live; `hello.lastSeq` tells the client.
     cursor = runner.start_of(min(max(since, 0), runner.log.last))
-    writer = reader = client = None
+    address = client_ip(ws)
+    if _open[address] >= settings.sockets_per_address:
+        await ws.close(1013, "Too many connections from your address")
+        return
+    _open[address] += 1
+    client: Client | None = None
+    tasks: list[asyncio.Task[None]] = []
     try:
         reached, older = await runner.older(cursor)
         first = runner.log.first - len(older)
@@ -62,18 +71,20 @@ async def live(ws: WebSocket) -> None:
         client = Client(ws, runner.log, cursor)
         client.push(json.dumps({"type": "viewers", "count": presence.total(match_id) + 1}))
         hub.add(match_id, client)
-        writer, reader = asyncio.create_task(client.write()), asyncio.create_task(_read(ws, client))
-        done, _ = await asyncio.wait({writer, reader}, return_when=asyncio.FIRST_COMPLETED)
+        tasks = [asyncio.create_task(client.write()), asyncio.create_task(_read(ws, client))]
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for t in done:
             t.exception()  # a vanished client is normal, not an error
     except (WebSocketDisconnect, RuntimeError, OSError):
         pass
     finally:
+        _open[address] -= 1
+        if not _open[address]:
+            del _open[address]
         if client:
             hub.remove(match_id, client)
-        for t in (writer, reader):
-            if t:
-                t.cancel()
+        for t in tasks:
+            t.cancel()
         try:
             await ws.close()
         except (RuntimeError, WebSocketDisconnect, OSError):

@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import zlib
 from functools import cached_property
-from typing import Any
+from typing import Any, cast
 
 from uvicorn.protocols.utils import ClientDisconnected
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
@@ -102,8 +102,9 @@ class Protocol(WebSocketsSansIOProtocol):
     def handle_connect(self, event: Any) -> None:
         super().handle_connect(event)
         if self.response.status_code == 101:  # the app starts on the next turn, so it will see this
-            self.scope[REPLAY] = self.replay  # type: ignore[typeddict-unknown-key]
-            self.scope[PLAIN] = not any(isinstance(x, PerMessageDeflate) for x in self.conn.extensions)  # type: ignore[typeddict-unknown-key]
+            scope = cast(dict[str, Any], self.scope)
+            scope[REPLAY] = self.replay
+            scope[PLAIN] = not any(isinstance(x, PerMessageDeflate) for x in self.conn.extensions)
 
     async def replay(self, pack: Pack) -> bool:
         """Write a whole pack. False means this fan's compression settings do not allow it."""

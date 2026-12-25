@@ -109,7 +109,7 @@ export function Header(p: Switcher) {
   );
 }
 
-export const Logo = () => (
+const Logo = () => (
   <svg aria-hidden viewBox="0 0 28 28" className="size-7">
     {[
       [2, 12, "#5b6b85"],

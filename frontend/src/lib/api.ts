@@ -34,7 +34,7 @@ export async function api<T>(
   } catch {
     throw new ApiError(0, "Can't reach the server. Check your connection and try again");
   }
-  const data = await res.json().catch(() => null);
+  const data: unknown = await res.json().catch(() => null);
   if (res.status === 401 && init.token) window.dispatchEvent(new CustomEvent(SIGNED_OUT, { detail: init.token }));
   if (!res.ok)
     throw new ApiError(

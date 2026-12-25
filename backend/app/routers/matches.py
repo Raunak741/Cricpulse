@@ -254,7 +254,7 @@ async def member_room(code: str, user, match_id: str) -> Room:
             await s.execute(select(Room).where(Room.code == code.upper(), Room.match_id == match_id))
         ).scalar_one_or_none()
         member = room and user and await s.get(RoomMember, (room.id, user.id))
-    if not member:  # the same answer for "no such room" and "not yours", so codes cannot be probed
+    if not room or not member:  # the same answer for "no such room" and "not yours", so codes cannot be probed
         raise HTTPException(404, "You are not in a room with that code")
     return room
 

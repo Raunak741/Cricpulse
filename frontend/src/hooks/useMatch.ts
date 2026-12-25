@@ -100,10 +100,10 @@ export function useMatch(matchId: string, token: string | null): LiveMatch {
         const answered = e instanceof ApiError && e.status > 0 && e.status < 500; // no such match, for one
         if (!answered && navigator.onLine && Date.now() - since < WAKE_MS) {
           setStatus("waking");
-          again = setTimeout(begin, 2000 + Math.random() * 2000);
+          again = setTimeout(() => void begin(), 2000 + Math.random() * 2000);
         } else if (saved) {
           setStatus("offline");
-          again = setTimeout(begin, Math.min(30_000, 3000 * 2 ** tries++) * (0.75 + Math.random() / 2));
+          again = setTimeout(() => void begin(), Math.min(30_000, 3000 * 2 ** tries++) * (0.75 + Math.random() / 2));
         } else setError(e instanceof Error ? e.message : "Could not load the match");
         return;
       } finally {

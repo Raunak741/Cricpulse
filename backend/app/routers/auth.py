@@ -141,7 +141,10 @@ async def login(body: Login, request: Request) -> dict:
     tickets = await guess(request, email)
     async with Session() as s:
         user = (await s.execute(select(User).where(User.email == email))).scalar_one_or_none()
-    if not await check_password(user.password_hash if user else None, body.password):
+    right = await check_password(
+        user.password_hash if user else None, body.password
+    )  # also for nobody: it takes as long
+    if not user or not right:
         raise HTTPException(401, "Email or password is wrong")
     for key, ticket in tickets:
         await forgive(key, ticket)
@@ -204,7 +207,8 @@ async def recover(body: Recover, request: Request) -> dict:
     tickets = await guess(request, email)
     async with Session() as s:
         user = (await s.execute(select(User).where(User.email == email))).scalar_one_or_none()
-    if not hmac.compare_digest(_code_hash(body.code), (user and user.recovery_hash) or "no code"):
+    right = hmac.compare_digest(_code_hash(body.code), (user and user.recovery_hash) or "no code")
+    if not user or not right:
         raise HTTPException(401, "Email or recovery code is wrong")
     for key, ticket in tickets:
         await forgive(key, ticket)

@@ -84,6 +84,8 @@ class Settings(BaseSettings):
     # proxies add to its end, so only the last entry, or a header the proxy always overwrites, is true.
     trust_proxy: bool = False  # there is a proxy in front: use the last X-Forwarded-For entry
     client_ip_header: str = "cf-connecting-ip" if os.environ.get("RENDER") else ""  # Render sits behind Cloudflare
+    # Open sockets from one address. A whole hall of fans may share one router, but a script must not fill the server.
+    sockets_per_address: int = 1500
 
     @model_validator(mode="after")
     def _check(self) -> Settings:

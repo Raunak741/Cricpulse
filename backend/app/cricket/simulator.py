@@ -83,6 +83,7 @@ def _weights(
 ) -> tuple[list[float], float]:
     skill = (bat.bat - bowl.bowl) / 100
     settled = min(faced, 20) / 20
+    w: list[float]
     if over <= 6:
         w, wk = [38, 34, 5, 1, 15, 5], 0.046
     elif over <= 15:
@@ -107,10 +108,10 @@ def next_delivery(state: MatchState, rng: random.Random, force: str | None = Non
         striker, partner, faced, over, wickets, free_hit, req = order[0], order[1], 0, 1, 0, False, (inn.runs + 1) / 20
     else:
         batting, bowling = inn.batting, inn.bowling
-        striker, partner = TEAMS[batting].player(inn.striker), TEAMS[batting].player(inn.non_striker)
+        striker, partner = (TEAMS[batting].player(x.id) for x in inn.crease)
         faced, over, wickets, free_hit = inn.bat[striker.id].balls, inn.over_number, inn.wickets, inn.free_hit
         req = state.score()["requiredRate"]
-    bowler_id = inn.bowler if (inn.over_open and not opening) else choose_bowler(state, rng)
+    bowler_id = (inn.bowler if inn.over_open and not opening else None) or choose_bowler(state, rng)
     bowler = TEAMS[bowling].player(bowler_id)
     d: dict[str, Any] = {"bowlerId": bowler_id, "batRuns": 0, "extras": 0, "extraType": None}
     weights, wicket_p = _weights(striker, bowler, faced, over, req, wickets)

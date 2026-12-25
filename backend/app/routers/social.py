@@ -204,7 +204,7 @@ async def my_rooms(user: CurrentUser) -> dict:
 async def leave_room(code: Code, user: CurrentUser) -> dict:
     async with WriteSession() as s:
         room = (await s.execute(select(Room).where(Room.code == code.upper()))).scalar_one_or_none()
-        member = room and await s.get(RoomMember, (room.id, user.id))
+        member = await s.get(RoomMember, (room.id, user.id)) if room else None
         if member:
             await s.delete(member)
             await s.commit()

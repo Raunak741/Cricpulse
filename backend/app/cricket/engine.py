@@ -143,6 +143,12 @@ class Innings:
     def balls_left(self) -> int:
         return MAX_BALLS - self.balls
 
+    @property
+    def crease(self) -> tuple[Batting, Batting]:
+        """The two in the middle, the one on strike first. Nobody is there once the innings is over."""
+        assert self.striker and self.non_striker
+        return self.bat[self.striker], self.bat[self.non_striker]
+
     def next_batter(self) -> str | None:
         return next((p.id for p in TEAMS[self.batting].players if p.id not in self.bat), None)
 
@@ -156,7 +162,8 @@ class Innings:
 
     def count(self, d: Delivery) -> None:
         """The runs, to everybody they belong to."""
-        bat, bowl, over, stand = self.bat[self.striker], self.bowl[self.bowler], self.overs[-1], self.partnerships[-1]
+        assert self.bowler
+        bat, bowl, over, stand = self.crease[0], self.bowl[self.bowler], self.overs[-1], self.partnerships[-1]
         self.runs += d.runs
         over["runs"] += d.runs
         stand["runs"] += d.runs
@@ -182,6 +189,7 @@ class Innings:
 
     def take_wicket(self, wicket: dict[str, Any], when: str) -> dict[str, Any]:
         """The wicket with its story: who is out, how, and for how many."""
+        assert self.bowler
         victim, bowl = self.bat[wicket["playerId"]], self.bowl[self.bowler]
         self.wickets += 1
         self.overs[-1]["wickets"] += 1
@@ -203,6 +211,7 @@ class Innings:
             self.striker, self.non_striker = (incoming if x == out else x for x in (self.striker, self.non_striker))
 
     def finish_over(self) -> None:
+        assert self.bowler
         self.bowl[self.bowler].maidens += self.overs[-1]["conceded"] == 0
         self.striker, self.non_striker = self.non_striker, self.striker
         self.over_open, self.last_bowler, self.bowler = False, self.bowler, None
@@ -333,13 +342,8 @@ class MatchState:
             first = self.current
             self.innings.append(Innings(2, first.bowling, first.batting, target=first.runs + 1))
         inn, d = self.current, Delivery.read(delivery)
-        striker, partner, over_no, ball_no, was_free_hit = (
-            inn.striker,
-            inn.non_striker,
-            inn.over_number,
-            inn.balls % BALLS_PER_OVER + 1,
-            inn.free_hit,
-        )
+        (bat, partner), was_free_hit = inn.crease, inn.free_hit
+        over_no, ball_no = inn.over_number, inn.balls % BALLS_PER_OVER + 1
         if not inn.over_open:
             inn.start_over(d.bowler_id)
         assert inn.bowler == d.bowler_id, "bowler cannot change during an over"
@@ -357,7 +361,7 @@ class MatchState:
         if inn.done and inn.number == 2:
             self.result = self._result()
 
-        bat, bowl = inn.bat[striker], inn.bowl[d.bowler_id]
+        bowl = inn.bowl[d.bowler_id]
         ball: Ball = {
             "type": "ball",
             "matchId": self.fixture.id,
@@ -369,10 +373,10 @@ class MatchState:
             "label": f"{over_no - 1}.{ball_no}",
             "battingTeam": inn.batting,
             "bowlingTeam": inn.bowling,
-            "batterId": striker,
+            "batterId": bat.id,
             "batter": bat.name,
-            "nonStrikerId": partner,
-            "nonStriker": inn.bat[partner].name,
+            "nonStrikerId": partner.id,
+            "nonStriker": partner.name,
             "bowlerId": bowl.id,
             "bowler": bowl.name,
             "runs": d.runs,

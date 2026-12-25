@@ -8,9 +8,9 @@ import logging
 import random
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import CursorResult, delete, func, or_, select, update
 
 from ..bus import SERVER_ID, bus
 from ..config import settings
@@ -220,7 +220,7 @@ class Runner:
                 .values(leader_id=SERVER_ID, leader_until=now + self.lease_seconds)
             )
             await s.commit()
-        return r.rowcount == 1
+        return cast("CursorResult[Any]", r).rowcount == 1
 
     async def release(self) -> None:
         async with WriteSession() as s:

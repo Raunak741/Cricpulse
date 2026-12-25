@@ -257,7 +257,7 @@ function RunsChart({
                 {hover && s.points[hover] && (
                   <circle
                     cx={x(hover)}
-                    cy={y(s.points[hover]!.runs)}
+                    cy={y(s.points[hover].runs)}
                     r={4.5}
                     fill={colour(s.code)}
                     stroke="var(--color-card)"
@@ -280,10 +280,10 @@ function RunsChart({
                   s.points[hover] && (
                     <p key={s.code} className="flex items-center gap-2 whitespace-nowrap">
                       <span aria-hidden className="h-0.5 w-3" style={{ background: colour(s.code) }} />
-                      {s.code} <b className="num">{s.points[hover]!.runs}</b>
+                      {s.code} <b className="num">{s.points[hover].runs}</b>
                       <span className="num text-muted">
-                        +{s.points[hover]!.added}
-                        {s.points[hover]!.wickets ? `, ${plural(s.points[hover]!.wickets, "wicket")}` : ""}
+                        +{s.points[hover].added}
+                        {s.points[hover].wickets ? `, ${plural(s.points[hover].wickets, "wicket")}` : ""}
                       </span>
                     </p>
                   ),

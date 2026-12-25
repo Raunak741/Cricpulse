@@ -38,7 +38,7 @@ export const DemoTag = () => (
   <span className="rounded bg-violet/15 px-1.5 py-0.5 text-xs font-semibold text-violet">Demo</span>
 );
 
-export function equation(live: LiveMatch): string {
+function equation(live: LiveMatch): string {
   const { last, match } = live;
   if (!last || !match) return "";
   if (last.result) return last.result.text;
@@ -268,7 +268,7 @@ function Crease({ inn }: { inn: Innings }) {
 }
 
 /** Exactly as tall as the board that takes its place, so that nothing below it jumps. */
-export function ScoreboardSkeleton() {
+function ScoreboardSkeleton() {
   return (
     <section
       aria-busy="true"

@@ -198,7 +198,8 @@ class RealScores:
         if time.time() >= self.look_at:
             if self._job is None or self._job.done():
                 self._job = asyncio.create_task(self._refresh())
-            if self._age() is None or self._age() > 2 * WHILE_LIVE:  # too old to show without trying first
+            age = self._age()
+            if age is None or age > 2 * WHILE_LIVE:  # too old to show without trying first
                 await asyncio.wait({self._job}, timeout=TIMEOUT + 2)
         age = self._age()
         return {

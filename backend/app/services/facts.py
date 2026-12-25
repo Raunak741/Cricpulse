@@ -84,7 +84,7 @@ def matchup(st: MatchState) -> dict[str, Any] | None:
     if not st.balls or st.current.done:
         return None
     inn, last = st.current, st.balls[-1]
-    batter, bowler = inn.striker, inn.bowler or last["bowlerId"]
+    batter, bowler = inn.crease[0].id, inn.bowler or last["bowlerId"]
     faced = [
         b
         for b in st.balls
@@ -251,7 +251,7 @@ def _middle(st: MatchState) -> Facts:
     if inn.done:
         over = f"Nobody is at the crease: {T(inn.batting)}'s innings is over."
         return f | {"crease": over, "partnership": over, "matchup": over}
-    a, b, stand = inn.bat[inn.striker], inn.bat[inn.non_striker], inn.partnerships[-1]
+    (a, b), stand = inn.crease, inn.partnerships[-1]
     f["crease"] = f"At the crease: {a.name} {a.runs} ({a.balls}) on strike and {b.name} {b.runs} ({b.balls})."
     f["partnership"] = (
         f"The current partnership between {a.name} and {b.name} is {plural(stand['runs'])} from {plural(stand['balls'], 'ball')}."
@@ -501,11 +501,11 @@ def _players(st: MatchState) -> Facts:
     for i in st.innings:
         for x in i.bat.values():
             f[f"bat:{x.id}"] = _batting_line(x, i)
-        for x in i.bowl.values():
-            f[f"bowl:{x.id}"] = _bowling_line(x, i.bowling)
-            left = "none are left" if x.balls >= QUOTA else _left(QUOTA - x.balls)
-            f[f"quota:{x.id}"] = (
-                f"{x.name} has bowled {overs_text(x.balls)} of the 4 overs a bowler may bowl, so {left}."
+        for y in i.bowl.values():
+            f[f"bowl:{y.id}"] = _bowling_line(y, i.bowling)
+            left = "none are left" if y.balls >= QUOTA else _left(QUOTA - y.balls)
+            f[f"quota:{y.id}"] = (
+                f"{y.name} has bowled {overs_text(y.balls)} of the 4 overs a bowler may bowl, so {left}."
             )
     batted = {i.batting for i in st.innings if i.done}  # sides whose turn to bat, or to bowl, is over
     bowled = {i.bowling for i in st.innings if i.done}
@@ -602,7 +602,8 @@ def _of_the_match(st: MatchState) -> Facts:
 
 def _balls_to_fifty(st: MatchState) -> dict[str, int]:
     """Player -> balls faced for the first fifty runs."""
-    runs, faced, reached = Counter[str](), Counter[str](), {}
+    runs, faced = Counter[str](), Counter[str]()
+    reached: dict[str, int] = {}
     for b in st.balls:
         runs[b["batterId"]] += b["batRuns"]
         faced[b["batterId"]] += b["extraType"] != "wide"
@@ -616,12 +617,7 @@ def _next_milestone(st: MatchState) -> str:
     inn = st.current
     if inn.done:
         return ""
-    near = [
-        (mark - x.runs, x, mark)
-        for x in (inn.bat[inn.striker], inn.bat[inn.non_striker])
-        for mark in (50, 100)
-        if 0 < mark - x.runs <= 15
-    ]
+    near = [(mark - x.runs, x, mark) for x in inn.crease for mark in (50, 100) if 0 < mark - x.runs <= 15]
     if not near:
         return ""
     short, x, mark = min(near, key=lambda y: y[0])
@@ -711,7 +707,7 @@ def not_bowled(st: MatchState, over: int, side: str | None) -> Facts:
     asked = [i for i in st.innings if side in (None, i.batting)]
     if not 1 <= over <= MAX_OVERS or any(o["over"] == over for i in asked for o in i.overs):
         return {}
-    if not asked:
+    if side and not asked:
         return {f"over:2:{over}": f"{T(side)} have not batted yet in this match."}
     i = asked[-1]
     return {

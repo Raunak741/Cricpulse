@@ -272,14 +272,19 @@ def _crossed(after: int, added: int, marks: tuple[int, ...]) -> int | None:
     return next((m for m in marks if after - added < m <= after), None)
 
 
+def _runs(b: Ball, *names: str) -> int:
+    """The first of these figures that the ball has."""
+    return next((int(b[n]) for n in names if b.get(n) is not None), 0)
+
+
 def _event(b: Ball) -> str:
-    runs, extra, w = b.get("batRuns", b.get("runs", 0)), b.get("extraType"), b.get("wicket")
+    runs, extra, w = _runs(b, "batRuns", "runs"), b.get("extraType"), b.get("wicket")
     if b.get("isWicket") or w:
         w = w or {}
         kind, fielder, team = (
-            WICKETS.get(w.get("kind"), "other_wicket"),
+            WICKETS.get(w.get("kind", ""), "other_wicket"),
             w.get("fielder"),
-            TEAMS.get(b.get("bowlingTeam")),
+            TEAMS.get(b.get("bowlingTeam", "")),
         )
         if kind == "caught" and fielder:
             if fielder == b.get("bowler"):
@@ -331,7 +336,7 @@ def _chasing(b: Ball) -> bool:
 
 
 def _off_the_bat(b: Ball) -> int:
-    return b.get("batRuns", 0 if b.get("extraType") else b.get("runs", 0))
+    return _runs(b, "batRuns") if b.get("extraType") else _runs(b, "batRuns", "runs")
 
 
 def _values(b: Ball) -> dict[str, Any]:
@@ -382,7 +387,7 @@ def _tags(b: Ball) -> set[str]:
     runs, over, need, left, rate = (
         b.get("runs", 0),
         b.get("over", 0),
-        s.get("need"),
+        s.get("need"),  # None in the first innings, which is not the same as 0
         s.get("ballsLeft"),
         s.get("requiredRate") or 0,
     )
@@ -414,7 +419,7 @@ def _tags(b: Ball) -> set[str]:
                 "new_batter": bat.get("balls") == 1,
                 "slow_start": bat.get("balls", 0) >= 6,
                 "to_the_rope": extra in ("bye", "legbye") and runs == 4,
-                "one_hit": chasing and need <= 6,
+                "one_hit": chasing and (need or 0) <= 6,
                 "boundary": boundary,
                 "clean": boundary and shots and "edged" not in shots,
                 "runs": runs and not boundary and not wicket,

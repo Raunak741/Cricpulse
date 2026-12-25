@@ -53,6 +53,7 @@ class Bus:
                 log.warning("redis publish failed: %s", type(e).__name__)
 
     async def _listen(self) -> None:
+        assert self.redis and self.handler
         while True:
             try:
                 async with self.redis.pubsub() as sub:

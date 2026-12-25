@@ -42,9 +42,9 @@ class Discreet(logging.Filter):
     privacy page says otherwise. Health checks and sockets that come and go would only bury the lines worth reading."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if record.name == "uvicorn.access":
+        if record.name == "uvicorn.access" and isinstance(record.args, tuple):
             _, method, path, *rest = record.args
-            record.args = ("-", method, path.partition("?")[0], *rest)
+            record.args = ("-", method, str(path).partition("?")[0], *rest)
             return path != "/api/health"
         return not re.search(r'"WebSocket |^connection (open|closed)$', record.getMessage())
 

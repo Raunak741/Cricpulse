@@ -41,7 +41,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let s: Session | null = null;
     try {
-      s = JSON.parse(localStorage.getItem(KEY) ?? "null");
+      s = JSON.parse(localStorage.getItem(KEY) ?? "null") as Session | null;
     } catch {
       /* ignore */
     }

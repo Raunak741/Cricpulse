@@ -6,6 +6,6 @@ const dev = process.env.NODE_ENV === "development";
 
 const config: NextConfig = dev
   ? { rewrites: async () => [{ source: "/api/:path*", destination: "http://127.0.0.1:8000/api/:path*" }] }
-  : { output: "export", images: { unoptimized: true } };
+  : { output: "export", images: { unoptimized: true }, eslint: { ignoreDuringBuilds: true } }; // `npm run lint` is a step of its own
 
 export default config;

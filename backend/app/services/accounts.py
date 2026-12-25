@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Sequence
+from typing import Any, cast
 
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import CursorResult, and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import limits
@@ -52,9 +53,8 @@ async def tidy() -> tuple[int, int]:
             and_(ChatMessage.room_id.is_(None), ChatMessage.created_at > now - PUBLIC_FOR),
             and_(ChatMessage.room_id.is_not(None), ChatMessage.created_at > now - ROOM_FOR),
         )
-        messages = (
-            await s.execute(delete(ChatMessage).where(~shown).execution_options(synchronize_session=False))
-        ).rowcount
+        old = await s.execute(delete(ChatMessage).where(~shown).execution_options(synchronize_session=False))
+        messages = cast("CursorResult[Any]", old).rowcount
         await s.commit()
     async with WriteSession() as s:
         gone = list(

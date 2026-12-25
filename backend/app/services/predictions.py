@@ -142,9 +142,9 @@ async def leaderboard(
     if not room_id:  # friends in a private room see each other for good
         regular = and_(User.password_hash.is_not(None), User.email.not_like("%@example.com"))
         ranked = ranked.where(or_(regular, totals.c.lately, User.id == user_id))
-    ranked = ranked.subquery()
-    q = select(ranked).order_by(ranked.c.rank, ranked.c.since)
-    q = q.where(ranked.c.user_id == user_id) if user_id else q.limit(limit)
+    table = ranked.subquery()
+    q = select(table).order_by(table.c.rank, table.c.since)
+    q = q.where(table.c.user_id == user_id) if user_id else q.limit(limit)
     async with Session() as s:
         rows = (await s.execute(q)).all()
         ids = [r.user_id for r in rows]

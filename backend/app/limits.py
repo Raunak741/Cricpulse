@@ -8,7 +8,8 @@ import time
 from collections import defaultdict, deque
 from itertools import islice
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException
+from starlette.requests import HTTPConnection
 
 from .bus import bus
 from .config import settings
@@ -72,11 +73,11 @@ async def forgive(key: str, ticket: tuple[str, float]) -> None:
             await bus.redis.zrem(f"cricpulse:limit:{key}", ticket[0])
         except Exception as e:
             log.warning("redis limit failed (%s)", type(e).__name__)
-    if ticket[1] in (q := _hits.get(key, ())):
+    if (q := _hits.get(key)) and ticket[1] in q:
         q.remove(ticket[1])
 
 
-def client_ip(request: Request) -> str:
+def client_ip(request: HTTPConnection) -> str:
     """The visitor's address, from a place the visitor cannot write to."""
     if settings.client_ip_header and (ip := request.headers.get(settings.client_ip_header)):
         return ip.strip()

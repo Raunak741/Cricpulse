@@ -68,6 +68,7 @@ async def setup() -> None:
                     pass  # another server got there first
             async with Session() as s:
                 row = await s.get(Kv, "vapid_private_key")
+        assert row
         _private = row.value
     number = int.from_bytes(base64.urlsafe_b64decode(_private + "=" * (-len(_private) % 4)), "big")
     public_key = _b64(

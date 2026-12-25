@@ -390,3 +390,34 @@ def test_a_request_with_an_odd_length_is_turned_away(length, status):
     }
     asyncio.run(Edge(app, lambda _: [])(scope, None, send))
     assert said[0]["status"] == status
+
+
+def test_one_address_cannot_take_every_connection(tmp_path):
+    """A script could otherwise fill the server until nobody else gets in."""
+    s = Server(tmp_path / "many.db", SOCKETS_PER_ADDRESS="3", TRUST_PROXY="true")
+    url = s.url.replace("http", "ws") + "/ws?matchId=demo"
+
+    async def first(ws):
+        try:
+            return json.loads(await asyncio.wait_for(ws.recv(), 5))["type"]
+        except websockets.ConnectionClosed as e:
+            return e.rcvd.code
+
+    async def go():
+        connect = lambda who="203.0.113.7": websockets.connect(url, additional_headers={"X-Forwarded-For": who})
+        inside = [await connect() for _ in range(3)]
+        said = [await first(ws) for ws in inside]
+        async with connect() as one_more, connect("203.0.113.8") as somebody_else:
+            said += [await first(one_more), await first(somebody_else)]
+        await inside[0].close()
+        await asyncio.sleep(0.2)
+        async with connect() as later:
+            said.append(await first(later))
+        for ws in inside:
+            await ws.close()
+        return said
+
+    try:
+        assert asyncio.run(go()) == ["hello"] * 3 + [1013, "hello", "hello"]
+    finally:
+        s.stop()

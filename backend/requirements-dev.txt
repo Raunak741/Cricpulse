@@ -4,4 +4,5 @@ coverage>=7.10
 fakeredis[lua]>=2.26
 websockets>=14
 ruff==0.17.8                # exact, because another version may lay code out differently
+mypy==2.5.0                 # the types, with the settings in mypy.ini
 nodejs-wheel-binaries>=22   # Node for building the web app when it is not installed
