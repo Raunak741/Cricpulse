@@ -96,3 +96,28 @@ def test_no_password_is_hashed_while_a_ball_is_on_its_way(monkeypatch):
     assert [x for x in order if x != "ball"] == [str(n) for n in range(6)], (
         "and all of them in the end, first come first served"
     )
+
+
+def test_a_request_that_is_inside_does_not_take_the_database_while_a_ball_is_on_its_way(monkeypatch):
+    """A ball needs the database five times. Behind 50 people who log in, each time took 0.2 seconds on the weak server."""
+    from app import db
+
+    order = []
+
+    async def request(n):
+        async with db.Session():
+            order.append(n)
+
+    async def go():
+        door = Door()
+        monkeypatch.setattr(db, "door", door)
+        with door.ball():
+            requests = [asyncio.create_task(request(n)) for n in range(20)]
+            for _ in range(5):
+                async with db.BallSession():
+                    await asyncio.sleep(0)
+            order.append("ball")
+        await asyncio.gather(*requests)
+
+    asyncio.run(go())
+    assert order[0] == "ball" and sorted(order[1:]) == list(range(20))

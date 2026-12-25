@@ -17,7 +17,7 @@ from ..config import settings
 from ..cricket.engine import Ball, MatchState, bucket_for
 from ..cricket.simulator import next_delivery
 from ..cricket.squads import FIXTURES, Fixture
-from ..db import BallRow, InningsSummary, Match, Prediction, RoundResult, Session, WriteSession, now_ms
+from ..db import BallRow, BallSession, InningsSummary, Match, Prediction, RoundResult, Session, WriteSession, now_ms
 from ..door import door
 from ..hub import hub
 from . import predictions, presence
@@ -251,7 +251,7 @@ class Runner:
             # Saved with the ball, so no crash can leave one without a line. The AI may replace it later.
             ball["commentary"], ball["commentarySource"] = engine.generate(ball, nxt.balls).text, "rules"
 
-            async with WriteSession() as s:
+            async with BallSession() as s:
                 m = (await s.execute(select(Match).where(Match.id == self.id).with_for_update())).scalar_one()
                 if m.leader_id != SERVER_ID or m.last_seq != ball["seq"] - 1:
                     raise LostLease

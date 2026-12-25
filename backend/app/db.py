@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import time
 import uuid
+from typing import Self
 
 from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from .config import settings
+from .door import door
 
 IS_SQLITE = settings.database_url.startswith("sqlite")
 engine = create_async_engine(
@@ -40,8 +42,19 @@ if IS_SQLITE:
         conn.exec_driver_sql("BEGIN IMMEDIATE" if conn.get_execution_options().get("writes") else "BEGIN")
 
 
-Session = async_sessionmaker(engine, expire_on_commit=False)
-WriteSession = async_sessionmaker(engine.execution_options(writes=True), expire_on_commit=False)
+class Patient(AsyncSession):
+    """Does not begin while a ball is on its way. The ball needs the database five times, and each time it would have to
+    stand in line behind every request that has work to do."""
+
+    async def __aenter__(self) -> Self:
+        await door.after_the_ball()
+        return await super().__aenter__()
+
+
+_writes = engine.execution_options(writes=True)
+Session = async_sessionmaker(engine, class_=Patient, expire_on_commit=False)
+WriteSession = async_sessionmaker(_writes, class_=Patient, expire_on_commit=False)
+BallSession = async_sessionmaker(_writes, expire_on_commit=False)  # for the ball itself
 
 
 def now_ms() -> int:
