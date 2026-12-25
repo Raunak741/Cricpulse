@@ -42,6 +42,17 @@ test("after every absence in five matches, the figures are the difference betwee
   assert.ok(told > 200);
 });
 
+test("whoever comes back from the other match is not told that a new one has begun", () => {
+  const { balls } = matches[0]!;
+  const there = { ...balls[0]!, matchId: "demo-2", round: 3, seq: 1 };
+  assert.notEqual(
+    recap({ ...there, matchId: balls[0]!.matchId }, balls, team),
+    null,
+    "in the same match it would be told",
+  );
+  assert.equal(recap(there, balls, team), null);
+});
+
 test("a match that ended meanwhile is told by its result, if it was the one the fan was watching", () => {
   const old = matches[0]!.balls.at(-30)!;
   const next = matches[0]!.balls

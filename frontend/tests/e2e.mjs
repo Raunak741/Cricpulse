@@ -643,6 +643,21 @@ async function gettingAround() {
     .filter({ hasText: /England|New Zealand/ })
     .waitFor({ timeout: 8000 });
   note(true, "switching match works and survives a reload");
+  const live = () => /Live/.test(document.querySelector("header")?.textContent ?? "");
+  await p.waitForFunction(live, null, { timeout: 15_000 });
+  await p
+    .getByRole("navigation", { name: "Matches" })
+    .getByRole("button", { name: /IND v AUS|AUS v IND/ })
+    .click();
+  await board(p)
+    .filter({ hasText: /India|Australia/ })
+    .waitFor({ timeout: 8000 });
+  await p.waitForFunction(live, null, { timeout: 15_000 });
+  await p.waitForTimeout(1500);
+  note(
+    (await p.getByRole("status", { name: "While you were away" }).count()) === 0,
+    "whoever comes back from the other match is not told that they were away",
+  );
   const q = await c.newPage();
   await q.goto(`${U}/?match=nope`);
   await q.getByText("The match didn't load").waitFor({ timeout: 8000 });

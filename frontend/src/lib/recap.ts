@@ -17,6 +17,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n === 0 ? "no" : 
 /**
  * `before` is the last ball the fan saw, `balls` the match as it stands, and `previous` how the last one ended.
  * A new match may have begun in the meantime. Then the balls of the old one are gone, but not its result.
+ * Whoever switches to the other match has missed nothing: `before` is a ball of the one they come from.
  */
 export function recap(
   before: Ball,
@@ -25,7 +26,7 @@ export function recap(
   previous?: { round: number; result: { text: string } } | null,
 ): Recap | null {
   const last = balls.at(-1);
-  if (!last || last.seq - before.seq < WORTH_TELLING) return null;
+  if (!last || last.matchId !== before.matchId || last.seq - before.seq < WORTH_TELLING) return null;
   const now = `${team(last.battingTeam)} are ${last.score.runs}/${last.score.wickets} after ${overs(last.score.balls)} overs`;
   if (last.round !== before.round) {
     const ended = previous?.round === before.round ? [`${previous.result.text}.`] : [];
