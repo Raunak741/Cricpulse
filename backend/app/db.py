@@ -6,24 +6,48 @@ server_default or may be NULL.
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from typing import Self
 
-from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    event,
+    false,
+    literal,
+    select,
+    union_all,
+)
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from .config import settings
 from .door import door
 
+log = logging.getLogger("cricpulse.db")
 IS_SQLITE = settings.database_url.startswith("sqlite")
-engine = create_async_engine(
-    settings.database_url,
-    **(
-        {"connect_args": {"timeout": 15}} if IS_SQLITE else {"pool_size": 10, "max_overflow": 10, "pool_pre_ping": True}
-    ),
-)
+
+
+def _engine(connections: int) -> AsyncEngine:
+    """Postgres gets this many connections and never more, so that none has to be opened in a rush."""
+    if IS_SQLITE:
+        return create_async_engine(settings.database_url, connect_args={"timeout": 15})
+    return create_async_engine(settings.database_url, pool_size=connections, max_overflow=0, pool_pre_ping=True)
+
+
+# The balls have connections of their own, one for each match. A ball never stands in line for one behind the fans.
+FOR_FANS, FOR_BALLS = 8, 2
+engine = _engine(FOR_FANS)
+ball_engine = engine if IS_SQLITE else _engine(FOR_BALLS)
 
 if IS_SQLITE:
 
@@ -51,10 +75,34 @@ class Patient(AsyncSession):
         return await super().__aenter__()
 
 
-_writes = engine.execution_options(writes=True)
 Session = async_sessionmaker(engine, class_=Patient, expire_on_commit=False)
-WriteSession = async_sessionmaker(_writes, class_=Patient, expire_on_commit=False)
-BallSession = async_sessionmaker(_writes, expire_on_commit=False)  # for the ball itself
+WriteSession = async_sessionmaker(engine.execution_options(writes=True), class_=Patient, expire_on_commit=False)
+BallSession = async_sessionmaker(ball_engine.execution_options(writes=True), expire_on_commit=False)
+
+
+async def open_connections() -> None:
+    """Opens every connection to Postgres before the first fan is there, and lets each one look at every table once.
+
+    A new connection is hard work for a database with a tenth of a processor, like Render's free one. When the first
+    crowd after a quiet evening needed six at once, a ball had to wait 1.2 seconds to be saved."""
+    if IS_SQLITE:
+        return
+    every_table = union_all(*(select(literal(1)).select_from(t).where(false()) for t in Base.metadata.sorted_tables))
+    for pool, wanted in ((ball_engine, FOR_BALLS), (engine, FOR_FANS)):
+        opened: list[AsyncConnection] = []
+        try:
+            while len(opened) < wanted:
+                opened.append(await pool.connect())
+                await opened[-1].execute(every_table)
+        except Exception as x:  # it allows fewer right now. The others are opened when they are needed
+            log.warning("the database gave %d connections instead of %d: %s", len(opened), wanted, x)
+        for c in opened:
+            await c.close()  # back to the pool. It stays open
+
+
+async def close_connections() -> None:
+    await engine.dispose()
+    await ball_engine.dispose()
 
 
 def now_ms() -> int:

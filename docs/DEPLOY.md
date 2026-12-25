@@ -34,7 +34,7 @@ With the two swapped, it fills a new and empty database at any host. On Render y
 
 Then set `DATABASE_URL` to the new address, just as the host shows it. Nobody has to log in again.
 
-As a new home, [Supabase](https://supabase.com) fits better than Neon (use its *session pooler* address). Neon's 100 free compute hours a month last about 17 days for a match that never stops.
+As a new home, [Supabase](https://supabase.com) fits better than Neon (use its *session pooler* address). Neon's 100 free compute hours a month last about 17 days for a match that never stops. The server keeps ten connections open, so there are twenty for a moment during a deploy. If the database allows fewer, it starts anyway.
 
 ## Or pay for a few weeks
 

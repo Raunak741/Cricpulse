@@ -23,7 +23,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .answers import Health, Status
 from .bus import bus
 from .config import settings
-from .db import User, WriteSession, engine
+from .db import User, WriteSession, close_connections, open_connections
 from .edge import Edge
 from .hub import hub
 from .migrations import migrate
@@ -75,6 +75,7 @@ async def ensure_admin() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await migrate()
+    await open_connections()
     await ensure_admin()
     await push.setup()
     await bus.start(handle_event)
@@ -115,7 +116,7 @@ async def lifespan(_: FastAPI):
     await hub.close_all()
     await bus.stop()
     await llm.close()
-    await engine.dispose()
+    await close_connections()
 
 
 ABOUT = """Live matches, over predictions, chat, rooms and questions about the match.

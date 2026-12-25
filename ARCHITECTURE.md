@@ -57,6 +57,8 @@ In a container of that size, with 50 people signing up and logging in at the sam
 
 One rare pause was left. About once a minute in such a rush, Python's garbage collector looked through all 143,000 objects of the server and stopped everything for 0.3 to 0.7 seconds. A ball that was on its way just then took up to a second. These objects are there from the start and stay for good, so `gc.freeze()` leaves them out. In 24 runs since then the slowest ball took 0.21 seconds. `scripts/rush_test.py` measures it, and GitHub runs it on every push.
 
+All of that was measured with a database that had a whole processor. Render's free one has a tenth. After a quiet evening the live server held four connections to it, the first crowd needed at least six more at the same moment, and opening them kept the database so busy that one ball took 1.2 seconds. Now the server opens all ten when it starts and never another one, and two of them are for the balls alone (`open_connections` in `db.py`). In 18 rushes right after a start, with a database of that size, the slowest ball took 2.1 seconds before and 0.2 seconds now. GitHub's test has such a small database too since then.
+
 ### What the browser does
 
 | When | What the page does |

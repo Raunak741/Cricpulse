@@ -27,6 +27,12 @@ jobs:
         working-directory: backend
       - run: sh backend/run_tests.sh
         env: { COVERAGE: "1", COVERAGE_MIN: "90" }
+      # Every server opens its ten connections when it starts, and up to a dozen of them run at the same time.
+      - run: |
+          docker exec $PG psql -U postgres -c "alter system set max_connections = 400"
+          docker restart $PG
+          timeout 60 sh -c 'until docker exec $PG pg_isready; do sleep 1; done'
+        env: { PG: "${{ job.services.postgres.id }}" }
       - run: sh backend/run_tests.sh
         env: { TEST_POSTGRES: "postgresql://postgres@127.0.0.1:5432", TEST_REDIS: "redis://127.0.0.1:6379/0" }
 
@@ -76,7 +82,8 @@ jobs:
       - run: docker compose logs --tail 40
         if: failure()
 
-  # The same image, once, as weak as Render's free plan, and fifty people who do everything at the same moment.
+  # The same image, once, with a server and a database as weak as Render's free ones, and fifty people who do everything
+  # at the same moment.
   weak:
     runs-on: ubuntu-latest
     services:
@@ -91,6 +98,7 @@ jobs:
         with: { python-version: "3.13", cache: pip, cache-dependency-path: "backend/requirements*" }
       - run: pip install -r backend/requirements-dev.txt
       - run: docker build -q -t cricpulse .
+      - run: docker update --cpus 0.1 --memory 256m --memory-swap 256m ${{ job.services.postgres.id }}
       - run: >
           docker run -d --name weak --cpus 0.15 --memory 512m --network host
           -e DATABASE_URL=postgresql://postgres@127.0.0.1:5432/postgres
