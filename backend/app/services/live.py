@@ -45,6 +45,7 @@ class Runner:
         self.previous: dict[str, Any] | None = None
         self.summaries: list[dict[str, Any]] = []
         self.leader = False
+        self.bowled = 0
         self.speed, self.paused_until = 1.0, 0.0
         self.rng = random.Random()
         self.commands: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
@@ -280,6 +281,7 @@ class Runner:
                     )
                 await s.commit()
             self._take(ball, nxt)
+            self.bowled += 1
         return ball
 
     def spawn(self, coro: Awaitable[None]) -> None:

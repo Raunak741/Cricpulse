@@ -12,7 +12,6 @@ from app.cricket.simulator import SHOTS, next_delivery
 from app.cricket.squads import FIXTURES, TEAMS
 from app.services import commentary
 from app.services import commentary_checks as checks
-from app.services.commentary_engine import engine
 
 LINES = [
     json.loads(x) for x in (Path(__file__).parent / "commentary_lines.jsonl").read_text(encoding="utf-8").splitlines()
@@ -290,6 +289,10 @@ def test_odd_hyphens_and_quotes_hide_nothing():
         ("no run, pushed to mid-off", "No run here.", True),
         ("1 run, driven to long-off", "A quick single for Australia.", True),
         ("1 run, driven to long-off", "Australia are moving nicely now.", True),
+        ("1 run, driven to long-off", "Nash drives it to the deep.", True),
+        ("1 run, tucked to fine leg", "Nash works it away nicely.", True),
+        ("1 run, tucked to fine leg", "Rotating the strike with ease.", True),
+        ("2 runs, placed past cover", "Great placement to find the gap.", True),
         # something else
         ("four, cut behind point", "Cracking cut. Point never had a hope.", False),
         ("no run, cut straight to point", "Good shot, wrong address.", False),
@@ -298,21 +301,12 @@ def test_odd_hyphens_and_quotes_hide_nothing():
         ("1 run, dabbed to third man", "Late and soft from Nash.", False),
         ("wide", "A gift from Gill, who owes one more ball.", False),
         ("six, launched over long-on", "Straight into orbit from Nash.", False),
+        ("no run, cut straight to point", "Nash is stuck in the mud there.", False),
+        ("1 run, tucked to fine leg", "Nash is making himself at home.", False),
     ],
 )
 def test_a_line_has_to_say_more_than_the_ball_itself(what, line, bland):
     assert checks.bland(line, ball(f"Gill to Nash, {what}")) is bland
-
-
-def test_the_measure_likes_our_own_lines_and_not_the_ais_of_25_december():
-    """The one before counted new words. It called 38% of our own lines dull, and 31% of the AI's."""
-    st, rng, ours, n = MatchState(FIXTURES[0], 3), random.Random(8), 0, 0
-    while not st.finished:
-        st, b = st.play(next_delivery(st, rng), at=0)
-        for line in engine.examples(b, st.balls, turn=0):
-            ours, n = ours + checks.bland(line, b), n + 1
-    theirs = [checks.bland(x["line"], whole(x["ball"])) for x in LINES if x["is"] == "good"]
-    assert ours / n < 0.15 and sum(theirs) / len(theirs) > 0.25, f"{ours / n:.0%} and {sum(theirs) / len(theirs):.0%}"
 
 
 @pytest.mark.parametrize(

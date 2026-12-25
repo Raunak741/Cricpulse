@@ -239,3 +239,16 @@ export type ServerEvent =
   | { type: "viewers"; count: number }
   | { type: "pong"; t: number | null; serverTime: number }
   | { type: "error"; message: string };
+
+/** What one server says about itself, since it started. */
+export interface Status {
+  startedAt: number;
+  balls: number;
+  fans: number;
+  commentary: {
+    shown: number;
+    refused: number;
+    overruled: { ball: string; line: string; why: string; at: number }[];
+  };
+  models: { name: string; good: number; failed: number; seconds: number | null; resting: boolean }[];
+}

@@ -1148,3 +1148,28 @@ def test_a_question_is_answered_within_five_seconds_when_every_model_is_stuck(mo
     a = ask_q("who is the top scorer?", match_at(60))
     assert time.monotonic() - t < 4.6
     assert a["answered"] and a["source"] == "rules" and a["facts"] == ["top_scorer"]
+
+
+def test_the_log_says_now_and_then_which_models_do_the_work(monkeypatch, caplog):
+    """Counted since the start, and told as the difference to the last time."""
+    from app.services import llm as module
+
+    c = LLM()
+    c.smart, c.fast, c.bulk, c.story = [Endpoint("gemini", "k", "one")], [], [Endpoint("gemini", "k", "idle")], []
+    one, naps = c.smart[0], []
+
+    async def nap(_):
+        naps.append(1)
+        if len(naps) == 3:
+            raise asyncio.CancelledError
+        one.good, one.bad, one.seconds = one.good + 4, one.bad + 1, one.seconds + 6.0
+
+    monkeypatch.setattr(module, "asyncio", type("A", (), {"sleep": staticmethod(nap)}))
+    caplog.set_level("INFO", "cricpulse.llm")
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(c.report(600))
+    assert (
+        caplog.text.count("AI in the last 10 minutes: one 4 good, 1 failed, 1.5 s each") == 2
+        and "idle" not in caplog.text
+    )
+    assert (one.good, one.bad) == (8, 2)

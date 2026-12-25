@@ -46,7 +46,7 @@ class Endpoint:
     json_mode: bool = True
     system_role: bool = True
     thinking: bool = True
-    # since the last report in the log
+    # since the server started
     good: int = 0
     bad: int = 0
     seconds: float = 0
@@ -367,20 +367,19 @@ class LLM:
 
     async def report(self, every: float = 600) -> None:
         """A line in the log now and then: which models are doing the work, and how well."""
+        before: dict[int, tuple[int, int, float]] = {}
         while True:
             await asyncio.sleep(every)
-            said = [
-                f"{e.model} {e.good} good, {e.bad} failed"
-                + (f", {e.seconds / e.good:.1f} s each" if e.good else "")
-                + ("" if e.open else ", resting")
-                for e in self.everyone
-                if e.good or e.bad
-            ]
+            said = []
+            for e in self.everyone:
+                was = before.get(id(e), (0, 0, 0.0))
+                good, bad, seconds = e.good - was[0], e.bad - was[1], e.seconds - was[2]
+                before[id(e)] = e.good, e.bad, e.seconds
+                if good or bad:
+                    took, rests = f", {seconds / good:.1f} s each" if good else "", "" if e.open else ", resting"
+                    said.append(f"{e.model} {good} good, {bad} failed{took}{rests}")
             if said:
                 log.info("AI in the last %.0f minutes: %s", every / 60, "; ".join(said))
-            for e in self.everyone:
-                e.good = e.bad = 0
-                e.seconds = 0
 
     async def close(self) -> None:
         if self.http:

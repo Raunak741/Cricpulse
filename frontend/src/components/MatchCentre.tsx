@@ -195,10 +195,15 @@ function Centre() {
               </div>
             </div>
             <footer className="pt-2 text-center text-[13px] text-muted">
-              {match ? `${match.venue}. ` : ""}This demo match never stops, so there's always something to watch.{" "}
-              <a href="/privacy" className="inline-block py-1 font-semibold text-ink underline underline-offset-2">
-                What we keep and who sees it
-              </a>
+              <p>{match ? `${match.venue}. ` : ""}This demo match never stops, so there's always something to watch.</p>
+              <p className="flex flex-wrap justify-center gap-x-5 font-semibold text-ink underline underline-offset-2">
+                <a href="/proof" className="py-1.5">
+                  Put this site to the test
+                </a>
+                <a href="/privacy" className="py-1.5">
+                  What we keep and who sees it
+                </a>
+              </p>
             </footer>
           </>
         )}

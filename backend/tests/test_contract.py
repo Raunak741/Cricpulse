@@ -320,6 +320,7 @@ def test_every_answer_is_what_the_api_page_says(server, admin):
         base_url=server.url, headers={"Authorization": f"Bearer {signed_in['token']}"}, timeout=20
     )
     call(anybody, "GET", "/api/health")
+    call(anybody, "GET", "/api/status")
     call(anybody, "GET", "/api/matches")
     call(anybody, "GET", "/api/real-matches")
     assert len(call(anybody, "GET", match + "/balls", params={"since": 0})["balls"]) > 0

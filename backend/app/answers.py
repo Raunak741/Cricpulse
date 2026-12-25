@@ -34,6 +34,39 @@ class Ok(Answer):
     ok: Literal[True]
 
 
+class Overruled(Answer):
+    ball: str = Field(examples=["Boyd to Iyer, four, flicked through midwicket"])
+    line: str = Field(description="What the AI wanted to say", examples=["Boyd gives him width, and Iyer cashes in."])
+    why: str = Field(examples=["that ball was not on the off side: 'width'"])
+    at: int
+
+
+class Lines(Answer):
+    shown: int
+    refused: int = Field(
+        description="By the checks. The AI then has to try again, and our own line stays until it does better"
+    )
+    overruled: list[Overruled] = Field(description="The last ones that were refused, newest first")
+
+
+class Model(Answer):
+    name: str
+    good: int
+    failed: int = Field(description="Too busy, out of its free allowance, too slow or garbled")
+    seconds: float | None = Field(description="How long a good answer took on average")
+    resting: bool = Field(description="It failed just now and is left alone for a while")
+
+
+class Status(Answer):
+    """What one server says about itself, since it started."""
+
+    startedAt: int
+    balls: int
+    fans: int = Field(description="Watching now, on all servers")
+    commentary: Lines
+    models: list[Model]
+
+
 # ---- accounts ----------------------------------------------------------------
 class User(Answer):
     id: str

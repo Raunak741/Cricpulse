@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .answers import Health
+from .answers import Health, Status
 from .bus import bus
 from .config import settings
 from .db import User, WriteSession, engine
@@ -28,7 +28,7 @@ from .hub import hub
 from .migrations import migrate
 from .routers import auth, matches, real, social, ws
 from .security import hash_password
-from .services import accounts, commentary, presence, push
+from .services import accounts, commentary, presence, push, status
 from .services.live import handle_event, runners
 from .services.llm import llm
 from .services.real_scores import real_scores
@@ -171,6 +171,12 @@ async def invalid(_: Request, e: RequestValidationError) -> JSONResponse:
 @app.get("/api/health", tags=["health"], response_model=None, responses={200: {"model": Health}})
 async def health() -> dict:
     return {"status": "ok"}
+
+
+@app.get("/api/status", tags=["health"], response_model=None, responses={200: {"model": Status}})
+async def about_this_server() -> dict:
+    """Which AI models do the work, and what the checks did not let them say."""
+    return status.view()
 
 
 for module in (auth, matches, real, social, ws):

@@ -6,7 +6,7 @@
  * BROWSER_CHANNEL=msedge or chrome uses an installed browser; otherwise Playwright's own Chromium
  * (`npx playwright-core install chromium`). ADMIN_EMAIL and ADMIN_PASSWORD add the admin's part.
  * Test messages only ever go to private rooms. The predictions part puts a test fan on the leaderboard, so
- * against the live site name the other parts: first laptop phone questions rooms slow offline accounts around
+ * against the live site name the other parts: first laptop phone questions rooms slow offline accounts around proof
  * The part "asleep" needs a server on this machine.
  */
 import { readFileSync } from "node:fs";
@@ -239,6 +239,29 @@ async function predictions() {
   );
   const wide = await fitsAt(p, 320);
   note(!wide.length, `all of that fits a screen of 320 pixels ${wide}`);
+}
+
+/** The page where anybody can put the site to the test, on a phone, with all of it at once. */
+async function proof() {
+  const p = await open(await context(phone));
+  await p.getByRole("link", { name: "Put this site to the test" }).click();
+  await p.getByRole("heading", { name: "Put it to the test" }).waitFor();
+  await accessible(p, "the test page");
+  for (const name of [/Cut my connection/, /Send in 50 fans/, /Try to cheat/])
+    await p.getByRole("button", { name }).click();
+  const seen = (text) => p.getByText(text).waitFor({ timeout: 60_000 });
+  await Promise.all([
+    seen(/bowled while you were away, and all of them are here/),
+    seen(/All three balls reached all 50 fans/),
+    seen(/for the over that is being bowled: refused/),
+    seen(/20 taps at once for the next over: 1 counted, 19 refused/),
+    seen(/This server started/),
+  ]);
+  note(true, "a lost network, fifty fans and two ways to cheat: the test page finds the server right");
+  await accessible(p, "the test page with its results");
+  await p.setViewportSize({ width: 320, height: 700 });
+  const why = await tooWide(p);
+  note(!why, `the test page fits a screen of 320 pixels ${why ?? ""}`);
 }
 
 async function questions() {
@@ -718,6 +741,7 @@ const parts = {
     phone: onPhone,
     predictions,
     questions,
+    proof,
     rooms,
     slow: slowNetwork,
     asleep: sleepingServer,

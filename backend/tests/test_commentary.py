@@ -252,7 +252,7 @@ def test_the_same_words_do_not_come_back_for_a_dozen_balls(desk, monkeypatch, fr
     """A model with 36 sentences. In one call it uses each once, but it starts from the same one every time: it does not
     know what it said in the call before. So it has to be told."""
     monkeypatch.setattr(commentary.Commentator, "FRESH", fresh)
-    how = "calm neat sharp smart brave clever tidy honest bold simple quiet clean crisp proper patient careful relaxed cheeky fresh gentle steady stern lively eager polite modest sincere tricky funny lovely serious sensible earnest curious playful tense"
+    how = "calm neat sharp smart brave clever noble honest bold rare quiet wise crisp proper patient careful relaxed cheeky fresh grand steady stern lively eager polite modest sincere tricky funny proud serious sensible earnest curious merry tense"
     what = "moment idea answer contest battle duel thought plan look question story lesson scene choice puzzle response gesture reply exchange argument message promise statement attempt effort habit attitude mood test bargain task job riddle chat debate deal"
     ways, said = [f"What a {h} {w} that is" for h, w in zip(how.split(), what.split(), strict=True)], []
     ask = commentary.llm.ask_json
@@ -480,3 +480,32 @@ def test_the_judge_is_asked_about_every_line_and_may_be_silent(monkeypatch, answ
     assert (
         out == {"all": {"b1": {"invented": 0.1, "broken": 0.1}} | second, "one is missing": second, "none": {}}[answers]
     )
+
+
+def test_everybody_can_see_what_the_ai_was_not_allowed_to_say(desk, monkeypatch):
+    """The page where anybody can put the site to the test shows it, with the reason."""
+    from app.answers import Status
+    from app.services import status
+
+    monkeypatch.setattr(status, "llm", desk.llm)
+    desk.llm.fast = desk.llm.loan
+    monkeypatch.setattr(commentary, "tally", commentary.Counter())
+    monkeypatch.setattr(commentary, "overruled", commentary.deque(maxlen=12))
+    seqs = desk.run(both("Kohli would be proud.", second=FINE))
+    seen = Status.model_validate(status.view()).model_dump()
+    assert seen["commentary"]["shown"] == len(desk.stored) > 200 and seen["commentary"]["refused"] >= len(desk.stored)
+    first = seen["commentary"]["overruled"][0]
+    assert (
+        len(seen["commentary"]["overruled"]) == 12
+        and first["line"] == "Kohli would be proud."
+        and "Kohli" in first["why"]
+    )
+    assert first["ball"].count(" to ") >= 1 and len(seqs) > 200
+    (quick,) = [m for m in seen["models"] if m["name"] == "small-lite"]
+    assert quick["good"] == len(desk.asked) and quick["failed"] == 0 and not quick["resting"]
+
+
+def test_a_foul_line_is_neither_shown_nor_quoted(desk, monkeypatch):
+    monkeypatch.setattr(commentary, "overruled", commentary.deque(maxlen=12))
+    desk.run(both("{batter} is a bloody idiot.", second="{batter} is a bastard."))
+    assert not commentary.overruled and not desk.stored

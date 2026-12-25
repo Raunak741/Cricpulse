@@ -14,7 +14,7 @@ import json
 import logging
 import re
 import time
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
@@ -23,19 +23,33 @@ from sqlalchemy import select, update
 from ..config import settings
 from ..cricket.engine import Ball, MatchState, overs_text, plural
 from ..cricket.squads import TEAMS
-from ..db import BallRow, InningsSummary, Kv, Session, WriteSession
+from ..db import BallRow, InningsSummary, Kv, Session, WriteSession, now_ms
 from ..text import clean
 from . import facts as F
-from .commentary_checks import bland, copied, fault, headline_fault, how_close, phrases, plain, without_memory, wording
+from .commentary_checks import (
+    RUDE,
+    bland,
+    copied,
+    fault,
+    headline_fault,
+    how_close,
+    phrases,
+    plain,
+    without_memory,
+    wording,
+)
 from .commentary_engine import engine
 from .commentary_judge import doubts
 from .llm import Endpoint, llm
+from .moderation import blocked_by_rules
 from .presence import watched
 
 if TYPE_CHECKING:
     from .live import Runner
 
 log = logging.getLogger("cricpulse.commentary")
+tally: Counter[str] = Counter()  # what became of the AI's lines since this server started
+overruled: deque[dict[str, Any]] = deque(maxlen=12)  # the last that were refused, newest first
 
 SYSTEM = """You are a cricket commentator whom fans in India love: warm, quick and a little cheeky. You get JSON: {"balls": [{"seq": n, "bowler": "...", "batter": "...", "what": "...", "like": ["...", "..."]}], "said": ["..."]}.
 The fan has just read "what" on a phone. Under it goes your line: a reaction of 4 to 16 words, the way people talk.
@@ -128,7 +142,7 @@ class Commentator:
 
     # Balls that may wait (more than an innings), in one call, and in a call that should be back soon.
     KEEP, BATCH, FEW = 160, 16, 8
-    CROWD, LARGE = 24, 24  # so many balls waiting mean that most calls fail, and then more of them go into one call
+    CROWD = 24  # so many balls waiting mean that most calls fail. Then there are two at a time
     TRIES = 5
     FRESH = 12  # balls before a turn of speech may come back
     # Seconds between quick calls, sooner than that for a wicket or a six, and until the next try after a failure.
@@ -234,7 +248,7 @@ class Commentator:
         if not free:
             return
         # The model writes 50 words a second, so half as many balls are back in half the time.
-        size = self.LARGE if self.crowded else self.FEW if looking and len(free) <= self.BATCH else self.BATCH
+        size = self.FEW if looking and len(free) <= self.BATCH else self.BATCH
         batch = free[-size:]
         self.next_steady = now + (settings.commentary_every if looking else settings.commentary_every_unwatched)
         if not await self._ask(
@@ -310,6 +324,7 @@ class Commentator:
             writer,
             ", ".join(f"{n} {what}" for what, n in sorted(verdicts.items())) or "none usable",
         )
+        tally.update(verdicts)
         for key, p in (await doubts(shown)).items():  # for now only to see how good it is
             ball, line = shown[key]
             log.info("judge %.2f %.2f: %s | %s", p["invented"], p["broken"], ball["text"].partition(", ")[2], line)
@@ -317,8 +332,12 @@ class Commentator:
 
     def _verdict(self, line: str, ball: Ball, heard: dict[str, Any]) -> str:
         """ "kept", or what is wrong with a line. Ours is good, so one that is merely true does not replace it."""
+        if RUDE.search(line) or blocked_by_rules(line):
+            log.warning("refused, rude")
+            return "refused"
         if why := fault(line, ball):
             log.info("refused, %s: %s | %s", why, ball["text"], line[:200])
+            overruled.appendleft({"ball": ball["text"], "line": line[:200], "why": why, "at": now_ms()})
             return "refused"
         if bland(line, ball) or ("fact" not in heard and re.search(r"\d", line)):  # a figure that nobody asked for
             return "dull"

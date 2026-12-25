@@ -42,6 +42,14 @@ FAMOUS = re.compile(
 )
 
 
+# No model has written any of these so far. The chat's own filter knows worse words, but lets "Gill is an idiot" wait for the AI.
+RUDE = re.compile(
+    r"\b(idiot\w*|moron\w*|stupid\w*|dumb\w*|fools?|losers?|clowns?|coward\w*|pathetic|useless|worthless|trash|garbage|rubbish|disgrace\w*|"
+    r"bloody|damn\w*|hell|crap\w*|bastard\w*|arse|ass|drunk\w*|ugly|fat|lazy)\b",
+    re.I,
+)
+
+
 def ball_facts(b: Ball) -> dict[str, Any]:
     """Everything a line about this ball may draw on."""
     s, team = b["score"], TEAMS[b["battingTeam"]].name
@@ -708,26 +716,38 @@ def grounded(line: str, b: Ball) -> bool:
 
 
 # ---- true, but is it worth reading? ----------------------------------------------
+def _stem(word: str) -> str:
+    """Nudges, nudged and nudging are one word, clip and clipped too. Battle and batter are not."""
+    for end in ("ing", "ed", "en", "ly", "es", "s", "e"):
+        if word.endswith(end) and len(word) - len(end) > 2:
+            word = word[: -len(end)]
+            return word[:-1] if word[-1] == word[-2] and word[-1] not in "ls" else word
+    return word
+
+
 def _stems(text: str) -> set[str]:
-    return {w[:4] for w in re.findall(r"[a-z]{2,}", text.lower())}  # nudged and nudges are the same word
+    return {_stem(w) for w in re.findall(r"[a-z]{2,}", text.lower())}
 
 
 # Grammar, the score, and what can be said of any ball at all.
-_FILLER = _stems("""a an the to for of off on in at by from with and as is are was be it its that this these his he him they them no not so but
-if while who which what when where there here just only more extra because though after into through past towards up out down away back way run runs ball
-balls over single dot delivery bowler batter batters pick take takes collect get gets getting now still stay remain move moving go goes score scoreboard
-total tally rate reach climb keep kept tick strike rotate gap find found quick easy solid firm nice well good simple tidy bring brought add side field
-fielder luck unable cost concede came come leave left need require target sit settle make made making lovely fine beautiful control purposeful useful
-comfortable clean gentle massive huge big shot hit drive play safe defence defense have has had been being chase one two three four six""")
+_FILLER = _stems("""a an the to for of off on in at by from with and as is are was be it its that this these those his her him he they them their no not
+so but if while who which what when where there here just only more extra because though although after into through past towards up out down away back
+way run ran ball over single dot delivery bowler batter bowling batting pick take took taken collect get got still stay remain now move go going goes
+gone went score scoring scoreboard total tally rate reach climb keep kept tick strike rotate rotation gap find found quick quickly easy easily solid
+solidly firm firmly nice nicely well very good simple tidy bring brought add side field fielder luck lucky unable cost concede conceded leave
+left need require target sit sat settle make made lovely fine beautiful beautifully control controlled purposeful useful comfortable comfortably clean
+cleanly gentle gently massive huge big shot hit drive play safe safely defence defense defensive have has had been being chase work ease deep great
+one two three four six""")
 _SHOT = re.compile(r"(?:no run|\d runs?|four|six), (\w+)(.*)")
 _NO_PLACE = frozenset("the and out over past through straight wide back off his".split())
 
 
 def bland(line: str, b: Ball) -> bool:
-    """True if a fan who has just read the description learns and feels nothing new: "Nash clips it to midwicket for two."."""
+    """True if a fan who has just read the description learns and feels nothing new: "Nash clips it to midwicket for two.".
+    A line needs two words that are neither in it nor said of every other ball."""
     told = f"{b['text']} {b['batter']} {b['bowler']} {TEAMS[b['battingTeam']].name} {TEAMS[b['bowlingTeam']].name}"
     own = _stems(line) - _stems(told) - _FILLER
-    if not own:
+    if len(own) < 2:
         return True
     if len(own) > 2 or not (m := _SHOT.match(b["text"].partition(", ")[2])):
         return False

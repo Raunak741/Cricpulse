@@ -20,7 +20,7 @@ from app.services import llm as models
 from app.services.llm import LLM, Endpoint
 
 START, MINUTES = 1000.0, 10
-HOW = "calm neat sharp smart brave clever tidy honest bold simple quiet clean crisp proper patient careful relaxed cheeky".split()
+HOW = "calm neat sharp smart brave clever noble honest bold rare quiet wise crisp proper patient careful relaxed cheeky".split()
 WHAT = "moment idea answer contest battle duel thought plan look question story lesson scene choice puzzle response".split()
 
 
