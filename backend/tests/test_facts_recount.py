@@ -169,6 +169,11 @@ def test_the_innings(seed):
                 assert f["last_5_overs"].endswith(
                     f" {s.name} scored {many(scored, 'run')} and lost {many(lost, 'wicket')}."
                 )
+                for n in (1, 2, 3, 7, 25):
+                    part = [s.full[k] for k in sorted(s.full)[-n:]]
+                    scored, lost = (sum(b[k] for o in part for b in o) for k in ("runs", "isWicket"))
+                    told = facts.last_overs(st, n)["last_overs"]
+                    assert told.endswith(f" {s.name} scored {many(scored, 'run')} and lost {many(lost, 'wicket')}.")
 
 
 @pytest.mark.parametrize("seed", range(6))

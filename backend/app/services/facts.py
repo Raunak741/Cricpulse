@@ -281,6 +281,16 @@ def _last_of_the_first(st: MatchState) -> str:
     return f" {T(i.batting)}'s last one was {w['player']}, {i.bat[w['playerId']].out}, at {w['runs']}/{w['wicket']} in over {w['over']}."
 
 
+def last_overs(st: MatchState, n: int) -> Facts:
+    """The last `n` overs that are complete, or as many as there are."""
+    inn = st.current
+    if not (part := _finished(inn)[-n:]):
+        return {"last_overs": f"The first over of {T(inn.batting)}'s innings is still being bowled."}
+    runs, wickets = (sum(o[k] for o in part) for k in ("runs", "wickets"))
+    which = _last(len(part), "completed over")
+    return {"last_overs": f"In {which} {T(inn.batting)} scored {plural(runs)} and lost {plural(wickets, 'wicket')}."}
+
+
 def _lately(st: MatchState) -> Facts:
     inn, last, now = st.current, st.balls[-1], st.current.overs[-1]
     recent = [b for b in st.balls[-12:] if b["innings"] == last["innings"]]  # the other side's balls are another story
@@ -298,12 +308,7 @@ def _lately(st: MatchState) -> Facts:
         f["last_over"] = (
             f"The last completed over, over {o['over']}, bowled by {inn.bowl[o['bowler']].name}, went for {plural(o['runs'])}: {', '.join(o['balls'])}. That makes it {verdict}: {T(inn.batting)} score at {rate} an over."
         )
-    five = finished[-5:]
-    f["last_5_overs"] = (
-        f"In {_last(len(five), 'completed over')} {T(inn.batting)} scored {plural(sum(o['runs'] for o in five))} and lost {plural(sum(o['wickets'] for o in five), 'wicket')}."
-        if five
-        else f["last_over"]
-    )
+    f["last_5_overs"] = last_overs(st, 5)["last_overs"]
     hit = next((b for b in reversed(st.balls) if b["innings"] == inn.number and (b["isFour"] or b["isSix"])), None)
     f["last_boundary"] = f"{T(inn.batting)} have not hit a boundary yet."
     if hit:  # and the last of the other kind, for "when was the last six"

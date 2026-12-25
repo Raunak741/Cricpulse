@@ -93,6 +93,9 @@ def test_rules_answer_when_the_model_fails(model):
         ("who will win?", "win_chance"),
         ("Analyze the current batter vs bowler matchup", "matchup"),
         ("what happened in over 3", "over:2:3"),
+        ("What was the score after 10 overs of the first innings?", "over:1:10"),
+        ("what happened in over 3 of the second innings", "over:2:3"),
+        ("the 4th over in the 1st innings", "over:1:4"),
         ("who won the toss", "toss"),
         ("how many sixes have Australia hit", "boundaries:AUS"),
         ("last wicket", "last_wicket"),
@@ -169,6 +172,24 @@ def test_what_nobody_measures_is_refused_whatever_the_model_picks(model):
     for q in ("Who hit the longest six?", "sabse lamba six kisne mara", "How many metres was that six?"):
         a = ask_q(q, match_at(170))
         assert not a["answered"], q
+
+
+@pytest.mark.parametrize("q", ["Who will win the next match?", "will India win tomorrow", "अगला मैच कौन जीतेगा?"])
+def test_another_match_is_not_this_one_whatever_the_model_picks(model, q):
+    """25 December, on the live site: the rules knew that this has no answer, and the AI offered today's forecast."""
+    model["reply"] = {"answerable": True, "facts": ["win_chance"]}
+    assert ask_q(q, match_at(150))["answer"] == ask.REFUSAL
+    assert ask_q("When does the next match start?", match_at(150))["answered"], "that is known: right after this one"
+
+
+@pytest.mark.parametrize(
+    "q", ["Is Australia's run rate better than India's?", "Who hit more sixes, India or Australia?"]
+)
+def test_half_an_answer_says_what_is_missing(q):
+    for st, missing in ((match_at(60), True), (match_at(200), False)):
+        f = facts.build(st)
+        told = " ".join(f[i] for i in ask.by_rules(q, st, f))
+        assert "India" in told and "Australia" in told and ("have not batted yet" in told) is missing, told
 
 
 def test_a_question_that_names_no_side_is_about_both():
@@ -391,6 +412,12 @@ def test_the_same_answer_is_not_given_twice(model):
         ask._known.clear()
         model["reply"] = {"answerable": True, "facts": picks}
         assert ask_q("who has looked best out there", match_at(170))["facts"] == shown
+
+
+def test_the_model_cannot_swap_the_innings(model):
+    model["reply"] = {"answerable": True, "facts": ["over:2:3", "over:1:3"]}
+    assert ask_q("How did over 3 of the first innings go?", match_at(170))["facts"] == ["over:1:3"]
+    assert ask_q("How did over 3 of the second innings go?", match_at(170))["facts"] == ["over:2:3"]
 
 
 def test_the_model_cannot_swap_players_or_overs(model):

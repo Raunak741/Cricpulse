@@ -111,7 +111,11 @@ OWN_WORDS: list[tuple[str, tuple[str, ...]]] = [
         r"(last|previous) (completed )?over (been )?(a )?(very )?(good|bad|tight|expensive|costly|cheap|quiet|big|great)( one)?|(good|bad|great|tight) last over",
         ("last_over",),
     ),
-    (r"last (5|five|few) overs", ("last_5_overs",)),
+    (r"last ((\d+|two|three|four|five|six|seven|eight|nine|ten|few|couple of) )overs", ("last_overs",)),
+    (
+        r"(finish|complet|bowl|us)(ed|es)? (out )?(his|their|all|the|all his|all their) (quota|(full )?(four|4) overs)",
+        ("attack:{bowl}",),
+    ),
     (r"last (boundary|four|six)\b", ("last_boundary",)),
     (
         r"faced (the )?most( balls| deliveries)?|most balls( faced)?|batted (the )?longest|longest (innings|knock)",
@@ -573,18 +577,12 @@ def by_rules(question: str, st: MatchState, facts: dict[str, str]) -> list[str]:
         return [] if odd else [i for i in _on_players(q, players[:3], facts) if i in facts][:3]
     named = [k for k in dict.fromkeys(kind for _, kind in words) if k in TEAMS]
     for rules, own in ((OWN_WORDS, True), (RULES, False)):
-        if not own and (odd or (over := _over_asked(q)) is not None):
-            return (
-                []
-                if odd
-                else [
-                    k
-                    for k in (
-                        f"over:{i.number}:{over}" for i in reversed(st.innings) if not named or i.batting in named
-                    )
-                    if k in facts
-                ][:1]
-            )
+        if not own and odd:
+            return []
+        if not own and (over := _over_asked(q)) is not None:
+            number = _innings_number(q)
+            ways = [i for i in reversed(st.innings) if (not named or i.batting in named) and number in (None, i.number)]
+            return [k for i in ways if (k := f"over:{i.number}:{over}") in facts][:1]
         for pattern, ids in rules:
             if (hit := " ".join(m[0] for m in re.finditer(pattern, q))) and all(w in hit for w in odd):
                 return _with_teams(ids, q, named, st, facts)
@@ -620,12 +618,16 @@ def _on_players(q: str, players: list[str], facts: dict[str, str]) -> list[str]:
     return ids
 
 
+def _innings_number(q: str) -> int | None:
+    m = re.search(r"\b(first|1st|second|2nd) innings?\b", q)
+    return {"f": 1, "1": 1, "s": 2, "2": 2}[m[1][0]] if m else None
+
+
 def _innings_named(q: str, st: MatchState) -> Innings | None:
-    m = re.search(r"\b(first|1st|second|2nd|this|current) innings?\b", q)
-    if not m:
-        return None
-    n = 0 if m[1] in ("first", "1st") else len(st.innings) - 1 if m[1] in ("this", "current") else 1
-    return st.innings[n] if n < len(st.innings) else None
+    if re.search(r"\b(this|current) innings?\b", q):
+        return st.current
+    n = _innings_number(q)
+    return st.innings[n - 1] if n and n <= len(st.innings) else None
 
 
 # What is only known of the side batting now, and what says the same of an innings that is over.
@@ -634,6 +636,15 @@ WHEN_OVER = {
     "last_wicket": "wickets:{team}",
     "partnership": "best_partnership:{team}",
 }
+
+
+def _other_half(fact: str, st: MatchState, facts: dict[str, str]) -> list[str]:
+    """ "Is Australia's run rate better than India's?" needs both, and a word if one of them has not batted yet."""
+    if "bowl" in fact:
+        return []
+    if len(st.innings) == 1:
+        return [f"top_scorer:{st.current.bowling}"]
+    return [k for k in (WHEN_OVER.get(fact),) if k in facts]
 
 
 def _with_teams(ids: tuple[str, ...], q: str, named: list[str], st: MatchState, facts: dict[str, str]) -> list[str]:
@@ -666,7 +677,7 @@ def _with_teams(ids: tuple[str, ...], q: str, named: list[str], st: MatchState, 
             else [i.replace("{team}", c) for c in batting]
         )
         if found := [k for k in dict.fromkeys(ways) if k in facts]:
-            return found
+            return found + (_other_half(i, st, facts) if len(named) > 1 else [])
     return []
 
 
@@ -674,7 +685,7 @@ def fits(fact: str, q: str, words: tuple[tuple[str, str], ...]) -> bool:
     """Whether a fact the model picked is about the players, or the over, that the question names."""
     kind, *rest = fact.split(":")
     if kind == "over":
-        return _over_asked(q) in (None, int(rest[1]))
+        return _over_asked(q) in (None, int(rest[1])) and _innings_number(q) in (None, int(rest[0]))
     if not (whom := about(fact)):
         return True
     named, kinds = set(_named(words)), [k for _, k in words]
@@ -822,13 +833,28 @@ async def choose(question: str, st: MatchState, facts: dict[str, str]) -> Pick |
     return await asyncio.shield(_asking[key])  # the others still want it if this fan goes away
 
 
+LAST_OVERS = re.compile(r"\blast (\w+)(?: of)? overs\b")
+_SMALL = {w: n for n, w in enumerate("one two three four five six seven eight nine ten".split(), 1)} | {"couple": 2}
+
+
+def _count(word: str) -> int:
+    """How many "the last few overs" are: five, unless it says how many."""
+    return int(word) if word.isdigit() else _SMALL.get(word, 5)
+
+
 def _made_for(q: str, st: MatchState) -> dict[str, str]:
     """Facts that only this question needs: about two players at once, or an over nobody has bowled yet."""
     words = read(q, st.fixture)
     two, over = _named(words), _over_asked(q)
     side = next((k for _, k in words if k in TEAMS), None)
     catches = F.held(st, two[0]) if len(two) == 1 and re.search(CAUGHT_BY, q) else {}
-    return (F.between(st, *two) if len(two) == 2 else {}) | (F.not_bowled(st, over, side) if over else {}) | catches
+    lately = F.last_overs(st, _count(m[1])) if (m := LAST_OVERS.search(q)) else {}
+    return (
+        (F.between(st, *two) if len(two) == 2 else {})
+        | (F.not_bowled(st, over, side) if over else {})
+        | catches
+        | lately
+    )
 
 
 # The simulator knows no distance and no speed, and "the longest six" is not "the most sixes", whatever a model thinks.
@@ -838,11 +864,16 @@ NOT_MEASURED = re.compile(
 )
 
 
+# When the next one starts is known, and the rules say so. Who wins it is not, whatever a model picks.
+ANOTHER_MATCH = re.compile(r"\b(next|future|upcoming|coming|following) (match|game|one|series|final)\b|\btomorrow\b")
+
+
 async def answer(question: str, st: MatchState, previous: dict[str, Any] | None) -> dict[str, Any]:
     q = _plain(question)
     facts = F.build(st, previous) | _made_for(q, st)
     known = not NOT_MEASURED.search(q)
     rules = by_rules(question, st, facts) if known else []
+    known = known and bool(rules or not ANOTHER_MATCH.search(q))
     source, chosen, refusal = "rules", rules, REFUSAL
     if known and (llm.worth_a_try(llm.smart) or (not rules and llm.bulk)):
         pick = await choose(question, st, facts)
